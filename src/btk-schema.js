@@ -83,5 +83,5 @@ CREATE TABLE IF NOT EXISTS nexabot_btk_audit(
   next_value JSONB,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-INSERT INTO nexabot_schema_migrations(version,name) VALUES(26,'nexa_unified_btk') ON CONFLICT DO NOTHING;
+INSERT INTO nexabot_schema_migrations(version,name) VALUES(29,'nexa_unified_btk') ON CONFLICT DO NOTHING;
 `;
