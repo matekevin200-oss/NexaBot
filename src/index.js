@@ -103,6 +103,7 @@ async function registerCommands(readyClient) {
         ...economyCommands(),
         require('./platform-moderation').command(),
         ...require('./music').buildMusicCommands(),
+        require('./btk').buildCommand(),
         ...moderationCommands(),
         ...communityCommands()
       ].map((item) => localizeCommandJson(item.toJSON()))
@@ -196,6 +197,10 @@ client.once(Events.ClientReady, async (readyClient) => {
     await require('./music').ensureMusicPanel(readyClient).catch((error) => {
       console.error('A zenei panel automatikus közzététele nem sikerült:', error.message);
     });
+    await require('./btk').seedCanonicalDataset().then((count) => {
+      console.log(`BTK-2026 betöltve: ${count} új paragrafus, 150 ellenőrzött forrástétel.`);
+    }).catch((error) => recordError(error, { command: 'btk_seed' }));
+    await require('./btk').ensurePanels(readyClient).catch((error) => recordError(error, { command: 'btk_panel_restore' }));
     await require('./setup').syncRpApplicationPanels(readyClient).then((result) => {
       console.log(`BELV TGF csak a BELV-szerveren: ${result.updated} panel frissítve, ${result.created} közzétéve, ${result.removedElsewhere} más szerverről eltávolítva, ${result.missing} szerver nem érhető el, ${result.failed} hiba.`);
     }).catch((error) => recordError(error, { command: 'belv_main_written_panel_sync' }));

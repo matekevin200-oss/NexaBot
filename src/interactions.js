@@ -278,6 +278,7 @@ async function handleCommand(interaction) {
   if (interaction.commandName === 'help') return handleHelpCommand(interaction);
   if (interaction.commandName === 'chronoguard') return handleChronoGuardCommand(interaction);
   if (interaction.commandName === 'aegis') return handleAegisCommand(interaction);
+  if (interaction.commandName === 'btk') return require('./btk').handleCommand(interaction);
   if (interaction.commandName === 'szobeli') return require('./belv-oral-exam').handleCommand(interaction);
   if (interaction.commandName === 'mdt') return handleMdtCommand(interaction);
   if (interaction.commandName === 'allomany') return require('./belv-mdt').handleBelvRosterCommand(interaction);
@@ -1205,6 +1206,11 @@ async function handleInteraction(interaction) {
     }).catch(()=>null);
     if (isSupportModerationPaused(interaction.guildId) && /^(?:mod_|moderation_)/.test(String(interaction.customId || ''))) {
       return ephemeralError(interaction, 'A Support moderációja szünetel; ez a moderációs művelet nem hajtható végre.');
+    }
+    if (interaction.isAutocomplete() && interaction.commandName === 'btk') return await require('./btk').autocomplete(interaction);
+    if ((interaction.isButton() || interaction.isModalSubmit() || interaction.isStringSelectMenu()) && String(interaction.customId || '').startsWith('btk:')) {
+      if (interaction.isModalSubmit()) return await require('./btk').handleModal(interaction);
+      return await require('./btk').handleButton(interaction);
     }
     if (interaction.isChatInputCommand() && String(interaction.commandName || '').startsWith('belv-jogi-')) return await require('./belv-legal').handleInteraction(interaction);
     if(String(interaction.customId||'').startsWith('nt:'))return await require('./next-ticket').handle(interaction);

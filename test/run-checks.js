@@ -50,6 +50,44 @@ assert.equal(roster.adjustedActiveSeconds('2026-01-01T00:00:00Z', '2026-01-01T01
 assert.equal(roster.adjustedActiveSeconds('2026-01-01T00:00:00Z', '2026-01-01T00:02:00Z', 0, -10), 0);
 assert.throws(() => roster.adjustedActiveSeconds('bad', '2026-01-01T00:00:00Z', 0, 1));
 
+const btk = require('../src/btk-core.js');
+const btkData = require('../src/btk-data.js');
+assert.equal(btk.CATEGORIES.length, 15, 'the BTK has all 15 requested categories');
+assert.equal(btk.validateDataset(btkData.articles).length, 150, 'the submitted BTK source contains every unique paragraph from 0 to 149');
+assert.deepEqual([...new Set(btkData.articles.map((item) => item.category))].sort(), [...btk.CATEGORIES].sort(), 'the BTK data uses exactly the 15 requested categories');
+assert.ok(btkData.articles.every((item) => item.fineEuros <= 8000), 'every source fine is at or below €8,000');
+assert.equal(btkData.articles.filter((item) => item.prisonMinutes === 0).length, 12, 'fine-only BTK offenses keep their zero prison time');
+assert.equal(btkData.articles.filter((item) => item.definitionProvided).length, 9, 'only the nine definitions present in the source are marked as supplied');
+assert.equal(btkData.sentencingRules.length, 10, 'all ten sentencing rules from the submitted document are present');
+assert.equal(btkData.supervisionRules.length, 1, 'the supervision and closing text is preserved');
+assert.deepEqual([20, 27, 37].map((number) => { const item=btkData.articles[number];return [item.number,item.title,item.prisonMinutes,item.fineEuros]; }), [[20,'Fegyveres rablás',12,7000],[27,'Menekülés rendőri intézkedés elől',6,4000],[37,'Jogosulatlan fegyverbirtoklás',5,4000]], 'the submitted sample amounts and titles remain exact');
+assert.equal(btk.normalize('Menekülés rendőri intézkedés elől'), 'menekules rendori intezkedes elol', 'BTK search ignores accents');
+assert.equal(btk.editDistance('menekules', 'menekulees', 2), 1, 'BTK search tolerates minor typos');
+const sampleBtk = [
+  { number: 27, title: 'Menekülés rendőri intézkedés elől', category: btk.CATEGORIES[2], definition: 'Menekülés rendőri intézkedés elől.', prisonMinutes: 6, fineEuros: 4000, confiscations: [], measures: [], keywords: ['menekülés'], overlapGroups: ['rendőri intézkedés'] },
+  { number: 28, title: 'Jogosulatlan fegyverbirtoklás', category: btk.CATEGORIES[3], definition: 'Jogosulatlan fegyver birtoklása.', prisonMinutes: 5, fineEuros: 4000, confiscations: ['fegyver'], measures: ['engedély bevonása'], keywords: ['fegyver'], overlapGroups: ['fegyverhasználat'] },
+  { number: 29, title: 'Menekülés és intézkedés akadályozása', category: btk.CATEGORIES[2], definition: 'A rendőri intézkedés akadályozása.', prisonMinutes: 4, fineEuros: 2000, confiscations: [], measures: [], keywords: ['menekülés'], overlapGroups: ['rendőri intézkedés'] }
+];
+assert.equal(btk.searchArticles(sampleBtk, 'menekülees').total, 2, 'BTK search includes fuzzy related results');
+assert.equal(btk.searchArticles(sampleBtk, '27. §').results[0].number, 27, 'BTK search supports paragraph numbers');
+assert.equal(btk.searchArticles(sampleBtk, '', { category: btk.CATEGORIES[3] }).results[0].number, 28, 'BTK supports category filtering');
+const penalty = btk.calculatePenalty(sampleBtk, [27, 28], 20);
+assert.equal(penalty.prisonMinutes, 11, 'BTK calculator sums prison time');
+assert.equal(penalty.fineEuros, 8000, 'BTK calculator sums fines');
+assert.deepEqual(penalty.confiscations, ['fegyver'], 'BTK calculator merges confiscations');
+assert.deepEqual(penalty.measures, ['engedély bevonása'], 'BTK calculator merges other measures');
+assert.deepEqual(btk.calculatePenalty(sampleBtk, [27, 29], 20).overlaps, ['rendőri intézkedés'], 'BTK calculator warns about overlapping offenses');
+assert.throws(() => btk.calculatePenalty(sampleBtk, [27, 27], 20), /csak egyszer/);
+assert.throws(() => btk.calculatePenalty(sampleBtk, [27, 28], 10), /meghaladja/);
+assert.throws(() => btk.validateArticle({ ...sampleBtk[0], fineEuros: 8001 }), /8 000/);
+const all150 = Array.from({ length: 150 }, (_, number) => ({ number, title: `Tétel ${number}`, category: btk.CATEGORIES[number % btk.CATEGORIES.length], definition: `Meghatározás ${number}`, prisonMinutes: 1, fineEuros: 1 }));
+assert.equal(btk.validateDataset(all150).length, 150, 'BTK dataset validator accepts every numbered paragraph 0–149');
+assert.throws(() => btk.validateDataset(all150.slice(1)), /150 tételt/);
+assert.equal(btk.formatDuration(125), '2 óra 5 perc');
+const btkDiscord = require('../src/btk.js');
+assert.equal(btkDiscord.buildCommand().toJSON().name, 'btk', 'BTK slash command can be serialized for Discord registration');
+assert.ok(order.includes('src/btk-web.js'), 'BTK web center is packaged into the Render bundle');
+
 const { AuditLogEvent, PermissionFlagsBits } = require('discord.js');
 const security = require('../src/security.js');
 const manageRoleExecutor = { user: { bot: false }, permissions: { has: (permission) => permission === PermissionFlagsBits.ManageRoles } };

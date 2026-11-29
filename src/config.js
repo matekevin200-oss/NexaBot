@@ -1290,6 +1290,7 @@ async function initializeConfigStore() {
     `);
     await pool.query(PLATFORM_SCHEMA);
     await pool.query(require('./next-schema'));
+    await pool.query(require('./btk-schema'));
     const result = await pool.query('SELECT guild_id, config FROM nexabot_guild_configs');
     for (const row of result.rows) cache.set(row.guild_id, mergeStoredConfig(row.guild_id, row.config));
     const ownerResult = await pool.query("SELECT settings FROM nexabot_owner_settings WHERE settings_key = 'global'");
