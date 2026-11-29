@@ -376,7 +376,7 @@ async function recordSentence(interaction) {
     fail(`A jelentés adatbázisba került (${caseId}), de a naplócsatorna nem elérhető.`, 503);
   }
   const embed = new EmbedBuilder().setColor(COLOR).setTitle(`📋 Büntetési jelentés • ${caseId}`)
-    .setDescription(`**Elkövető:** ${offender}${offenderDiscord ? ` (${offenderDiscord})` : ''}\n**Intézkedő:** ${interaction.member?.displayName || interaction.user.username} · ${badge}\n**Frakció:** ${faction}\n**Jogszabályhely:** ${penalty.articles.map((article) => `§${article.number} ${article.title}`).join('; ')}`)
+    .setDescription(`**Elkövető:** ${offender}${offenderDiscord ? ` (${offenderDiscord})` : ''}\n**Intézkedő:** ${interaction.member?.displayName || interaction.user.username} · ${badge}\n**Frakció:** ${faction}\n**Jogszabályhely:** ${penalty.articles.map((article) => `§${article.number} ${article.title}`).join('; ')}`.slice(0, 4000))
     .addFields({ name: 'Összesített büntetés', value: `${formatDuration(penalty.prisonMinutes)} · ${penalty.fineEuros.toLocaleString('hu-HU')} €`, inline: true }, { name: 'Indoklás', value: reason.slice(0, 1024) || '—' })
     .addFields({ name: 'Elkobzás és intézkedések', value: [...penalty.confiscations.map((x) => `📦 ${x}`), ...penalty.measures.map((x) => `🚫 ${x}`)].join('\n').slice(0, 1024) || '—' })
     .addFields({ name: 'Bizonyítékok', value: evidence.join('\n').slice(0, 1024) || 'Nincs megadva' })

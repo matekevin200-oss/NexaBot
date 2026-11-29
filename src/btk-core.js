@@ -51,8 +51,10 @@ function validateArticle(article) {
   if (!article || !Number.isInteger(Number(article.number)) || Number(article.number) < 0 || Number(article.number) > 149) throw new Error('A paragrafusszám 0 és 149 közötti egész legyen.');
   const number = Number(article.number);
   if (!String(article.title || '').trim()) throw new Error(`${number}. §: a megnevezés kötelező.`);
+  if (String(article.title).trim().length > 180) throw new Error(`${number}. §: a megnevezés legfeljebb 180 karakter lehet.`);
   if (!CATEGORIES.includes(article.category)) throw new Error(`${number}. §: válassz érvényes kategóriát.`);
   if (!String(article.definition || '').trim()) throw new Error(`${number}. §: a részletes meghatározás kötelező.`);
+  if (String(article.definition).trim().length > 3000) throw new Error(`${number}. §: a meghatározás legfeljebb 3 000 karakter lehet.`);
   for (const field of ['prisonMinutes', 'fineEuros']) {
     const value = article[field] == null ? 0 : Number(article[field]);
     if (!Number.isSafeInteger(value) || value < 0) throw new Error(`${number}. §: a ${field === 'prisonMinutes' ? 'börtönidő' : 'pénzbírság'} nemnegatív egész szám legyen.`);
