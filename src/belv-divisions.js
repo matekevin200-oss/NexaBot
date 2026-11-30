@@ -136,7 +136,6 @@ function welcomeEmbed(unit,kind) {
 async function upsertPanel(channel,client,unit,kind) {
   if(!channel?.isTextBased()) return;
   const footer=`NEXA-BELV-DIVISION:${unit}:${kind}`;
-  const embed=welcomeEmbed(unit,kind).setFooter({text:footer});
   let components=[];
   if(kind==='application') components=[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`belv_div:apply:${unit}`).setLabel(`${UNITS[unit].code} jelentkezés`).setEmoji('📝').setStyle(ButtonStyle.Primary))];
   const caseForms={szka:{inspections:{kind:'inspection',title:'SZKA ellenőrzési jelentés',emoji:'🔎'},complaints:{kind:'complaint',title:'SZKA panasz és vizsgálat',emoji:'⚠️'}},ria:{alerts:{kind:'alert',title:'RIA rendkívüli riasztás',emoji:'🚨'},reports:{kind:'action-report',title:'RIA intézkedési jelentés',emoji:'📋'}}};
@@ -149,6 +148,7 @@ async function upsertPanel(channel,client,unit,kind) {
     if(previous) await previous.edit({embeds:[formEmbed],components:[formRow]}); else await channel.send({embeds:[formEmbed],components:[formRow]});
     return;
   }
+  const embed=welcomeEmbed(unit,kind).setFooter({text:footer});
   const messages=await channel.messages.fetch({limit:50});
   const previous=messages.find(m=>m.author.id===client.user.id&&m.embeds.some(e=>e.footer?.text===footer));
   if(previous) await previous.edit({embeds:[embed],components}); else await channel.send({embeds:[embed],components});
@@ -215,7 +215,7 @@ async function submitApplication(interaction,unit) {
   const reviewChannel=interaction.guild.channels.cache.get(reviewChannelId);
   if(!reviewChannel) return interaction.reply({content:'A jelentkezést rögzítettem, de a vezetőségi csatorna nem érhető el. Értesíts egy vezetőt.',flags:MessageFlags.Ephemeral});
   const desc=spec.questions.map((q,i)=>`**${i+1}. ${q}**\n${answers[i===0?'roblox':`q${i}`]}`).join('\n\n');
-  const e=new EmbedBuilder().setColor(spec.color).setTitle(`${spec.code} • Új jelentkezés`).setDescription(`Jelentkező: <@${interaction.user.id}>\nJelenlegi BELV-rang: ${memberBelvRank(member)?.rank||'ismeretlen'}\nÜgyazonosító: ${id}\n\n${desc}`).setTimestamp();
+  const e=new EmbedBuilder().setColor(spec.color).setTitle(`${spec.code} • Új jelentkezés`).setDescription(`Jelentkező: <@${interaction.user.id}>\nJelenlegi BELV-rang: ${memberBelvRank(member)?.rank||'ismeretlen'}\nÜgyazonosító: ${id}`).addFields(spec.questions.map((question,i)=>({name:`${i+1}. ${question}`.slice(0,256),value:answers[i===0?'roblox':`q${i}`].slice(0,1024)}))).setTimestamp();
   const row=new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`belv_div:review:${unit}:interview:${id}`).setLabel('Szóbeli behívás').setStyle(ButtonStyle.Secondary),new ButtonBuilder().setCustomId(`belv_div:review:${unit}:accept:${id}`).setLabel('Elfogadás').setStyle(ButtonStyle.Success),new ButtonBuilder().setCustomId(`belv_div:review:${unit}:reject:${id}`).setLabel('Elutasítás').setStyle(ButtonStyle.Danger));
   await reviewChannel.send({embeds:[e],components:[row]});
   await dbQuery('INSERT INTO nexabot_belv_division_log(guild_id,unit,actor_id,action,subject_id,details) VALUES($1,$2,$3,$4,$5,$6::jsonb)',[interaction.guildId,unit,interaction.user.id,'application_submitted',id,JSON.stringify({roblox:answers.roblox})]);
