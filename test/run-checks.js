@@ -155,6 +155,7 @@ assert.notEqual(divisions.RANK_STYLE_COLORS.bomo,divisions.RANK_STYLE_COLORS.ria
 assert.deepEqual(Object.keys(allRankGroups),['belvLeadership','belv','belvTrainer','belvRoster','kio','ria','bomo','szka','legal','arfk'],'the hierarchy separates BELV leadership, unit groups, legal roles and ARFK');
 assert.equal(divisions.DIVIDER_SPECS.length,7,'separators are configured for each subunit, legal roles, ARFK and other roles');
 assert.ok(divisions.DIVIDER_SPECS.every(spec=>spec.name.includes('|')),'each separator role has a visible label');
+assert.equal(divisions.isRedundantSeparatorName('--------------------------- másolata'),true,'duplicate legacy divider names are recognized for capacity cleanup');
 const fakeDividers=Object.fromEntries(divisions.DIVIDER_SPECS.map(spec=>[spec.key,{id:'divider-'+spec.key,name:spec.name,position:99,editable:true}]));
 const fakeGroups=Object.fromEntries(Object.keys(allRankGroups).map(key=>[key,allRankGroups[key]]));
 const fakeOthers=[{id:'misc',name:'Booster',position:2,editable:true}];
