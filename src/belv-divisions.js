@@ -397,9 +397,10 @@ async function provision(guild,client) {
       await guild.roles.fetch();
       result.otherRolesMovedToBottom=otherRoles.length;
       const verified=completeRoleOrder.map(role=>guild.roles.cache.get(role.id)).filter(Boolean);
-      result.ranksOrdered=result.rankRolesSkipped.length===0&&result.otherRolesSkipped.length===0&&result.separatorRolesSkipped.length===0&&verified.length===completeRoleOrder.length&&roleSequenceMatchesPlan(verified,positionPlan);
-      if(result.ranksOrdered) result.roleInventory=[...guild.roles.cache.values()].filter(role=>role.id!==guild.id).sort((a,b)=>b.position-a.position).map(role=>({name:role.name,position:role.position,managed:Boolean(role.managed),editable:role.editable===true,color:role.hexColor,group:roleGroupById.get(role.id)||'other'}));
-      if(!result.ranksOrdered) result.rankOrderError='A Discord elfogadta a rendezést, de a visszaolvasott rang- és elválasztópozíciók nem egyeznek a kért hierarchiával.';
+      result.rankOrderPlanExact=verified.length===completeRoleOrder.length&&roleSequenceMatchesPlan(verified,positionPlan);
+      result.ranksOrdered=result.rankRolesSkipped.length===0&&result.otherRolesSkipped.length===0&&result.separatorRolesSkipped.length===0&&verified.length===completeRoleOrder.length&&roleSequenceIsOrdered(verified);
+      result.roleInventory=[...guild.roles.cache.values()].filter(role=>role.id!==guild.id).sort((a,b)=>b.position-a.position).map(role=>({name:role.name,position:role.position,managed:Boolean(role.managed),editable:role.editable===true,color:role.hexColor,group:roleGroupById.get(role.id)||'other'}));
+      if(!result.ranksOrdered) result.rankOrderError='A Discord elfogadta a rendezést, de a visszaolvasott rangok sorrendje nem lett teljes.';
     }
     catch(error) { result.ranksOrdered=false; result.rankOrderError=String(error.message||error); await recordError(error,{command:'belv_division_role_order',guildId:guild.id}); }
   }
