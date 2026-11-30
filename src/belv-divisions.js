@@ -459,6 +459,7 @@ async function provision(guild,client) {
   } else {
     const roleBlockTop=refreshedBot.roles.highest.position-1;
     const anchors=[...guild.roles.cache.values()].filter(role=>role.id!==guild.id&&role.editable!==true&&role.position<=roleBlockTop);
+    result.roleOrderDiagnostics={botHighestRole:{id:refreshedBot.roles.highest.id,name:refreshedBot.roles.highest.name,position:refreshedBot.roles.highest.position},manageRoles:refreshedBot.permissions.has(PermissionFlagsBits.ManageRoles),administrator:refreshedBot.permissions.has(PermissionFlagsBits.Administrator),roleBlockTop,anchorRoles:anchors.map(role=>({id:role.id,name:role.name,position:role.position,managed:Boolean(role.managed)}))};
     let positionPlan=roleSequencePositionPlan(completeRoleOrder,roleBlockTop,anchors);
     if(!positionPlan) {
       const capacity={roles:completeRoleOrder.length,topPosition:roleBlockTop,anchors:[...new Set(anchors.map(role=>Number(role.position)))],managed:anchors.map(role=>({name:role.name,position:role.position}))};
@@ -467,9 +468,13 @@ async function provision(guild,client) {
     }
     try {
       const positionChunks=roleSequencePositionChunks(positionPlan);
+      let attemptedChunkIndex=0;
       for(const chunk of positionChunks) {
+        attemptedChunkIndex++;
+        result.roleOrderAttempt={chunkIndex:attemptedChunkIndex,chunkCount:positionChunks.length,chunkSize:chunk.length,first:chunk[0]&&{id:chunk[0].role,position:chunk[0].position,name:guild.roles.cache.get(chunk[0].role)?.name},last:chunk.at(-1)&&{id:chunk.at(-1).role,position:chunk.at(-1).position,name:guild.roles.cache.get(chunk.at(-1).role)?.name}};
         await guild.roles.setPositions(chunk);
         await guild.roles.fetch();
+        result.roleOrderCompletedChunks=attemptedChunkIndex;
       }
       await guild.roles.fetch();
       result.rolePositionChunks=positionChunks.length;
@@ -480,7 +485,7 @@ async function provision(guild,client) {
       result.roleInventory=[...guild.roles.cache.values()].filter(role=>role.id!==guild.id).sort((a,b)=>b.position-a.position).map(role=>({id:role.id,name:role.name,position:role.position,managed:Boolean(role.managed),editable:role.editable===true,color:role.hexColor,permissions:role.permissions.bitfield.toString(),group:roleGroupById.get(role.id)||(role.managed?'technical':'other')}));
       if(!result.ranksOrdered) result.rankOrderError='A Discord elfogadta a rendezést, de a visszaolvasott rangok sorrendje nem lett teljes.';
     }
-    catch(error) { result.ranksOrdered=false; result.rankOrderError=String(error.message||error); await recordError(error,{command:'belv_division_role_order',guildId:guild.id}); }
+    catch(error) { result.ranksOrdered=false; result.rankOrderError=String(error.message||error); result.roleOrderFailure={...result.roleOrderAttempt,errorCode:error.code??null,rawError:error.rawError??null,botHighestRole:result.roleOrderDiagnostics?.botHighestRole,manageRoles:result.roleOrderDiagnostics?.manageRoles,administrator:result.roleOrderDiagnostics?.administrator}; await recordError(error,{command:'belv_division_role_order',guildId:guild.id}); }
   }
   await guild.roles.fetch();
   result.roleInventory=[...guild.roles.cache.values()].filter(role=>role.id!==guild.id).sort((a,b)=>b.position-a.position).map(role=>({id:role.id,name:role.name,position:role.position,managed:Boolean(role.managed),editable:role.editable===true,color:role.hexColor,permissions:role.permissions.bitfield.toString(),group:roleGroupById.get(role.id)||(role.managed?'technical':'other')}));
