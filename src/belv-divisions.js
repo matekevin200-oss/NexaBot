@@ -91,6 +91,10 @@ function divisionRolePositionPlan(roles,topPosition) {
   if(!Array.isArray(roles)||!roles.length||!Number.isInteger(topPosition)||topPosition-roles.length+1<1) return null;
   return roles.map((role,index)=>({role:role.id,position:topPosition-index}));
 }
+function completeRolePositionPlan(rankRoles,otherRoles,topPosition) {
+  if(!Array.isArray(rankRoles)||!rankRoles.length||!Array.isArray(otherRoles)) return null;
+  return divisionRolePositionPlan([...rankRoles,...otherRoles],topPosition);
+}
 function divisionRoleBlockIsOrdered(groups) {
   const all=Object.values(groups||{}).flat();
   if(all.length!==Object.values(UNITS).reduce((sum,unit)=>sum+unit.roles.length,0)) return false;
@@ -106,12 +110,15 @@ function recognizedRankGroups(guild) {
   const otherIds=new Set([...szka,...ria,...kio,...bomo].map(role=>role.id));
   const belv=all.filter(role=>!otherIds.has(role.id)).map(role=>({role,rank:classifyBelvRole(role)})).filter(item=>item.rank)
     .sort((a,b)=>a.rank.min-b.rank.min||a.rank.max-b.rank.max||norm(a.role.name).localeCompare(norm(b.role.name))).map(item=>item.role);
-  return {belv,szka,ria,kio,bomo};
+  return {belv,kio,ria,bomo,szka};
 }
 function rankHierarchyIsOrdered(roles) {
   if(!Array.isArray(roles)||!roles.length) return false;
   const positions=roles.map(role=>Number(role.position));
   return positions.every(Number.isInteger)&&new Set(positions).size===positions.length&&positions.every((position,index)=>index===0||positions[index-1]===position+1);
+}
+function completeRoleHierarchyIsOrdered(rankRoles,otherRoles) {
+  return rankHierarchyIsOrdered([...(rankRoles||[]),...(otherRoles||[])]);
 }
 function belvRoles(guild) { return [...guild.roles.cache.values()].filter(r=>classifyBelvRole(r)); }
 function overwrites(guild,bot,unit,kind,leaderRoles,allUnitRoles,isVoice=false) {
@@ -210,21 +217,33 @@ async function provision(guild,client) {
   await guild.roles.fetch();
   const rankGroups=recognizedRankGroups(guild),allRankRoles=Object.values(rankGroups).flat();
   const manageableRankRoles=allRankRoles.filter(role=>role.editable===true);
+  const rankIds=new Set(allRankRoles.map(role=>role.id));
+  const otherRoles=[...guild.roles.cache.values()].filter(role=>role.id!==guild.id&&!role.managed&&role.editable===true&&!rankIds.has(role.id)).sort((a,b)=>b.position-a.position||norm(a.name).localeCompare(norm(b.name)));
+  const skippedOtherRoles=[...guild.roles.cache.values()].filter(role=>role.id!==guild.id&&!role.managed&&role.editable!==true&&!rankIds.has(role.id));
+  const completeRoleOrder=[...manageableRankRoles,...otherRoles];
   result.rankGroups=Object.fromEntries(Object.entries(rankGroups).map(([name,roles])=>[name,roles.length]));
   result.rankRolesTotal=allRankRoles.length;
   result.rankRolesSkipped=allRankRoles.filter(role=>role.editable!==true).map(role=>role.name);
+  result.otherRolesMovedToBottom=otherRoles.length;
+  result.otherRolesSkipped=skippedOtherRoles.map(role=>role.name);
   if(!manageableRankRoles.length) {
     result.ranksOrdered=false;
     result.rankOrderError='A rangok a NEXA legmagasabb rangja fölött vannak, ezért a bot nem rendezheti át őket.';
-  } else if(rankHierarchyIsOrdered(manageableRankRoles)) {
-    result.ranksOrdered=result.rankRolesSkipped.length===0;
+  } else if(completeRoleHierarchyIsOrdered(manageableRankRoles,otherRoles)) {
+    result.ranksOrdered=result.rankRolesSkipped.length===0&&result.otherRolesSkipped.length===0;
     const positions=manageableRankRoles.map(role=>role.position);
     result.rankPositionRange=`${Math.max(...positions)}–${Math.min(...positions)}`;
+    if(otherRoles.length) result.otherRolePositionRange=`${Math.max(...otherRoles.map(role=>role.position))}–${Math.min(...otherRoles.map(role=>role.position))}`;
   } else {
-    const rankBlockTop=Math.min(manageableRankRoles.length,bot.roles.highest.position-1);
-    const positionPlan=divisionRolePositionPlan(manageableRankRoles,rankBlockTop);
-    if(!positionPlan) throw new Error(`A NEXA legmagasabb rangja alatt nincs elég biztonságos pozíció a ${manageableRankRoles.length} kezelhető rang egy blokkba rendezéséhez.`);
-    try { await guild.roles.setPositions(positionPlan); result.ranksOrdered=result.rankRolesSkipped.length===0; result.rankPositionRange=`${rankBlockTop}–1`; }
+    const roleBlockTop=bot.roles.highest.position-1;
+    const positionPlan=completeRolePositionPlan(manageableRankRoles,otherRoles,roleBlockTop);
+    if(!positionPlan) throw new Error(`A NEXA rangja alatt nincs elég biztonságos pozíció a ${completeRoleOrder.length} rang és egyéb szerep rendezéséhez.`);
+    try {
+      await guild.roles.setPositions(positionPlan);
+      result.ranksOrdered=result.rankRolesSkipped.length===0&&result.otherRolesSkipped.length===0;
+      result.rankPositionRange=`${roleBlockTop}–${roleBlockTop-manageableRankRoles.length+1}`;
+      if(otherRoles.length) result.otherRolePositionRange=`${roleBlockTop-manageableRankRoles.length}–${roleBlockTop-completeRoleOrder.length+1}`;
+    }
     catch(error) { result.ranksOrdered=false; result.rankOrderError=String(error.message||error); await recordError(error,{command:'belv_division_role_order',guildId:guild.id}); }
   }
   await recordAudit('belv_divisions_provision',{guildId:guild.id,metadata:result}).catch(()=>{});
@@ -380,7 +399,7 @@ async function handleCommand(interaction) {
 }
 async function ensureOnStartup(client) {
   const guild=client.guilds.cache.get(BELV_GUILD_ID); if(!guild) return {skipped:'BELV guild unavailable'};
-  try { const result=await provision(guild,client); console.log(`BELV ranghierarchia ellenőrzés kész: ${result.rankRolesTotal||0} ismert rang (${Object.entries(result.rankGroups||{}).map(([group,count])=>`${group}=${count}`).join(', ')}), ${result.ranksOrdered?'rendezve':'nem teljes: '+(result.rankRolesSkipped?.length||0)+' rang a NEXA felett van'}, pozíciók ${result.rankPositionRange||'—'}. SZKA/RIA: ${result.categories.length} kategória, ${result.channels.length} csatorna, ${result.panels.length} panel.`); return result; }
+  try { const result=await provision(guild,client); console.log(`BELV szerephierarchia ellenőrzés kész: ${result.rankRolesTotal||0} felismert rang (${Object.entries(result.rankGroups||{}).map(([group,count])=>`${group}=${count}`).join(', ')}), ${result.otherRolesMovedToBottom||0} egyéb rang alul, ${result.ranksOrdered?'minden kezelhető szerep sorrendben':'nem teljes: '+(result.rankRolesSkipped?.length||0)+' rang és '+(result.otherRolesSkipped?.length||0)+' egyéb szerep kihagyva'}, fontos rangok ${result.rankPositionRange||'—'}. SZKA/RIA: ${result.categories.length} kategória, ${result.channels.length} csatorna, ${result.panels.length} panel.`); return result; }
   catch(error) { console.error('BELV SZKA/RIA automatikus telepítés/ellenőrzés nem teljesült:',error.message); await recordError(error,{command:'belv_divisions_startup',guildId:guild.id}).catch(()=>{}); return {error:error.message}; }
 }
 async function syncGuildCommand(guild) {
@@ -431,4 +450,4 @@ async function route(client,request,response,url,session,helpers,userCanManageGu
   helpers.sendHtml(response,200,helpers.layout('BELV alosztályok',content,session,null,null,'belv-alosztaly'));
   return true;
 }
-module.exports={BELV_GUILD_ID,UNITS,SCHEMA,buildCommand,handleCommand,handleInteraction,ensureSchema,ensureOnStartup,syncGuildCommand,provision,divisionRolePositionPlan,divisionRoleBlockIsOrdered,recognizedRankGroups,rankHierarchyIsOrdered,memberBelvRank,hasMinimum,isTopBelv,isLeader,route};
+module.exports={BELV_GUILD_ID,UNITS,SCHEMA,buildCommand,handleCommand,handleInteraction,ensureSchema,ensureOnStartup,syncGuildCommand,provision,divisionRolePositionPlan,completeRolePositionPlan,divisionRoleBlockIsOrdered,recognizedRankGroups,rankHierarchyIsOrdered,completeRoleHierarchyIsOrdered,memberBelvRank,hasMinimum,isTopBelv,isLeader,route};
