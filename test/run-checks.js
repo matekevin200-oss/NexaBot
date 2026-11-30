@@ -167,6 +167,8 @@ assert.ok(arranged.indexOf(fakeDividers.kio)>arranged.indexOf(fakeDividers['belv
 assert.equal(arranged.at(-1),fakeOthers[0],'unclassified server roles remain at the bottom under Other');
 const rolePlan=divisions.roleSequencePositionPlan([{id:'a'},{id:'b'},{id:'c'}],10,[{position:9}]);
 assert.deepEqual(rolePlan.map(row=>row.position),[10,8,7],'managed anchor positions are preserved when role separators are ordered');
+assert.equal(divisions.roleSequencePositionPlan([{id:'a'},{id:'b'},{id:'c'}],3,[{position:2}]),null,'the planner reports when a managed role consumes the only available slot');
+assert.deepEqual(divisions.roleSequencePositionPlan([{id:'a'},{id:'b'},{id:'c'}],3,[]).map(row=>row.position),[3,2,1],'the fallback can use every position below the bot when a managed anchor blocks capacity');
 const movableRanks=[{id:'belv',position:12},{id:'kio',position:11},{id:'ria',position:10},{id:'bomo',position:9},{id:'szka',position:8}];
 const movableOtherRoles=[{id:'member',position:4},{id:'guest',position:2}];
 const completePlan=divisions.completeRolePositionPlan(movableRanks,movableOtherRoles,20);
