@@ -380,7 +380,7 @@ async function handleCommand(interaction) {
 }
 async function ensureOnStartup(client) {
   const guild=client.guilds.cache.get(BELV_GUILD_ID); if(!guild) return {skipped:'BELV guild unavailable'};
-  try { const result=await provision(guild,client); console.log(`BELV SZKA/RIA automatikus ellenőrzés kész: ${result.categories.length} kategória, ${result.channels.length} csatorna, ${result.roles.length} rang ${result.ranksOrdered?'hierarchiába rendezve':'rangsorrendezési hiba: '+result.rankOrderError}, ${result.panels.length} panel.`); return result; }
+  try { const result=await provision(guild,client); console.log(`BELV ranghierarchia ellenőrzés kész: ${result.rankRolesTotal||0} ismert rang (${Object.entries(result.rankGroups||{}).map(([group,count])=>`${group}=${count}`).join(', ')}), ${result.ranksOrdered?'rendezve':'nem teljes: '+(result.rankRolesSkipped?.length||0)+' rang a NEXA felett van'}, pozíciók ${result.rankPositionRange||'—'}. SZKA/RIA: ${result.categories.length} kategória, ${result.channels.length} csatorna, ${result.panels.length} panel.`); return result; }
   catch(error) { console.error('BELV SZKA/RIA automatikus telepítés/ellenőrzés nem teljesült:',error.message); await recordError(error,{command:'belv_divisions_startup',guildId:guild.id}).catch(()=>{}); return {error:error.message}; }
 }
 async function syncGuildCommand(guild) {
