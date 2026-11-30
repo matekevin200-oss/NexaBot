@@ -21,8 +21,6 @@ const BELV_LEADERSHIP_ROLE_NAMES = Object.freeze(['BELVÉDELMI VEZETŐSÉG']);
 const BELV_ROSTER_ROLE_NAMES = Object.freeze(['Belvédelmi Állomány']);
 const BELV_TRAINER_ROLE_NAMES = Object.freeze(['KIKÉPZŐ TISZT']);
 const DIVIDER_SPECS = Object.freeze([
-  {key:'belv-leadership',name:'👑 | BELV VEZETŐSÉG',color:0x22c55e},
-  {key:'belv-roster',name:'🕯️ | BELV ÁLLOMÁNY',color:0x22c55e},
   {key:'kio',name:'🚘 | KIO • KÖZÚTI IGAZGATÓSÁGI OSZTÁLY',color:0x2a9d8f},
   {key:'ria',name:'🚨 | RIA • RENDKÍVÜLI INTÉZKEDÉSI ALOSZTÁLY',color:0x8b1e2d},
   {key:'bomo',name:'🕵️ | BOMO • OPERATÍV OSZTÁLY',color:0x6b213a},
@@ -191,13 +189,25 @@ async function ensureRoleDivider(guild,spec) {
   if(savedRole&&savedRole.id!==role.id&&savedRole.name===spec.name&&!savedRole.managed&&savedRole.permissions.bitfield===0n&&!(savedRole.members?.size>0)) await savedRole.delete('NEXA: üres, korábban létrehozott duplikált rangelválasztó eltávolítása').catch(()=>{});
   return role;
 }
+async function cleanupObsoleteRoleDividers(guild) {
+  for(const [key,name] of [['belv-leadership','👑 | BELV VEZETŐSÉG'],['belv-roster','🕯️ | BELV ÁLLOMÁNY']]) {
+    const saved=await getResource(guild.id,'rank-divider',key);
+    if(saved) {
+      const role=guild.roles.cache.get(saved);
+      if(role&&role.name===name&&!role.managed&&role.permissions.bitfield===0n&&!(role.members?.size>0)) {
+        await role.edit({name:'---------------------------',color:0xffffff,hoist:false,mentionable:false,reason:'NEXA: a BELV meglévő vezetőségi/állományi rangja veszi át a fejléc szerepét'}).catch(()=>{});
+      }
+      await dbQuery('DELETE FROM nexabot_belv_division_resources WHERE guild_id=$1 AND unit=$2 AND resource_key=$3',[guild.id,'rank-divider',key]);
+    }
+  }
+}
 function roleLayoutSequence(groups,dividers,otherRoles) {
   const belvLeadershipRanks=groups.belv.filter(role=>(classifyPrimaryBelvRole(role)?.min||100)<=24);
   const belvStaffRanks=groups.belv.filter(role=>(classifyPrimaryBelvRole(role)?.min||100)>24);
   const rows=[];
   const add=(divider,...roles)=>{rows.push(divider,...roles.filter(Boolean));};
-  add(dividers['belv-leadership'],...groups.belvLeadership,...belvLeadershipRanks);
-  add(dividers['belv-roster'],...belvStaffRanks,...groups.belvTrainer,...groups.belvRoster);
+  add(groups.belvLeadership[0],...groups.belvLeadership.slice(1),...belvLeadershipRanks);
+  add(groups.belvRoster[0],...belvStaffRanks,...groups.belvTrainer,...groups.belvRoster.slice(1));
   add(dividers.kio,...groups.kio);
   add(dividers.ria,...groups.ria);
   add(dividers.bomo,...groups.bomo);
@@ -334,6 +344,7 @@ async function provision(guild,client) {
   const currentRankGroups=recognizedRankGroups(guild);
   const roleStyle=await styleRankRoles(currentRankGroups);
   await guild.roles.fetch();
+  await cleanupObsoleteRoleDividers(guild);
   const dividerRoles={};
   for(const spec of DIVIDER_SPECS) dividerRoles[spec.key]=await ensureRoleDivider(guild,spec);
   await guild.roles.fetch();
