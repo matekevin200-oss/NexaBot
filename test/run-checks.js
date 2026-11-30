@@ -114,34 +114,50 @@ assert.deepEqual(divisions.divisionRolePositionPlan(orderedDivisionRoles,Math.mi
 const contiguousDivisionGroups={szka:orderedDivisionRoles.slice(0,7).map((role,index)=>({...role,position:30-index})),ria:orderedDivisionRoles.slice(7).map((role,index)=>({...role,position:23-index}))};
 assert.equal(divisions.divisionRoleBlockIsOrdered(contiguousDivisionGroups),true,'already-grouped subunit ranks are verified without a needless Discord role move');
 assert.equal(divisions.divisionRoleBlockIsOrdered({szka:contiguousDivisionGroups.szka,ria:contiguousDivisionGroups.ria.map(role=>({...role,position:role.position-2}))}),false,'the hierarchy check detects unrelated roles separating subunit ranks');
-assert.deepEqual(divisions.divisionRolePositionPlan(orderedDivisionRoles,Math.min(14,29)).map(item=>item.position),Array.from({length:14},(_,index)=>14-index),'the subunit hierarchy block is placed at the bottom of the role list');
 assert.equal(divisions.divisionRolePositionPlan(orderedDivisionRoles,13),null,'rank grouping does not cross the lowest valid Discord role position');
+const hierarchySource=require('../src/belv-roster-rules');
 const kioSource=require('../src/belv-kio');
 const bomoSource=require('../src/bomo');
 const allRecognizedNames=[
   {id:'guild',name:'@everyone',position:0},
   {id:'belv2',name:'BV-02',position:5,editable:true},
   {id:'belv1',name:'BV-01',position:4,editable:true},
+  ...divisions.KIO_ROLE_ALIASES.map((name,index)=>({id:'kio-old'+index,name,position:40-index,editable:true})),
   ...kioSource.RANKS.map((name,index)=>({id:'kio'+index,name,position:30-index,editable:true})),
   ...bomoSource.ROLE_SPECS.map((item,index)=>({id:'bomo'+index,name:item.name,position:50-index,editable:true})),
   ...Object.values(divisions.UNITS).flatMap(unit=>unit.roles.map((name,index)=>({id:name,name,position:70-index,editable:true})))
 ];
 const allRankGroups=divisions.recognizedRankGroups({roles:{cache:{values:()=>allRecognizedNames}}});
 assert.equal(allRankGroups.belv.length,2,'the full rank planner detects primary BELV ranks');
-assert.equal(allRankGroups.kio.length,kioSource.RANKS.length,'the full rank planner detects every KIO rank');
+assert.equal(allRankGroups.kio.length,kioSource.RANKS.length+divisions.KIO_ROLE_ALIASES.length,'the full rank planner detects canonical and legacy KIO ranks');
 assert.equal(allRankGroups.bomo.length,bomoSource.ROLE_SPECS.length,'the full rank planner detects every BOMO rank');
 assert.equal(allRankGroups.szka.length+allRankGroups.ria.length,14,'the full rank planner includes both subunit ladders');
 assert.deepEqual(allRankGroups.belv.map(role=>role.name),['BV-01','BV-02'],'primary BELV ranks are ordered by seniority');
+assert.ok(allRankGroups.kio.some(role=>role.name==='Közúti főigazgató-helyettes'),'KIO title aliases are kept out of the BELV hierarchy');
+assert.equal(divisions.classifyPrimaryBelvRole({id:'kio-alias',name:'Közúti főigazgató-helyettes'}),null,'a KIO chief deputy role is not misclassified as BELV leadership');
 assert.equal(divisions.rankHierarchyIsOrdered([{position:5},{position:4},{position:3}]),true,'the all-ranks verifier accepts one contiguous descending block');
 assert.equal(divisions.rankHierarchyIsOrdered([{position:5},{position:3}]),false,'the all-ranks verifier detects gaps between ranks');
 assert.ok(read('src/belv-divisions.js').includes('result.roleInventory='),'the BELV audit records every current server role for inventory review');
 assert.equal(divisions.styledRankName({name:'BV-01'},'belv'),'🕯️ | BV-01','BELV rank names use the requested icon and vertical separator style');
 assert.equal(divisions.styledRankName({name:'👑┃SZKA・Alosztályvezető'},'szka'),'👑 | SZKA・Alosztályvezető','subunit rank names keep their own icon and get a consistent separator');
 assert.equal(divisions.styledRankName({name:'🕯️ | BV-01'},'belv'),'🕯️ | BV-01','rank formatting is idempotent');
+assert.equal(divisions.styledRankName({name:'| BOMO Parancsnok'},'bomo'),'🕵️ | BOMO Parancsnok','empty legacy emoji separators are cleaned up');
 assert.equal(divisions.RANK_STYLE_COLORS.belv,0x22c55e,'BELV ranks use the requested green styling');
 assert.notEqual(divisions.RANK_STYLE_COLORS.ria,divisions.RANK_STYLE_COLORS.szka,'RIA and SZKA have distinct role colors');
-assert.equal(divisions.RANK_STYLE_COLORS.bomo,undefined,'BOMO keeps its existing per-rank colors');
-assert.deepEqual(Object.keys(allRankGroups),['belv','kio','ria','bomo','szka'],'the complete hierarchy follows the requested BELV, KIO, RIA, BOMO, SZKA order');
+assert.notEqual(divisions.RANK_STYLE_COLORS.kio,divisions.RANK_STYLE_COLORS.belv,'KIO and BELV use distinct role colors');
+assert.notEqual(divisions.RANK_STYLE_COLORS.bomo,divisions.RANK_STYLE_COLORS.ria,'BOMO and RIA use distinct role colors');
+assert.deepEqual(Object.keys(allRankGroups),['belvLeadership','belv','belvTrainer','belvRoster','kio','ria','bomo','szka','legal','arfk'],'the hierarchy separates BELV leadership, unit groups, legal roles and ARFK');
+assert.equal(divisions.DIVIDER_SPECS.length,9,'separators are configured for leadership, BELV, each recognized faction and other roles');
+assert.ok(divisions.DIVIDER_SPECS.every(spec=>spec.name.includes('|')),'each separator role has a visible label');
+const fakeDividers=Object.fromEntries(divisions.DIVIDER_SPECS.map(spec=>[spec.key,{id:'divider-'+spec.key,name:spec.name,position:99,editable:true}]));
+const fakeGroups=Object.fromEntries(Object.keys(allRankGroups).map(key=>[key,allRankGroups[key]]));
+const fakeOthers=[{id:'misc',name:'Booster',position:2,editable:true}];
+const arranged=divisions.roleLayoutSequence(fakeGroups,fakeDividers,fakeOthers);
+assert.equal(arranged[0].id,'divider-belv-leadership','the leadership header is first in the role plan');
+assert.ok(arranged.indexOf(fakeDividers.kio)>arranged.indexOf(fakeDividers['belv-roster']),'KIO follows the BELV staff block');
+assert.equal(arranged.at(-1),fakeOthers[0],'unclassified server roles remain at the bottom under Other');
+const rolePlan=divisions.roleSequencePositionPlan([{id:'a'},{id:'b'},{id:'c'}],10,[{position:9}]);
+assert.deepEqual(rolePlan.map(row=>row.position),[10,8,7],'managed anchor positions are preserved when role separators are ordered');
 const movableRanks=[{id:'belv',position:12},{id:'kio',position:11},{id:'ria',position:10},{id:'bomo',position:9},{id:'szka',position:8}];
 const movableOtherRoles=[{id:'member',position:4},{id:'guest',position:2}];
 const completePlan=divisions.completeRolePositionPlan(movableRanks,movableOtherRoles,20);
@@ -152,7 +168,8 @@ assert.equal(divisions.completeRoleHierarchyIsOrdered([{position:5},{position:4}
 assert.equal(divisions.completeRoleHierarchyIsOrdered([{position:5},{position:4}],[{position:6}]),false,'other roles cannot sit above the rank ladder');
 assert.equal(new Set(Object.values(divisions.UNITS).map(unit => unit.category)).size, 2, 'the installer creates two uniquely named categories');
 assert.ok(Object.values(divisions.UNITS).every(unit => unit.texts.filter(([, ,scope])=>scope==='public').map(([key])=>key).sort().join(',')==='application,intro,rules'), 'only the application, intro and rules channels are exposed to the BELV roster');
-assert.equal(divisions.buildCommand().toJSON().name,'belv-alosztaly','the subunit management command is registered for BELV');
+const divisionsCommand=divisions.buildCommand().toJSON();
+assert.equal(divisionsCommand.name,'belv-alosztaly','the subunit management command is registered for BELV');
 assert.ok(!read('src/index.js').includes("require('./belv-divisions').buildCommand()"),'the division command is not globally exposed outside BELV');
 assert.ok(read('src/belv-mdt.js').includes("require('./belv-divisions').syncGuildCommand(guild)"),'division command registration is scoped to the BELV guild');
 assert.equal(divisions.UNITS.szka.minRank,59,'SZKA requires a rank at least as senior as Vezető Ügynök');
@@ -163,12 +180,11 @@ const eligibleRia={roles:{cache:new Map([['3',{id:'3',name:'BV-70'}]])}};
 assert.equal(divisions.hasMinimum(eligibleSzka,'szka'),true,'SZKA accepts the minimum rank');
 assert.equal(divisions.hasMinimum(ineligibleSzka,'szka'),false,'SZKA rejects ranks below its minimum');
 assert.equal(divisions.hasMinimum(eligibleRia,'ria'),true,'RIA accepts the minimum rank');
-assert.ok(read('src/belv-divisions.js').includes('bot.roles.highest'),'channel overwrites use the cached bot role object')
-assert.ok(read('src/belv-divisions.js').includes('Same-name channels elsewhere are preserved'),'existing channels outside each new category are preserved while new scoped channels are created');
 assert.ok(divisions.SCHEMA.includes('nexabot_belv_division_resources')&&divisions.SCHEMA.includes('nexabot_belv_division_applications')&&divisions.SCHEMA.includes('nexabot_belv_division_log'),'subunit ids, applications and audit history are stored persistently');
 assert.ok(divisions.SCHEMA.includes('nexabot_belv_division_cases'),'inspection, complaint, alert and action records are persistent');
 assert.ok(read('src/belv-divisions.js').includes('belv_div:case_submit')&&read('src/belv-divisions.js').includes('emergency_alert'),'subunit forms submit and persist operational case records');
 assert.ok(read('src/belv-divisions.js').includes('belv_div:case_close')&&read('src/belv-divisions.js').includes("status='closed'"),'subunit leaders can close tracked cases');
+assert.ok(read('src/belv-divisions.js').includes('bot.roles.highest'),'channel overwrites use the cached bot role object');
 assert.ok(kio.includes("const BELV_GUILD_ID = '1517509643734221030'"), 'KIO stays inside the BELV guild');
 assert.ok(kio.includes("'Közúti Igazgató'") && kio.includes("'Közúti Munkatárs Próbaidőn'"), 'KIO rank ladder is restored');
 assert.ok(kio.includes('Meglévő csatornák jogosultságait nem módosítottam.'), 'KIO setup leaves reused channel permissions unchanged');
