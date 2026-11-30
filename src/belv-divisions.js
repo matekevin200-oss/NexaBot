@@ -85,6 +85,10 @@ async function resolveExisting(guild,unit,key,name,type,opts={}) {
   return null;
 }
 function rankRoles(guild,unit) { const spec=UNITS[unit]; return spec.roles.map((name,i)=>({name,role:guild.roles.cache.find(r=>r.name===name)||null,leader:i<2,member:true})); }
+function divisionRolePositionPlan(roles,topPosition) {
+  if(!Array.isArray(roles)||!roles.length||!Number.isInteger(topPosition)||topPosition-roles.length+1<1) return null;
+  return roles.map((role,index)=>({role:role.id,position:topPosition-index}));
+}
 function belvRoles(guild) { return [...guild.roles.cache.values()].filter(r=>classifyBelvRole(r)); }
 function overwrites(guild,bot,unit,kind,leaderRoles,allUnitRoles,isVoice=false) {
   const botRole=bot.roles.highest;
@@ -160,12 +164,13 @@ async function provision(guild,client) {
   const bot=guild.members.me||await guild.members.fetchMe();
   if(!bot.permissions.has(PermissionFlagsBits.ManageChannels)||!bot.permissions.has(PermissionFlagsBits.ManageRoles)) throw new Error('A NEXA Botnak Csatornák kezelése és Rangok kezelése jogosultság kell.');
   if(!belvRoles(guild).length) throw new Error('Nem található felismerhető BELV-rang. Az alosztályi csatornák hozzáférését emiatt nem állítottam be.');
-  const result={categories:[],channels:[],roles:[],panels:[]};
+  const result={categories:[],channels:[],roles:[],panels:[]},orderedRankRoles=[];
   for(const [unit,s] of Object.entries(UNITS)) {
     const category=await createOrFind(guild,unit,'category',s.category,'channel',{channelType:ChannelType.GuildCategory,overwrites:[{id:guild.roles.everyone,deny:[PermissionFlagsBits.ViewChannel]},{id:bot.roles.highest,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.ManageChannels]}]});
     result.categories.push(category.name);
     const roles=Array(s.roles.length);
     for(let i=s.roles.length-1;i>=0;i--) { roles[i]=await createOrFind(guild,unit,`role:${i}`,s.roles[i],'role'); result.roles.push(roles[i].name); }
+    orderedRankRoles.push(...roles);
     await guild.roles.fetch();
     const allUnitRoles=roles, leaderRoles=roles.slice(0,2);
     const channels=new Map();
@@ -178,6 +183,10 @@ async function provision(guild,client) {
     for(const kind of panels) { await upsertPanel(channels.get(kind),client,unit,kind); result.panels.push(channels.get(kind).name); }
     await dbQuery(`INSERT INTO nexabot_belv_division_settings(guild_id,unit,applications_open) VALUES($1,$2,FALSE) ON CONFLICT(guild_id,unit) DO NOTHING`,[guild.id,unit]);
   }
+  const positionPlan=divisionRolePositionPlan(orderedRankRoles,bot.roles.highest.position-1);
+  if(!positionPlan) throw new Error('A NEXA legmagasabb rangja alatt nincs elég biztonságos pozíció a 14 SZKA/RIA-rang egy blokkba rendezéséhez.');
+  try { await guild.roles.setPositions(positionPlan); result.ranksOrdered=true; }
+  catch(error) { result.ranksOrdered=false; result.rankOrderError=String(error.message||error); await recordError(error,{command:'belv_division_role_order',guildId:guild.id}); }
   await recordAudit('belv_divisions_provision',{guildId:guild.id,metadata:result}).catch(()=>{});
   return result;
 }
@@ -331,7 +340,7 @@ async function handleCommand(interaction) {
 }
 async function ensureOnStartup(client) {
   const guild=client.guilds.cache.get(BELV_GUILD_ID); if(!guild) return {skipped:'BELV guild unavailable'};
-  try { const result=await provision(guild,client); console.log(`BELV SZKA/RIA automatikus ellenőrzés kész: ${result.categories.length} kategória, ${result.channels.length} új csatorna, ${result.panels.length} panel.`); return result; }
+  try { const result=await provision(guild,client); console.log(`BELV SZKA/RIA automatikus ellenőrzés kész: ${result.categories.length} kategória, ${result.channels.length} csatorna, ${result.roles.length} rang ${result.ranksOrdered?'hierarchiába rendezve':'rangsorrendezési hiba: '+result.rankOrderError}, ${result.panels.length} panel.`); return result; }
   catch(error) { console.error('BELV SZKA/RIA automatikus telepítés/ellenőrzés nem teljesült:',error.message); await recordError(error,{command:'belv_divisions_startup',guildId:guild.id}).catch(()=>{}); return {error:error.message}; }
 }
 async function syncGuildCommand(guild) {
@@ -382,4 +391,4 @@ async function route(client,request,response,url,session,helpers,userCanManageGu
   helpers.sendHtml(response,200,helpers.layout('BELV alosztályok',content,session,null,null,'belv-alosztaly'));
   return true;
 }
-module.exports={BELV_GUILD_ID,UNITS,SCHEMA,buildCommand,handleCommand,handleInteraction,ensureSchema,ensureOnStartup,syncGuildCommand,provision,memberBelvRank,hasMinimum,isTopBelv,isLeader,route};
+module.exports={BELV_GUILD_ID,UNITS,SCHEMA,buildCommand,handleCommand,handleInteraction,ensureSchema,ensureOnStartup,syncGuildCommand,provision,divisionRolePositionPlan,memberBelvRank,hasMinimum,isTopBelv,isLeader,route};
