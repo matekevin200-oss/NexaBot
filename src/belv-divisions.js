@@ -13,6 +13,7 @@ const { recordAudit, recordError } = require('./telemetry');
 const BELV_GUILD_ID = '1517509643734221030';
 const TOP_BELV_ROLE_NAMES = new Set(['foigazgato', 'foigazgato-helyettes']);
 const RANK_STYLE_ICONS = Object.freeze({belv:'🕯️',kio:'🚘',ria:'🚨',bomo:'🕵️',szka:'🏛️'});
+const RANK_STYLE_COLORS = Object.freeze({belv:0x22c55e,kio:0x2a9d8f,ria:0x8b1e2d,szka:0x17365d});
 const UNITS = Object.freeze({
   szka: {
     code: 'SZKA', title: 'Szervezeti és Koordinációs Alosztály', category: '🏛️・SZERVEZETI ÉS KOORDINÁCIÓS ALOSZTÁLY', color: 0x17365d,
@@ -125,9 +126,11 @@ async function styleRankRoles(groups) {
   const result={styled:0,skipped:[]};
   for(const [group,roles] of Object.entries(groups)) for(const role of roles) {
     const name=styledRankName(role,group);
-    if(name===role.name) continue;
+    const color=RANK_STYLE_COLORS[group];
+    const changeColor=Number.isInteger(color)&&role.color!==color;
+    if(name===role.name&&!changeColor) continue;
     if(role.editable!==true) { result.skipped.push(role.name); continue; }
-    try { await role.edit({name,reason:'NEXA: egységes, csoportonként megkülönböztetett rangmegjelenés'}); result.styled++; }
+    try { await role.edit({name,...(changeColor?{color}:{}),reason:'NEXA: egységes, csoportonként megkülönböztetett rangmegjelenés'}); result.styled++; }
     catch(error) { result.skipped.push(role.name); await recordError(error,{command:'belv_rank_style',guildId:role.guild?.id,roleId:role.id}).catch(()=>{}); }
   }
   return result;
@@ -482,4 +485,4 @@ async function route(client,request,response,url,session,helpers,userCanManageGu
   helpers.sendHtml(response,200,helpers.layout('BELV alosztályok',content,session,null,null,'belv-alosztaly'));
   return true;
 }
-module.exports={BELV_GUILD_ID,UNITS,SCHEMA,buildCommand,handleCommand,handleInteraction,ensureSchema,ensureOnStartup,syncGuildCommand,provision,divisionRolePositionPlan,completeRolePositionPlan,divisionRoleBlockIsOrdered,recognizedRankGroups,rankHierarchyIsOrdered,completeRoleHierarchyIsOrdered,styledRankName,styleRankRoles,memberBelvRank,hasMinimum,isTopBelv,isLeader,route};
+module.exports={BELV_GUILD_ID,UNITS,SCHEMA,buildCommand,handleCommand,handleInteraction,ensureSchema,ensureOnStartup,syncGuildCommand,provision,divisionRolePositionPlan,completeRolePositionPlan,divisionRoleBlockIsOrdered,recognizedRankGroups,rankHierarchyIsOrdered,completeRoleHierarchyIsOrdered,styledRankName,styleRankRoles,RANK_STYLE_COLORS,memberBelvRank,hasMinimum,isTopBelv,isLeader,route};
