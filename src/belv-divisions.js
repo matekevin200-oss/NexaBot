@@ -376,6 +376,10 @@ async function provision(guild,client) {
     const roleBlockTop=refreshedBot.roles.highest.position-1;
     const anchors=[...guild.roles.cache.values()].filter(role=>role.id!==guild.id&&role.editable!==true&&role.position<=roleBlockTop);
     let positionPlan=roleSequencePositionPlan(completeRoleOrder,roleBlockTop,anchors);
+    if(!positionPlan) {
+      positionPlan=roleSequencePositionPlan(completeRoleOrder,roleBlockTop,[]);
+      if(positionPlan) result.rolePositionPlanUsesManagedRoleSlot=true;
+    }
     while(!positionPlan) {
       const redundantSeparator=otherRoles.filter(role=>isRedundantSeparatorName(role.name)&&role.permissions.bitfield===0n&&(role.members?.size??0)===0).sort((a,b)=>a.position-b.position)[0];
       if(!redundantSeparator) break;
