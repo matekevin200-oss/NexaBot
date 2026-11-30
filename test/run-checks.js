@@ -137,6 +137,9 @@ assert.equal(divisions.rankHierarchyIsOrdered([{position:5},{position:3}]),false
 assert.equal(divisions.styledRankName({name:'BV-01'},'belv'),'🕯️ | BV-01','BELV rank names use the requested icon and vertical separator style');
 assert.equal(divisions.styledRankName({name:'👑┃SZKA・Alosztályvezető'},'szka'),'👑 | SZKA・Alosztályvezető','subunit rank names keep their own icon and get a consistent separator');
 assert.equal(divisions.styledRankName({name:'🕯️ | BV-01'},'belv'),'🕯️ | BV-01','rank formatting is idempotent');
+assert.equal(divisions.RANK_STYLE_COLORS.belv,0x22c55e,'BELV ranks use the requested green styling');
+assert.notEqual(divisions.RANK_STYLE_COLORS.ria,divisions.RANK_STYLE_COLORS.szka,'RIA and SZKA have distinct role colors');
+assert.equal(divisions.RANK_STYLE_COLORS.bomo,undefined,'BOMO keeps its existing per-rank colors');
 assert.deepEqual(Object.keys(allRankGroups),['belv','kio','ria','bomo','szka'],'the complete hierarchy follows the requested BELV, KIO, RIA, BOMO, SZKA order');
 const movableRanks=[{id:'belv',position:12},{id:'kio',position:11},{id:'ria',position:10},{id:'bomo',position:9},{id:'szka',position:8}];
 const movableOtherRoles=[{id:'member',position:4},{id:'guest',position:2}];
