@@ -122,6 +122,12 @@ const allRecognizedNames=[
   {id:'guild',name:'@everyone',position:0},
   {id:'belv2',name:'BV-02',position:5,editable:true},
   {id:'belv1',name:'BV-01',position:4,editable:true},
+  {id:'belv-lead',name:'🏛️┃BELVÉDELMI VEZETŐSÉG',position:3,editable:true},
+  {id:'belv-roster',name:'🏛️┃Belvédelmi Állomány',position:2,editable:true},
+  {id:'belv-trainer',name:'🎓┃KIKÉPZŐ TISZT',position:1,editable:true},
+  {id:'arfk-lead',name:'🚔┃ARFK VEZETŐSÉG',position:1,editable:true},
+  ...require('../src/belv-legal').CLASS_ROLES.map((item,index)=>({id:'legal'+index,name:item.name,position:20-index,editable:true})),
+  {id:'lawyers',name:'Ügyvédek',position:13,editable:true},
   ...divisions.KIO_ROLE_ALIASES.map((name,index)=>({id:'kio-old'+index,name,position:40-index,editable:true})),
   ...kioSource.RANKS.map((name,index)=>({id:'kio'+index,name,position:30-index,editable:true})),
   ...bomoSource.ROLE_SPECS.map((item,index)=>({id:'bomo'+index,name:item.name,position:50-index,editable:true})),
@@ -147,13 +153,14 @@ assert.notEqual(divisions.RANK_STYLE_COLORS.ria,divisions.RANK_STYLE_COLORS.szka
 assert.notEqual(divisions.RANK_STYLE_COLORS.kio,divisions.RANK_STYLE_COLORS.belv,'KIO and BELV use distinct role colors');
 assert.notEqual(divisions.RANK_STYLE_COLORS.bomo,divisions.RANK_STYLE_COLORS.ria,'BOMO and RIA use distinct role colors');
 assert.deepEqual(Object.keys(allRankGroups),['belvLeadership','belv','belvTrainer','belvRoster','kio','ria','bomo','szka','legal','arfk'],'the hierarchy separates BELV leadership, unit groups, legal roles and ARFK');
-assert.equal(divisions.DIVIDER_SPECS.length,9,'separators are configured for leadership, BELV, each recognized faction and other roles');
+assert.equal(divisions.DIVIDER_SPECS.length,7,'separators are configured for each subunit, legal roles, ARFK and other roles');
 assert.ok(divisions.DIVIDER_SPECS.every(spec=>spec.name.includes('|')),'each separator role has a visible label');
 const fakeDividers=Object.fromEntries(divisions.DIVIDER_SPECS.map(spec=>[spec.key,{id:'divider-'+spec.key,name:spec.name,position:99,editable:true}]));
 const fakeGroups=Object.fromEntries(Object.keys(allRankGroups).map(key=>[key,allRankGroups[key]]));
 const fakeOthers=[{id:'misc',name:'Booster',position:2,editable:true}];
 const arranged=divisions.roleLayoutSequence(fakeGroups,fakeDividers,fakeOthers);
-assert.equal(arranged[0].id,'divider-belv-leadership','the leadership header is first in the role plan');
+assert.equal(arranged[0].id,'belv-lead','the existing BELV leadership rank serves as the first group header');
+assert.ok(arranged.findIndex(role=>role.id==='belv-roster')<arranged.indexOf(fakeDividers.kio),'the existing BELV roster role separates BELV staff from the subunits');
 assert.ok(arranged.indexOf(fakeDividers.kio)>arranged.indexOf(fakeDividers['belv-roster']),'KIO follows the BELV staff block');
 assert.equal(arranged.at(-1),fakeOthers[0],'unclassified server roles remain at the bottom under Other');
 const rolePlan=divisions.roleSequencePositionPlan([{id:'a'},{id:'b'},{id:'c'}],10,[{position:9}]);
