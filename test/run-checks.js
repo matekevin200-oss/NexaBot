@@ -110,6 +110,7 @@ assert.equal(divisions.UNITS.szka.roles.length + divisions.UNITS.ria.roles.lengt
 const orderedDivisionRoles=[...divisions.UNITS.szka.roles,...divisions.UNITS.ria.roles].map((name,index)=>({id:String(index+1),name}));
 const divisionRolePlan=divisions.divisionRolePositionPlan(orderedDivisionRoles,30);
 assert.deepEqual(divisionRolePlan.map(item=>item.position),Array.from({length:14},(_,index)=>30-index),'all 14 subunit roles form one contiguous hierarchy block in the requested order');
+assert.deepEqual(divisions.divisionRolePositionPlan(orderedDivisionRoles,Math.min(14,29)).map(item=>item.position),Array.from({length:14},(_,index)=>14-index),'the subunit hierarchy block is placed at the bottom of the role list');
 assert.equal(divisions.divisionRolePositionPlan(orderedDivisionRoles,13),null,'rank grouping does not cross the lowest valid Discord role position');
 assert.equal(new Set(Object.values(divisions.UNITS).map(unit => unit.category)).size, 2, 'the installer creates two uniquely named categories');
 assert.ok(Object.values(divisions.UNITS).every(unit => unit.texts.filter(([, ,scope])=>scope==='public').map(([key])=>key).sort().join(',')==='application,intro,rules'), 'only the application, intro and rules channels are exposed to the BELV roster');
