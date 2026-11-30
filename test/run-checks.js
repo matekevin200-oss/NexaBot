@@ -141,6 +141,8 @@ const completePlan=divisions.completeRolePositionPlan(movableRanks,movableOtherR
 assert.deepEqual(completePlan.map(item=>item.role),['belv','kio','ria','bomo','szka','member','guest'],'all other manageable roles follow the rank hierarchy at the bottom');
 assert.deepEqual(completePlan.map(item=>item.position),[20,19,18,17,16,15,14],'the full hierarchy is placed directly below the bot role');
 assert.equal(divisions.completeRoleHierarchyIsOrdered(completePlan.slice(0,5).map(item=>({position:item.position})),completePlan.slice(5).map(item=>({position:item.position}))),true,'rank groups and remaining roles form a single ordered block');
+assert.equal(divisions.completeRoleHierarchyIsOrdered([{position:5},{position:4}],[{position:3},{position:1}]),true,'the rank ladder stays contiguous while other roles sit below it');
+assert.equal(divisions.completeRoleHierarchyIsOrdered([{position:5},{position:4}],[{position:6}]),false,'other roles cannot sit above the rank ladder');
 assert.equal(new Set(Object.values(divisions.UNITS).map(unit => unit.category)).size, 2, 'the installer creates two uniquely named categories');
 assert.ok(Object.values(divisions.UNITS).every(unit => unit.texts.filter(([, ,scope])=>scope==='public').map(([key])=>key).sort().join(',')==='application,intro,rules'), 'only the application, intro and rules channels are exposed to the BELV roster');
 assert.equal(divisions.buildCommand().toJSON().name,'belv-alosztaly','the subunit management command is registered for BELV');
