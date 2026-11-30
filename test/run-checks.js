@@ -111,6 +111,10 @@ const orderedDivisionRoles=[...divisions.UNITS.szka.roles,...divisions.UNITS.ria
 const divisionRolePlan=divisions.divisionRolePositionPlan(orderedDivisionRoles,30);
 assert.deepEqual(divisionRolePlan.map(item=>item.position),Array.from({length:14},(_,index)=>30-index),'all 14 subunit roles form one contiguous hierarchy block in the requested order');
 assert.deepEqual(divisions.divisionRolePositionPlan(orderedDivisionRoles,Math.min(14,29)).map(item=>item.position),Array.from({length:14},(_,index)=>14-index),'the subunit hierarchy block is placed at the bottom of the role list');
+const contiguousDivisionGroups={szka:orderedDivisionRoles.slice(0,7).map((role,index)=>({...role,position:30-index})),ria:orderedDivisionRoles.slice(7).map((role,index)=>({...role,position:23-index}))};
+assert.equal(divisions.divisionRoleBlockIsOrdered(contiguousDivisionGroups),true,'already-grouped subunit ranks are verified without a needless Discord role move');
+assert.equal(divisions.divisionRoleBlockIsOrdered({szka:contiguousDivisionGroups.szka,ria:contiguousDivisionGroups.ria.map(role=>({...role,position:role.position-2}))}),false,'the hierarchy check detects unrelated roles separating subunit ranks');
+assert.deepEqual(divisions.divisionRolePositionPlan(orderedDivisionRoles,Math.min(14,29)).map(item=>item.position),Array.from({length:14},(_,index)=>14-index),'the subunit hierarchy block is placed at the bottom of the role list');
 assert.equal(divisions.divisionRolePositionPlan(orderedDivisionRoles,13),null,'rank grouping does not cross the lowest valid Discord role position');
 assert.equal(new Set(Object.values(divisions.UNITS).map(unit => unit.category)).size, 2, 'the installer creates two uniquely named categories');
 assert.ok(Object.values(divisions.UNITS).every(unit => unit.texts.filter(([, ,scope])=>scope==='public').map(([key])=>key).sort().join(',')==='application,intro,rules'), 'only the application, intro and rules channels are exposed to the BELV roster');
