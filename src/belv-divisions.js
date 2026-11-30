@@ -29,6 +29,7 @@ const DIVIDER_SPECS = Object.freeze([
   {key:'arfk',name:'🚔 | ARFK',color:0x555b66},
   {key:'other',name:'⚪ | EGYÉB SZEREPEK',color:0x666666}
 ]);
+const isRedundantSeparatorName = (name) => /^[-—_─━\s]{5,}(?:\s+másolata(?:\s+másolata)?)?$/iu.test(String(name||''));
 const UNITS = Object.freeze({
   szka: {
     code: 'SZKA', title: 'Szervezeti és Koordinációs Alosztály', category: '🏛️・SZERVEZETI ÉS KOORDINÁCIÓS ALOSZTÁLY', color: 0x17365d,
@@ -376,7 +377,7 @@ async function provision(guild,client) {
     const anchors=[...guild.roles.cache.values()].filter(role=>role.id!==guild.id&&role.editable!==true&&role.position<=roleBlockTop);
     let positionPlan=roleSequencePositionPlan(completeRoleOrder,roleBlockTop,anchors);
     while(!positionPlan) {
-      const redundantSeparator=otherRoles.filter(role=>/^[-—_─━\s]{5,}$/.test(role.name)&&role.permissions.bitfield===0n&&(role.members?.size??0)===0).sort((a,b)=>a.position-b.position)[0];
+      const redundantSeparator=otherRoles.filter(role=>isRedundantSeparatorName(role.name)&&role.permissions.bitfield===0n&&(role.members?.size??0)===0).sort((a,b)=>a.position-b.position)[0];
       if(!redundantSeparator) break;
       await redundantSeparator.delete('NEXA: üres, jogosultság nélküli duplikált elválasztó eltávolítása a rangsor helyhiánya miatt');
       otherRoles=otherRoles.filter(role=>role.id!==redundantSeparator.id);
@@ -387,7 +388,7 @@ async function provision(guild,client) {
       result.redundantEmptySeparatorsRemoved=(result.redundantEmptySeparatorsRemoved||0)+1;
     }
     if(!positionPlan) {
-      const capacity={roles:completeRoleOrder.length,topPosition:roleBlockTop,anchors:[...new Set(anchors.map(role=>Number(role.position)))],separators:otherRoles.filter(role=>/^[-—_─━\s]{5,}$/.test(role.name)).map(role=>({name:role.name,position:role.position,permissions:role.permissions.bitfield.toString(),members:role.members?.size??null}))};
+      const capacity={roles:completeRoleOrder.length,topPosition:roleBlockTop,anchors:[...new Set(anchors.map(role=>Number(role.position)))],separators:otherRoles.filter(role=>isRedundantSeparatorName(role.name)).map(role=>({name:role.name,position:role.position,permissions:role.permissions.bitfield.toString(),members:role.members?.size??null}))};
       console.log('BELV role position capacity:',JSON.stringify(capacity));
       throw new Error(`A NEXA rangja alatt nincs elég biztonságos pozíció: ${completeRoleOrder.length} rendezendő szerep, felső pozíció ${roleBlockTop}, ${new Set(anchors.map(role=>Number(role.position))).size} fenntartott hely.`);
     }
@@ -612,4 +613,4 @@ async function route(client,request,response,url,session,helpers,userCanManageGu
   helpers.sendHtml(response,200,helpers.layout('BELV alosztályok',content,session,null,null,'belv-alosztaly'));
   return true;
 }
-module.exports={BELV_GUILD_ID,UNITS,SCHEMA,buildCommand,handleCommand,handleInteraction,ensureSchema,ensureOnStartup,syncGuildCommand,provision,divisionRolePositionPlan,completeRolePositionPlan,divisionRoleBlockIsOrdered,recognizedRankGroups,rankHierarchyIsOrdered,completeRoleHierarchyIsOrdered,roleLayoutSequence,roleSequencePositionPlan,roleSequenceIsOrdered,roleSequenceMatchesPlan,styledRankName,styleRankRoles,RANK_STYLE_COLORS,KIO_ROLE_ALIASES,DIVIDER_SPECS,classifyPrimaryBelvRole,memberBelvRank,hasMinimum,isTopBelv,isLeader,route};
+module.exports={BELV_GUILD_ID,UNITS,SCHEMA,buildCommand,handleCommand,handleInteraction,ensureSchema,ensureOnStartup,syncGuildCommand,provision,divisionRolePositionPlan,completeRolePositionPlan,divisionRoleBlockIsOrdered,recognizedRankGroups,rankHierarchyIsOrdered,completeRoleHierarchyIsOrdered,roleLayoutSequence,roleSequencePositionPlan,roleSequenceIsOrdered,roleSequenceMatchesPlan,styledRankName,styleRankRoles,RANK_STYLE_COLORS,KIO_ROLE_ALIASES,DIVIDER_SPECS,isRedundantSeparatorName,classifyPrimaryBelvRole,memberBelvRank,hasMinimum,isTopBelv,isLeader,route};
