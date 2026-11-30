@@ -143,6 +143,7 @@ assert.ok(allRankGroups.kio.some(role=>role.name==='Közúti főigazgató-helyet
 assert.equal(divisions.classifyPrimaryBelvRole({id:'kio-alias',name:'Közúti főigazgató-helyettes'}),null,'a KIO chief deputy role is not misclassified as BELV leadership');
 assert.equal(divisions.rankHierarchyIsOrdered([{position:5},{position:4},{position:3}]),true,'the all-ranks verifier accepts one contiguous descending block');
 assert.equal(divisions.rankHierarchyIsOrdered([{position:5},{position:3}]),false,'the all-ranks verifier detects gaps between ranks');
+assert.equal(divisions.roleSequenceIsOrdered([{position:9},{position:7},{position:3}]),true,'Discord position normalization is accepted when the complete group order remains correct');
 assert.ok(read('src/belv-divisions.js').includes('result.roleInventory='),'the BELV audit records every current server role for inventory review');
 assert.equal(divisions.styledRankName({name:'BV-01'},'belv'),'🕯️ | BV-01','BELV rank names use the requested icon and vertical separator style');
 assert.equal(divisions.styledRankName({name:'👑┃SZKA・Alosztályvezető'},'szka'),'👑 | SZKA・Alosztályvezető','subunit rank names keep their own icon and get a consistent separator');
