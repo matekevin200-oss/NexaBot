@@ -375,7 +375,7 @@ async function provision(guild,client) {
     const roleBlockTop=refreshedBot.roles.highest.position-1;
     const anchors=[...guild.roles.cache.values()].filter(role=>role.id!==guild.id&&role.editable!==true&&role.position<=roleBlockTop);
     const positionPlan=roleSequencePositionPlan(completeRoleOrder,roleBlockTop,anchors);
-    if(!positionPlan) throw new Error(`A NEXA rangja alatt nincs elég biztonságos pozíció a ${completeRoleOrder.length} rang és egyéb szerep rendezéséhez.`);
+    if(!positionPlan) throw new Error(`A NEXA rangja alatt nincs elég biztonságos pozíció: ${completeRoleOrder.length} rendezendő szerep, felső pozíció ${roleBlockTop}, ${new Set(anchors.map(role=>Number(role.position))).size} fenntartott hely.`);
     try {
       await guild.roles.setPositions(positionPlan);
       await guild.roles.fetch();
