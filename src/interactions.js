@@ -285,6 +285,7 @@ async function handleCommand(interaction) {
   if (interaction.commandName === 'unnepi-megjelenes') return require('./holiday-theme').handleCommand(interaction);
   if (interaction.commandName === 'belv-rendszer') return require('./belv-discipline').handleCommand(interaction);
   if (interaction.commandName === 'belv-kio') return require('./belv-kio').handleCommand(interaction);
+  if (interaction.commandName === 'belv-alosztaly') return require('./belv-divisions').handleCommand(interaction);
   if (interaction.commandName === 'bomo-setup') return require('./bomo').handleCommand(interaction);
   if (interaction.commandName.startsWith('aktivitas-')) return require('./belv-activity').handleCommand(interaction);
   if (interaction.commandName === 'ticket') return handleTicketCommand(interaction);
@@ -1208,6 +1209,7 @@ async function handleInteraction(interaction) {
       return ephemeralError(interaction, 'A Support moderációja szünetel; ez a moderációs művelet nem hajtható végre.');
     }
     if (interaction.isAutocomplete() && interaction.commandName === 'btk') return await require('./btk').autocomplete(interaction);
+    if ((interaction.isButton() || interaction.isModalSubmit()) && String(interaction.customId || '').startsWith('belv_div:')) return await require('./belv-divisions').handleInteraction(interaction);
     if ((interaction.isButton() || interaction.isModalSubmit() || interaction.isStringSelectMenu()) && String(interaction.customId || '').startsWith('btk:')) {
       if (interaction.isModalSubmit()) return await require('./btk').handleModal(interaction);
       return await require('./btk').handleButton(interaction);

@@ -111,3 +111,4 @@ src/belv-kio.js
 src/bomo.js
 src/belv-legal.js
 src/holiday-theme.js
+src/belv-divisions.js
