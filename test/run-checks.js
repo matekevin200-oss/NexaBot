@@ -123,6 +123,9 @@ assert.equal(divisions.hasMinimum(eligibleRia,'ria'),true,'RIA accepts the minim
 assert.ok(read('src/belv-divisions.js').includes('bot.roles.highest'),'channel overwrites use the cached bot role object')
 assert.ok(read('src/belv-divisions.js').includes('Same-name channels elsewhere are preserved'),'existing channels outside each new category are preserved while new scoped channels are created');
 assert.ok(divisions.SCHEMA.includes('nexabot_belv_division_resources')&&divisions.SCHEMA.includes('nexabot_belv_division_applications')&&divisions.SCHEMA.includes('nexabot_belv_division_log'),'subunit ids, applications and audit history are stored persistently');
+assert.ok(divisions.SCHEMA.includes('nexabot_belv_division_cases'),'inspection, complaint, alert and action records are persistent');
+assert.ok(read('src/belv-divisions.js').includes('belv_div:case_submit')&&read('src/belv-divisions.js').includes('emergency_alert'),'subunit forms submit and persist operational case records');
+assert.ok(read('src/belv-divisions.js').includes('belv_div:case_close')&&read('src/belv-divisions.js').includes("status='closed'"),'subunit leaders can close tracked cases');
 assert.ok(kio.includes("const BELV_GUILD_ID = '1517509643734221030'"), 'KIO stays inside the BELV guild');
 assert.ok(kio.includes("'Közúti Igazgató'") && kio.includes("'Közúti Munkatárs Próbaidőn'"), 'KIO rank ladder is restored');
 assert.ok(kio.includes('Meglévő csatornák jogosultságait nem módosítottam.'), 'KIO setup leaves reused channel permissions unchanged');
