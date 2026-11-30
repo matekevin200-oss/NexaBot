@@ -257,6 +257,8 @@ async function provision(guild,client) {
   result.rankRolesSkipped=allRankRoles.filter(role=>role.editable!==true).map(role=>role.name);
   result.otherRolesMovedToBottom=otherRoles.length;
   result.otherRolesSkipped=skippedOtherRoles.map(role=>role.name);
+  const rankGroupById=new Map(Object.entries(rankGroups).flatMap(([group,roles])=>roles.map(role=>[role.id,group])));
+  result.roleInventory=[...guild.roles.cache.values()].filter(role=>role.id!==guild.id).sort((a,b)=>b.position-a.position).map(role=>({name:role.name,position:role.position,managed:Boolean(role.managed),editable:role.editable===true,color:role.hexColor,group:rankGroupById.get(role.id)||'other'}));
   if(!manageableRankRoles.length) {
     result.ranksOrdered=false;
     result.rankOrderError='A rangok a NEXA legmagasabb rangja fölött vannak, ezért a bot nem rendezheti át őket.';
