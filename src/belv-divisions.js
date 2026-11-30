@@ -284,6 +284,16 @@ function roleSequencePositionPlan(roles,topPosition,anchors=[]) {
   if(positions.length!==roles.length) return null;
   return roles.map((role,index)=>({role:role.id,position:positions[index]}));
 }
+function roleSequencePositionChunks(plan) {
+  if(!Array.isArray(plan)||!plan.length) return [];
+  const chunks=[];
+  for(const item of plan) {
+    const previous=chunks.at(-1)?.at(-1);
+    if(!previous||Number(previous.position)-1!==Number(item.position)) chunks.push([item]);
+    else chunks.at(-1).push(item);
+  }
+  return chunks;
+}
 function roleSequenceIsOrdered(roles) {
   if(!Array.isArray(roles)||!roles.length) return false;
   const positions=roles.map(role=>Number(role.position));
@@ -456,8 +466,13 @@ async function provision(guild,client) {
       throw new Error(`A NEXA rangja alatt nincs elég biztonságos pozíció a teljes átrendezéshez (${completeRoleOrder.length} kezelhető rang; a Discord által kezelt pozíciókat változatlanul hagytam).`);
     }
     try {
-      await guild.roles.setPositions(positionPlan);
+      const positionChunks=roleSequencePositionChunks(positionPlan);
+      for(const chunk of positionChunks) {
+        await guild.roles.setPositions(chunk);
+        await guild.roles.fetch();
+      }
       await guild.roles.fetch();
+      result.rolePositionChunks=positionChunks.length;
       result.otherRolesMovedToBottom=otherRoles.length;
       const verified=completeRoleOrder.map(role=>guild.roles.cache.get(role.id)).filter(Boolean);
       result.rankOrderPlanExact=verified.length===completeRoleOrder.length&&roleSequenceMatchesPlan(verified,positionPlan);
@@ -685,4 +700,4 @@ async function route(client,request,response,url,session,helpers,userCanManageGu
   helpers.sendHtml(response,200,helpers.layout('BELV alosztályok',content,session,null,null,'belv-alosztaly'));
   return true;
 }
-module.exports={BELV_GUILD_ID,UNITS,SCHEMA,buildCommand,handleCommand,handleInteraction,ensureSchema,ensureOnStartup,syncGuildCommand,provision,divisionRolePositionPlan,completeRolePositionPlan,divisionRoleBlockIsOrdered,recognizedRankGroups,rankHierarchyIsOrdered,completeRoleHierarchyIsOrdered,roleLayoutSequence,roleSequencePositionPlan,roleSequenceIsOrdered,roleSequenceMatchesPlan,styledRankName,styleRankRoles,styleOtherRoles,RANK_STYLE_COLORS,KIO_ROLE_ALIASES,DIVIDER_SPECS,isRedundantSeparatorName,classifyPrimaryBelvRole,memberBelvRank,hasMinimum,isTopBelv,isLeader,route};
+module.exports={BELV_GUILD_ID,UNITS,SCHEMA,buildCommand,handleCommand,handleInteraction,ensureSchema,ensureOnStartup,syncGuildCommand,provision,divisionRolePositionPlan,completeRolePositionPlan,divisionRoleBlockIsOrdered,recognizedRankGroups,rankHierarchyIsOrdered,completeRoleHierarchyIsOrdered,roleLayoutSequence,roleSequencePositionPlan,roleSequencePositionChunks,roleSequenceIsOrdered,roleSequenceMatchesPlan,styledRankName,styleRankRoles,styleOtherRoles,RANK_STYLE_COLORS,KIO_ROLE_ALIASES,DIVIDER_SPECS,isRedundantSeparatorName,classifyPrimaryBelvRole,memberBelvRank,hasMinimum,isTopBelv,isLeader,route};
