@@ -126,6 +126,7 @@ const allRecognizedNames=[
   {id:'belv-roster',name:'🏛️┃Belvédelmi Állomány',position:2,editable:true},
   {id:'belv-trainer',name:'🎓┃KIKÉPZŐ TISZT',position:1,editable:true},
   {id:'arfk-lead',name:'🚔┃ARFK VEZETŐSÉG',position:1,editable:true},
+  {id:'arfk-divider',name:'🚔 | ARFK',position:1,editable:true},
   ...require('../src/belv-legal').CLASS_ROLES.map((item,index)=>({id:'legal'+index,name:item.name,position:20-index,editable:true})),
   {id:'lawyers',name:'Ügyvédek',position:13,editable:true},
   ...divisions.KIO_ROLE_ALIASES.map((name,index)=>({id:'kio-old'+index,name,position:40-index,editable:true})),
@@ -140,6 +141,8 @@ assert.equal(allRankGroups.bomo.length,bomoSource.ROLE_SPECS.length,'the full ra
 assert.equal(allRankGroups.szka.length+allRankGroups.ria.length,14,'the full rank planner includes both subunit ladders');
 assert.deepEqual(allRankGroups.belv.map(role=>role.name),['BV-01','BV-02'],'primary BELV ranks are ordered by seniority');
 assert.ok(allRankGroups.kio.some(role=>role.name==='Közúti főigazgató-helyettes'),'KIO title aliases are kept out of the BELV hierarchy');
+assert.equal(allRankGroups.arfk.length,1,'an ARFK divider is not counted twice as a faction rank');
+assert.ok(!allRankGroups.arfk.some(role=>role.id==='arfk-divider'),'separator labels stay out of recognized faction ladders');
 assert.equal(divisions.classifyPrimaryBelvRole({id:'kio-alias',name:'Közúti főigazgató-helyettes'}),null,'a KIO chief deputy role is not misclassified as BELV leadership');
 assert.equal(divisions.rankHierarchyIsOrdered([{position:5},{position:4},{position:3}]),true,'the all-ranks verifier accepts one contiguous descending block');
 assert.equal(divisions.rankHierarchyIsOrdered([{position:5},{position:3}]),false,'the all-ranks verifier detects gaps between ranks');
