@@ -43,6 +43,8 @@ CREATE TABLE IF NOT EXISTS nexabot_belv_division_settings(guild_id TEXT NOT NULL
 CREATE TABLE IF NOT EXISTS nexabot_belv_division_applications(id UUID PRIMARY KEY,guild_id TEXT NOT NULL,unit TEXT NOT NULL,applicant_id TEXT NOT NULL,answers JSONB NOT NULL,status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN('pending','interview','accepted','rejected')),reviewer_id TEXT,review_note TEXT,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
 CREATE INDEX IF NOT EXISTS nexabot_belv_division_apps ON nexabot_belv_division_applications(guild_id,unit,created_at DESC);
 CREATE UNIQUE INDEX IF NOT EXISTS nexabot_belv_division_pending_app ON nexabot_belv_division_applications(guild_id,unit,applicant_id) WHERE status IN('pending','interview');
+CREATE TABLE IF NOT EXISTS nexabot_belv_division_cases(id UUID PRIMARY KEY,guild_id TEXT NOT NULL,unit TEXT NOT NULL,kind TEXT NOT NULL,actor_id TEXT NOT NULL,payload JSONB NOT NULL,status TEXT NOT NULL DEFAULT 'open' CHECK(status IN('open','closed')),reviewer_id TEXT,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+CREATE INDEX IF NOT EXISTS nexabot_belv_division_cases_history ON nexabot_belv_division_cases(guild_id,unit,kind,created_at DESC);
 CREATE TABLE IF NOT EXISTS nexabot_belv_division_log(id BIGSERIAL PRIMARY KEY,guild_id TEXT NOT NULL,unit TEXT NOT NULL,actor_id TEXT NOT NULL,action TEXT NOT NULL,subject_id TEXT,details JSONB NOT NULL DEFAULT '{}',created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
 `;
 let schemaPromise;
@@ -137,6 +139,16 @@ async function upsertPanel(channel,client,unit,kind) {
   const embed=welcomeEmbed(unit,kind).setFooter({text:footer});
   let components=[];
   if(kind==='application') components=[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`belv_div:apply:${unit}`).setLabel(`${UNITS[unit].code} jelentkezés`).setEmoji('📝').setStyle(ButtonStyle.Primary))];
+  const caseForms={szka:{inspections:{kind:'inspection',title:'SZKA ellenőrzési jelentés',emoji:'🔎'},complaints:{kind:'complaint',title:'SZKA panasz és vizsgálat',emoji:'⚠️'}},ria:{alerts:{kind:'alert',title:'RIA rendkívüli riasztás',emoji:'🚨'},reports:{kind:'action-report',title:'RIA intézkedési jelentés',emoji:'📋'}}};
+  const form=caseForms[unit]?.[kind];
+  if(form) {
+    const formEmbed=new EmbedBuilder().setColor(UNITS[unit].color).setTitle(`${form.emoji} ${form.title}`).setDescription(`A kitöltött űrlap az illetékes ${UNITS[unit].code} belső csatornába kerül, tartósan rögzül, és a vezetőség lezárhatja.`).setFooter({text:`NEXA-BELV-DIVISION:${unit}:${kind}`});
+    const formRow=new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`belv_div:case:${unit}:${form.kind}`).setLabel(form.title).setEmoji(form.emoji).setStyle(unit==='ria'&&form.kind==='alert'?ButtonStyle.Danger:ButtonStyle.Primary));
+    const messages=await channel.messages.fetch({limit:50});
+    const previous=messages.find(m=>m.author.id===client.user.id&&m.embeds.some(e=>e.footer?.text===`NEXA-BELV-DIVISION:${unit}:${kind}`));
+    if(previous) await previous.edit({embeds:[formEmbed],components:[formRow]}); else await channel.send({embeds:[formEmbed],components:[formRow]});
+    return;
+  }
   const messages=await channel.messages.fetch({limit:50});
   const previous=messages.find(m=>m.author.id===client.user.id&&m.embeds.some(e=>e.footer?.text===footer));
   if(previous) await previous.edit({embeds:[embed],components}); else await channel.send({embeds:[embed],components});
@@ -162,7 +174,8 @@ async function provision(guild,client) {
       const channel=await createOrFind(guild,unit,`channel:${key}`,name,'channel',{channelType,parent:category.id,topic:channelType===ChannelType.GuildText?`NEXA • BELV ${s.code} • ${s.title}`:undefined,overwrites:overwrites(guild,bot,unit,scope,leaderRoles,allUnitRoles,channelType===ChannelType.GuildVoice)});
       channels.set(key,channel); result.channels.push(channel.name);
     }
-    for(const kind of ['intro','rules','application']) { await upsertPanel(channels.get(kind),client,unit,kind); result.panels.push(channels.get(kind).name); }
+    const panels=unit==='szka'?['intro','rules','application','inspections','complaints']:['intro','rules','application','alerts','reports'];
+    for(const kind of panels) { await upsertPanel(channels.get(kind),client,unit,kind); result.panels.push(channels.get(kind).name); }
     await dbQuery(`INSERT INTO nexabot_belv_division_settings(guild_id,unit,applications_open) VALUES($1,$2,FALSE) ON CONFLICT(guild_id,unit) DO NOTHING`,[guild.id,unit]);
   }
   await recordAudit('belv_divisions_provision',{guildId:guild.id,metadata:result}).catch(()=>{});
@@ -225,6 +238,55 @@ async function reviewApplication(interaction,unit,action,id) {
   const components=next==='interview'?[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`belv_div:review:${unit}:interview:${id}`).setLabel('Szóbeli behívva').setStyle(ButtonStyle.Secondary).setDisabled(true),new ButtonBuilder().setCustomId(`belv_div:review:${unit}:accept:${id}`).setLabel('Elfogadás').setStyle(ButtonStyle.Success),new ButtonBuilder().setCustomId(`belv_div:review:${unit}:reject:${id}`).setLabel('Elutasítás').setStyle(ButtonStyle.Danger))]:[];
   await interaction.update({components,embeds:[EmbedBuilder.from(interaction.message.embeds[0]).setFooter({text:`Elbírálta: ${interaction.user.tag} • ${next}`})]});
 }
+const CASE_FORMS={
+  inspection:{title:'SZKA frakció-ellenőrzési jelentés',channel:'channel:inspections',labels:['Érintett frakció','Helyszín / időpont','Ellenőrzés megállapításai','Bizonyítékok / hivatkozások']},
+  complaint:{title:'SZKA panasz és vizsgálati kérelem',channel:'channel:complaints',labels:['Érintett személy / frakció','Esemény helye / ideje','Panasz és kért intézkedés','Bizonyítékok / hivatkozások']},
+  alert:{title:'RIA rendkívüli riasztás',channel:'channel:alerts',labels:['Riasztás rövid címe','Helyszín / érintettek','Mi történt és milyen segítség kell?','Veszély / engedély / további információ']},
+  'action-report':{title:'RIA intézkedési jelentés',channel:'channel:reports',labels:['Intézkedés megnevezése','Helyszín / időpont','Végrehajtás és eredmény','Felhatalmazás / bizonyítékok']}
+};
+function buildCaseModal(unit,kind) {
+  const form=CASE_FORMS[kind];
+  const modal=new ModalBuilder().setCustomId(`belv_div:case_submit:${unit}:${kind}`).setTitle(form.title.slice(0,45));
+  form.labels.forEach((label,i)=>modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId(`f${i}`).setLabel(label.slice(0,45)).setStyle(i<2?TextInputStyle.Short:TextInputStyle.Paragraph).setMaxLength(i<2?120:900).setRequired(true))));
+  return modal;
+}
+async function openCaseForm(interaction,unit,kind) {
+  const form=CASE_FORMS[kind];
+  if(!form||((kind==='complaint')?unit!=='szka':(unit==='szka'?!['inspection'].includes(kind):!['alert','action-report'].includes(kind)))) return interaction.reply({content:'Ez az űrlap nem tartozik ehhez az alosztályhoz.',flags:MessageFlags.Ephemeral});
+  const member=await interaction.guild.members.fetch(interaction.user.id);
+  if(kind==='complaint') {
+    if(!memberBelvRank(member)&&!isTopBelv(member)) return interaction.reply({content:'Panaszt csak a BELV állomány tagjai rögzíthetnek.',flags:MessageFlags.Ephemeral});
+  } else if(!unitRoles(member,unit)&&!isTopBelv(member)) return interaction.reply({content:`Ezt az űrlapot csak a ${UNITS[unit].code} állománya használhatja.`,flags:MessageFlags.Ephemeral});
+  return interaction.showModal(buildCaseModal(unit,kind));
+}
+async function submitCase(interaction,unit,kind) {
+  const form=CASE_FORMS[kind],member=await interaction.guild.members.fetch(interaction.user.id);
+  if(!form) return interaction.reply({content:'Ismeretlen űrlap.',flags:MessageFlags.Ephemeral});
+  if(kind==='complaint'?!memberBelvRank(member)&&!isTopBelv(member):!unitRoles(member,unit)&&!isTopBelv(member)) return interaction.reply({content:'Nincs jogosultságod ehhez az űrlaphoz.',flags:MessageFlags.Ephemeral});
+  await ensureSchema();
+  const payload=Object.fromEntries(form.labels.map((label,i)=>[label,interaction.fields.getTextInputValue(`f${i}`).trim()]));
+  const id=require('node:crypto').randomUUID();
+  await dbQuery('INSERT INTO nexabot_belv_division_cases(id,guild_id,unit,kind,actor_id,payload) VALUES($1,$2,$3,$4,$5,$6::jsonb)',[id,interaction.guildId,unit,kind,interaction.user.id,JSON.stringify(payload)]);
+  const channelId=await getResource(interaction.guildId,unit,form.channel),channel=interaction.guild.channels.cache.get(channelId);
+  if(!channel?.isTextBased()) return interaction.reply({content:`A bejelentést rögzítettem (${id}), de a célcsatorna nem érhető el. Kérd a BELV vezetőségét a telepítés ellenőrzésére.`,flags:MessageFlags.Ephemeral});
+  const embed=new EmbedBuilder().setColor(kind==='alert'?0xb42335:UNITS[unit].color).setTitle(`${form.title} • ${kind==='alert'?'AKTÍV RIASZTÁS':'ÚJ BEJEGYZÉS'}`).setDescription(`Beküldte: <@${interaction.user.id}>\nÜgyazonosító: \`${id}\``).addFields(form.labels.map((name,i)=>({name,value:(payload[name]||'—').slice(0,1024)}))).setTimestamp().setFooter({text:`NEXA • ${UNITS[unit].code} • Nyitott ügy`});
+  const closeRow=new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`belv_div:case_close:${unit}:${id}`).setLabel('Ügy lezárása').setEmoji('🔒').setStyle(ButtonStyle.Secondary));
+  await channel.send({embeds:[embed],components:[closeRow]});
+  await dbQuery('INSERT INTO nexabot_belv_division_log(guild_id,unit,actor_id,action,subject_id,details) VALUES($1,$2,$3,$4,$5,$6::jsonb)',[interaction.guildId,unit,interaction.user.id,kind==='alert'?'emergency_alert':'case_created',id,JSON.stringify({kind,channelId})]);
+  return interaction.reply({content:`✅ ${kind==='alert'?'A riasztást továbbítottam a RIA-nak.':'A bejegyzést továbbítottam az illetékes alosztálynak.'}\nÜgyazonosító: ${id}`,flags:MessageFlags.Ephemeral});
+}
+async function closeCase(interaction,unit,id) {
+  const actor=await interaction.guild.members.fetch(interaction.user.id);
+  if(!isLeader(actor,unit)) return interaction.reply({content:'Ügyet csak az illetékes alosztály vezetősége vagy a BELV vezetősége zárhat le.',flags:MessageFlags.Ephemeral});
+  await ensureSchema();
+  const result=await dbQuery("UPDATE nexabot_belv_division_cases SET status='closed',reviewer_id=$2,updated_at=NOW() WHERE id=$1 AND guild_id=$3 AND unit=$4 AND status='open' RETURNING actor_id,kind",[id,interaction.user.id,interaction.guildId,unit]);
+  if(!result?.rowCount) return interaction.reply({content:'Az ügy már le van zárva, vagy nem található.',flags:MessageFlags.Ephemeral});
+  await dbQuery('INSERT INTO nexabot_belv_division_log(guild_id,unit,actor_id,action,subject_id) VALUES($1,$2,$3,$4,$5)',[interaction.guildId,unit,interaction.user.id,'case_closed',id]);
+  const embed=EmbedBuilder.from(interaction.message.embeds[0]).setFooter({text:`NEXA • ${UNITS[unit].code} • Lezárta: ${interaction.user.tag}`});
+  await interaction.update({embeds:[embed],components:[]});
+  const submitter=await interaction.guild.members.fetch(result.rows[0].actor_id).catch(()=>null);
+  if(submitter) await submitter.send(`A ${UNITS[unit].code} ügyed lezárult. Ügyazonosító: ${id}`).catch(()=>{});
+}
 async function handleInteraction(interaction) {
   const id=String(interaction.customId||''); const parts=id.split(':');
   if(parts[0]!=='belv_div') return false;
@@ -234,6 +296,9 @@ async function handleInteraction(interaction) {
     if(action==='apply'&&interaction.isButton()) return await openApplication(interaction,unit);
     if(action==='submit'&&interaction.isModalSubmit()) return await submitApplication(interaction,unit);
     if(action==='review'&&interaction.isButton()) return await reviewApplication(interaction,unit,decision,appId);
+    if(action==='case'&&interaction.isButton()) return await openCaseForm(interaction,unit,decision);
+    if(action==='case_submit'&&interaction.isModalSubmit()) return await submitCase(interaction,unit,decision);
+    if(action==='case_close'&&interaction.isButton()) return await closeCase(interaction,unit,decision);
     return false;
   } catch(error) { await recordError(error,{command:'belv_division_interaction',guildId:interaction.guildId,userId:interaction.user?.id}); if(!interaction.replied&&!interaction.deferred) await interaction.reply({content:'Hiba történt a művelet közben: '+String(error.message||error).slice(0,500),flags:MessageFlags.Ephemeral}).catch(()=>{}); return true; }
 }
