@@ -354,9 +354,9 @@ async function provision(guild,client) {
   result.rankStylesSkipped=roleStyle.skipped;
   const dividerIds=new Set(Object.values(dividerRoles).map(role=>role.id));
   const rankIds=new Set(allRankRoles.map(role=>role.id));
-  const otherRoles=[...guild.roles.cache.values()].filter(role=>role.id!==guild.id&&!role.managed&&role.editable===true&&!rankIds.has(role.id)&&!dividerIds.has(role.id)).sort((a,b)=>b.position-a.position||norm(a.name).localeCompare(norm(b.name)));
+  let otherRoles=[...guild.roles.cache.values()].filter(role=>role.id!==guild.id&&!role.managed&&role.editable===true&&!rankIds.has(role.id)&&!dividerIds.has(role.id)).sort((a,b)=>b.position-a.position||norm(a.name).localeCompare(norm(b.name)));
   const skippedOtherRoles=[...guild.roles.cache.values()].filter(role=>role.id!==guild.id&&!role.managed&&role.editable!==true&&!rankIds.has(role.id)&&!dividerIds.has(role.id));
-  const completeRoleOrder=roleLayoutSequence(rankGroups,dividerRoles,otherRoles).filter(role=>role?.editable===true);
+  let completeRoleOrder=roleLayoutSequence(rankGroups,dividerRoles,otherRoles).filter(role=>role?.editable===true);
   result.rankGroups=Object.fromEntries(Object.entries(rankGroups).map(([name,roles])=>[name,roles.length]));
   result.rankRolesTotal=allRankRoles.length;
   result.rankRolesSkipped=allRankRoles.filter(role=>role.editable!==true).map(role=>role.name);
@@ -374,13 +374,26 @@ async function provision(guild,client) {
   } else {
     const roleBlockTop=refreshedBot.roles.highest.position-1;
     const anchors=[...guild.roles.cache.values()].filter(role=>role.id!==guild.id&&role.editable!==true&&role.position<=roleBlockTop);
-    const positionPlan=roleSequencePositionPlan(completeRoleOrder,roleBlockTop,anchors);
+    let positionPlan=roleSequencePositionPlan(completeRoleOrder,roleBlockTop,anchors);
+    while(!positionPlan) {
+      const redundantSeparator=otherRoles.filter(role=>/^[-—_─━\s]{5,}$/.test(role.name)&&role.permissions.bitfield===0n&&!(role.members?.size>0)).sort((a,b)=>a.position-b.position)[0];
+      if(!redundantSeparator) break;
+      await redundantSeparator.delete('NEXA: üres, jogosultság nélküli duplikált elválasztó eltávolítása a rangsor helyhiánya miatt');
+      otherRoles=otherRoles.filter(role=>role.id!==redundantSeparator.id);
+      await guild.roles.fetch();
+      completeRoleOrder=roleLayoutSequence(rankGroups,dividerRoles,otherRoles).filter(role=>role?.editable===true);
+      const refreshedAnchors=[...guild.roles.cache.values()].filter(role=>role.id!==guild.id&&role.editable!==true&&role.position<=roleBlockTop);
+      positionPlan=roleSequencePositionPlan(completeRoleOrder,roleBlockTop,refreshedAnchors);
+      result.redundantEmptySeparatorsRemoved=(result.redundantEmptySeparatorsRemoved||0)+1;
+    }
     if(!positionPlan) throw new Error(`A NEXA rangja alatt nincs elég biztonságos pozíció: ${completeRoleOrder.length} rendezendő szerep, felső pozíció ${roleBlockTop}, ${new Set(anchors.map(role=>Number(role.position))).size} fenntartott hely.`);
     try {
       await guild.roles.setPositions(positionPlan);
       await guild.roles.fetch();
+      result.otherRolesMovedToBottom=otherRoles.length;
       const verified=completeRoleOrder.map(role=>guild.roles.cache.get(role.id)).filter(Boolean);
       result.ranksOrdered=result.rankRolesSkipped.length===0&&result.otherRolesSkipped.length===0&&result.separatorRolesSkipped.length===0&&verified.length===completeRoleOrder.length&&roleSequenceMatchesPlan(verified,positionPlan);
+      if(result.ranksOrdered) result.roleInventory=[...guild.roles.cache.values()].filter(role=>role.id!==guild.id).sort((a,b)=>b.position-a.position).map(role=>({name:role.name,position:role.position,managed:Boolean(role.managed),editable:role.editable===true,color:role.hexColor,group:roleGroupById.get(role.id)||'other'}));
       if(!result.ranksOrdered) result.rankOrderError='A Discord elfogadta a rendezést, de a visszaolvasott rang- és elválasztópozíciók nem egyeznek a kért hierarchiával.';
     }
     catch(error) { result.ranksOrdered=false; result.rankOrderError=String(error.message||error); await recordError(error,{command:'belv_division_role_order',guildId:guild.id}); }
