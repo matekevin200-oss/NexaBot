@@ -143,6 +143,10 @@ assert.deepEqual(allRankGroups.belv.map(role=>role.name),['BV-01','BV-02'],'prim
 assert.ok(allRankGroups.kio.some(role=>role.name==='Közúti főigazgató-helyettes'),'KIO title aliases are kept out of the BELV hierarchy');
 assert.equal(allRankGroups.arfk.length,1,'an ARFK divider is not counted twice as a faction rank');
 assert.ok(!allRankGroups.arfk.some(role=>role.id==='arfk-divider'),'separator labels stay out of recognized faction ladders');
+const displayGroups={kio:[{id:'rank-kio'}],ria:[{id:'rank-ria'}],bomo:[],szka:[],legal:[],arfk:[]};
+const displayHeaders={kio:{id:'header-kio',permissions:{bitfield:0n}},ria:{id:'header-ria',permissions:{bitfield:0n}}};
+const displayMember={roles:{cache:new Map([['rank-kio',{}],['rank-ria',{}]])}};
+assert.deepEqual(divisions.desiredDividerRoleIds(displayMember,displayGroups,displayHeaders),['header-kio','header-ria'],'subunit members receive only their matching permission-free display headers');
 assert.equal(divisions.classifyPrimaryBelvRole({id:'kio-alias',name:'Közúti főigazgató-helyettes'}),null,'a KIO chief deputy role is not misclassified as BELV leadership');
 assert.equal(divisions.rankHierarchyIsOrdered([{position:5},{position:4},{position:3}]),true,'the all-ranks verifier accepts one contiguous descending block');
 assert.equal(divisions.rankHierarchyIsOrdered([{position:5},{position:3}]),false,'the all-ranks verifier detects gaps between ranks');
