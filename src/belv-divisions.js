@@ -183,9 +183,10 @@ async function provision(guild,client) {
     for(const kind of panels) { await upsertPanel(channels.get(kind),client,unit,kind); result.panels.push(channels.get(kind).name); }
     await dbQuery(`INSERT INTO nexabot_belv_division_settings(guild_id,unit,applications_open) VALUES($1,$2,FALSE) ON CONFLICT(guild_id,unit) DO NOTHING`,[guild.id,unit]);
   }
-  const positionPlan=divisionRolePositionPlan(orderedRankRoles,bot.roles.highest.position-1);
+  const rankBlockTop=Math.min(orderedRankRoles.length,bot.roles.highest.position-1);
+  const positionPlan=divisionRolePositionPlan(orderedRankRoles,rankBlockTop);
   if(!positionPlan) throw new Error('A NEXA legmagasabb rangja alatt nincs elég biztonságos pozíció a 14 SZKA/RIA-rang egy blokkba rendezéséhez.');
-  try { await guild.roles.setPositions(positionPlan); result.ranksOrdered=true; }
+  try { await guild.roles.setPositions(positionPlan); result.ranksOrdered=true; result.rankPositionRange=`${rankBlockTop}–1`; }
   catch(error) { result.ranksOrdered=false; result.rankOrderError=String(error.message||error); await recordError(error,{command:'belv_division_role_order',guildId:guild.id}); }
   await recordAudit('belv_divisions_provision',{guildId:guild.id,metadata:result}).catch(()=>{});
   return result;
