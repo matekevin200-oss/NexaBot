@@ -472,7 +472,7 @@ async function provision(guild,client) {
       // surrounding editable roles. Their positions are repeated unchanged so Discord
       // does not implicitly shift an integration-managed role while filling the gaps.
       const requestPositionPlan=[...positionPlan,...anchors.map(role=>({role:role.id,position:role.position}))].sort((a,b)=>b.position-a.position);
-      const positionChunks=roleSequencePositionChunks(requestPositionPlan,90);
+      const positionChunks=roleSequencePositionChunks(requestPositionPlan,120);
       let attemptedChunkIndex=0;
       for(const chunk of positionChunks) {
         attemptedChunkIndex++;
