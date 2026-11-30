@@ -118,7 +118,10 @@ function rankHierarchyIsOrdered(roles) {
   return positions.every(Number.isInteger)&&new Set(positions).size===positions.length&&positions.every((position,index)=>index===0||positions[index-1]===position+1);
 }
 function completeRoleHierarchyIsOrdered(rankRoles,otherRoles) {
-  return rankHierarchyIsOrdered([...(rankRoles||[]),...(otherRoles||[])]);
+  if(!rankHierarchyIsOrdered(rankRoles)) return false;
+  const rankPositions=rankRoles.map(role=>Number(role.position));
+  const otherPositions=(otherRoles||[]).map(role=>Number(role.position));
+  return otherPositions.every(Number.isInteger)&&(!otherPositions.length||Math.max(...otherPositions)<Math.min(...rankPositions));
 }
 function belvRoles(guild) { return [...guild.roles.cache.values()].filter(r=>classifyBelvRole(r)); }
 function overwrites(guild,bot,unit,kind,leaderRoles,allUnitRoles,isVoice=false) {
