@@ -116,6 +116,24 @@ assert.equal(divisions.divisionRoleBlockIsOrdered(contiguousDivisionGroups),true
 assert.equal(divisions.divisionRoleBlockIsOrdered({szka:contiguousDivisionGroups.szka,ria:contiguousDivisionGroups.ria.map(role=>({...role,position:role.position-2}))}),false,'the hierarchy check detects unrelated roles separating subunit ranks');
 assert.deepEqual(divisions.divisionRolePositionPlan(orderedDivisionRoles,Math.min(14,29)).map(item=>item.position),Array.from({length:14},(_,index)=>14-index),'the subunit hierarchy block is placed at the bottom of the role list');
 assert.equal(divisions.divisionRolePositionPlan(orderedDivisionRoles,13),null,'rank grouping does not cross the lowest valid Discord role position');
+const kioSource=require('../src/belv-kio');
+const bomoSource=require('../src/bomo');
+const allRecognizedNames=[
+  {id:'guild',name:'@everyone',position:0},
+  {id:'belv2',name:'BV-02',position:5,editable:true},
+  {id:'belv1',name:'BV-01',position:4,editable:true},
+  ...kioSource.RANKS.map((name,index)=>({id:'kio'+index,name,position:30-index,editable:true})),
+  ...bomoSource.ROLE_SPECS.map((item,index)=>({id:'bomo'+index,name:item.name,position:50-index,editable:true})),
+  ...Object.values(divisions.UNITS).flatMap(unit=>unit.roles.map((name,index)=>({id:name,name,position:70-index,editable:true})))
+];
+const allRankGroups=divisions.recognizedRankGroups({roles:{cache:{values:()=>allRecognizedNames}}});
+assert.equal(allRankGroups.belv.length,2,'the full rank planner detects primary BELV ranks');
+assert.equal(allRankGroups.kio.length,kioSource.RANKS.length,'the full rank planner detects every KIO rank');
+assert.equal(allRankGroups.bomo.length,bomoSource.ROLE_SPECS.length,'the full rank planner detects every BOMO rank');
+assert.equal(allRankGroups.szka.length+allRankGroups.ria.length,14,'the full rank planner includes both subunit ladders');
+assert.deepEqual(allRankGroups.belv.map(role=>role.name),['BV-01','BV-02'],'primary BELV ranks are ordered by seniority');
+assert.equal(divisions.rankHierarchyIsOrdered([{position:5},{position:4},{position:3}]),true,'the all-ranks verifier accepts one contiguous descending block');
+assert.equal(divisions.rankHierarchyIsOrdered([{position:5},{position:3}]),false,'the all-ranks verifier detects gaps between ranks');
 assert.equal(new Set(Object.values(divisions.UNITS).map(unit => unit.category)).size, 2, 'the installer creates two uniquely named categories');
 assert.ok(Object.values(divisions.UNITS).every(unit => unit.texts.filter(([, ,scope])=>scope==='public').map(([key])=>key).sort().join(',')==='application,intro,rules'), 'only the application, intro and rules channels are exposed to the BELV roster');
 assert.equal(divisions.buildCommand().toJSON().name,'belv-alosztaly','the subunit management command is registered for BELV');
