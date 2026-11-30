@@ -104,7 +104,6 @@ async function registerCommands(readyClient) {
         require('./platform-moderation').command(),
         ...require('./music').buildMusicCommands(),
         require('./btk').buildCommand(),
-        require('./belv-divisions').buildCommand(),
         ...moderationCommands(),
         ...communityCommands()
       ].map((item) => localizeCommandJson(item.toJSON()))

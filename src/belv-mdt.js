@@ -1002,6 +1002,9 @@ async function syncMdtGuildCommand(guild) {
   } else if (kioCommand) {
     await kioCommand.delete();
   }
+  if (guild.id === BELV_GUILD_ID) {
+    await require('./belv-divisions').syncGuildCommand(guild);
+  }
 }
 async function syncMdtGuildCommands(client) {
   const result = { synced: [], failed: [] };

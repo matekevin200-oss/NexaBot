@@ -79,31 +79,31 @@ async function resolveExisting(guild,unit,key,name,type) {
 function rankRoles(guild,unit) { const spec=UNITS[unit]; return spec.roles.map((name,i)=>({name,role:guild.roles.cache.find(r=>r.name===name)||null,leader:i<2,member:true})); }
 function belvRoles(guild) { return [...guild.roles.cache.values()].filter(r=>classifyBelvRole(r)); }
 function overwrites(guild,bot,unit,kind,leaderRoles,allUnitRoles,isVoice=false) {
-  const botRoleId=bot.roles.highest.id;
+  const botRole=bot.roles.highest;
   const deny=[PermissionFlagsBits.ViewChannel];
   const allowRead=[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.ReadMessageHistory];
   const allowWrite=[...allowRead,PermissionFlagsBits.SendMessages,PermissionFlagsBits.EmbedLinks,PermissionFlagsBits.AttachFiles,...(isVoice?[PermissionFlagsBits.Connect,PermissionFlagsBits.Speak,PermissionFlagsBits.UseVAD,PermissionFlagsBits.Stream]:[])];
-  const rows=[{id:guild.id,deny}];
+  const rows=[{id:guild.roles.everyone,deny}];
   const belt=belvRoles(guild);
   if(kind==='public') {
     for(const role of belt) rows.push({id:role.id,allow:allowRead});
     if(!belt.length) throw new Error('Nem található felismerhető BELV-rendfokozat. Nem tudom a nyilvános alosztályi csatornákat biztonságosan beállítani.');
-    rows.push({id:botRoleId,allow:[...allowWrite,PermissionFlagsBits.ManageMessages]});
+    rows.push({id:botRole,allow:[...allowWrite,PermissionFlagsBits.ManageMessages]});
     return rows;
   }
   for(const role of [...allUnitRoles,...belt.filter(r=>TOP_BELV_ROLE_NAMES.has(norm(r.name)))]) {
-    if(leaderRoles.includes(role.id)) continue;
-    rows.push({id:role.id,allow:allowWrite});
+    if(leaderRoles.some(leader=>leader.id===role.id)) continue;
+    rows.push({id:role,allow:allowWrite});
   }
   for(const role of leaderRoles) rows.push({id:role,allow:allowWrite});
   if(kind==='leaders') {
-    return [{id:guild.id,deny},...leaderRoles.map(id=>({id,allow:allowWrite})),...belt.filter(r=>TOP_BELV_ROLE_NAMES.has(norm(r.name))).map(r=>({id:r.id,allow:allowWrite})),{id:botRoleId,allow:[...allowWrite,PermissionFlagsBits.ManageMessages]}];
+    return [{id:guild.roles.everyone,deny},...leaderRoles.map(role=>({id:role,allow:allowWrite})),...belt.filter(r=>TOP_BELV_ROLE_NAMES.has(norm(r.name))).map(role=>({id:role,allow:allowWrite})),{id:botRole,allow:[...allowWrite,PermissionFlagsBits.ManageMessages]}];
   }
   if(kind==='logs') {
-    const ids=new Set(rows.filter(r=>r.id!==guild.id&&r.id!==botRoleId).map(r=>r.id));
-    for(const id of ids) rows.push({id,deny:[PermissionFlagsBits.SendMessages,PermissionFlagsBits.AddReactions,PermissionFlagsBits.CreatePublicThreads,PermissionFlagsBits.CreatePrivateThreads]});
+    const roles=new Map(rows.filter(r=>r.id!==guild.roles.everyone&&r.id!==botRole).map(r=>[r.id.id,r.id]));
+    for(const role of roles.values()) rows.push({id:role,deny:[PermissionFlagsBits.SendMessages,PermissionFlagsBits.AddReactions,PermissionFlagsBits.CreatePublicThreads,PermissionFlagsBits.CreatePrivateThreads]});
   }
-  rows.push({id:botRoleId,allow:[...allowWrite,PermissionFlagsBits.ManageMessages]});
+  rows.push({id:botRole,allow:[...allowWrite,PermissionFlagsBits.ManageMessages]});
   return rows;
 }
 async function createOrFind(guild,unit,key,name,type,opts={}) {
@@ -143,12 +143,12 @@ async function provision(guild,client) {
   if(!belvRoles(guild).length) throw new Error('Nem található felismerhető BELV-rang. Az alosztályi csatornák hozzáférését emiatt nem állítottam be.');
   const result={categories:[],channels:[],roles:[],panels:[]};
   for(const [unit,s] of Object.entries(UNITS)) {
-    const category=await createOrFind(guild,unit,'category',s.category,'channel',{channelType:ChannelType.GuildCategory,overwrites:[{id:guild.id,deny:[PermissionFlagsBits.ViewChannel]},{id:bot.roles.highest.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.ManageChannels]}]});
+    const category=await createOrFind(guild,unit,'category',s.category,'channel',{channelType:ChannelType.GuildCategory,overwrites:[{id:guild.roles.everyone,deny:[PermissionFlagsBits.ViewChannel]},{id:bot.roles.highest,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.ManageChannels]}]});
     result.categories.push(category.name);
     const roles=Array(s.roles.length);
     for(let i=s.roles.length-1;i>=0;i--) { roles[i]=await createOrFind(guild,unit,`role:${i}`,s.roles[i],'role'); result.roles.push(roles[i].name); }
     await guild.roles.fetch();
-    const allUnitRoles=roles.map(r=>r.id), leaderRoles=roles.slice(0,2).map(r=>r.id);
+    const allUnitRoles=roles, leaderRoles=roles.slice(0,2);
     const channels=new Map();
     for(const [key,name,scope] of [...s.texts,...s.voices]) {
       const channelType=s.texts.some(x=>x[0]===key)?ChannelType.GuildText:ChannelType.GuildVoice;
@@ -262,6 +262,15 @@ async function ensureOnStartup(client) {
   try { const result=await provision(guild,client); console.log(`BELV SZKA/RIA automatikus ellenőrzés kész: ${result.categories.length} kategória, ${result.channels.length} új csatorna, ${result.panels.length} panel.`); return result; }
   catch(error) { console.error('BELV SZKA/RIA automatikus telepítés/ellenőrzés nem teljesült:',error.message); await recordError(error,{command:'belv_divisions_startup',guildId:guild.id}).catch(()=>{}); return {error:error.message}; }
 }
+async function syncGuildCommand(guild) {
+  if(!guild?.commands) return;
+  const commands=await guild.commands.fetch();
+  const existing=[...commands.values()].find(command=>command.name==='belv-alosztaly');
+  if(guild.id===BELV_GUILD_ID) {
+    const payload=buildCommand().toJSON();
+    if(existing) await existing.edit(payload); else await guild.commands.create(payload);
+  } else if(existing) await existing.delete();
+}
 function html(value) { return String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 async function route(client,request,response,url,session,helpers,userCanManageGuild) {
   const match=url.pathname.match(/^\/dashboard\/guild\/(\d{16,22})\/belv-alosztaly$/); if(!match) return false;
@@ -298,4 +307,4 @@ async function route(client,request,response,url,session,helpers,userCanManageGu
   helpers.sendHtml(response,200,helpers.layout('BELV alosztályok',content,session,null,null,'belv-alosztaly'));
   return true;
 }
-module.exports={BELV_GUILD_ID,UNITS,SCHEMA,buildCommand,handleCommand,handleInteraction,ensureSchema,ensureOnStartup,provision,memberBelvRank,hasMinimum,isTopBelv,isLeader,route};
+module.exports={BELV_GUILD_ID,UNITS,SCHEMA,buildCommand,handleCommand,handleInteraction,ensureSchema,ensureOnStartup,syncGuildCommand,provision,memberBelvRank,hasMinimum,isTopBelv,isLeader,route};

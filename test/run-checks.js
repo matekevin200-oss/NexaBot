@@ -110,6 +110,8 @@ assert.equal(divisions.UNITS.szka.roles.length + divisions.UNITS.ria.roles.lengt
 assert.equal(new Set(Object.values(divisions.UNITS).map(unit => unit.category)).size, 2, 'the installer creates two uniquely named categories');
 assert.ok(Object.values(divisions.UNITS).every(unit => unit.texts.filter(([, ,scope])=>scope==='public').map(([key])=>key).sort().join(',')==='application,intro,rules'), 'only the application, intro and rules channels are exposed to the BELV roster');
 assert.equal(divisions.buildCommand().toJSON().name,'belv-alosztaly','the subunit management command is registered for BELV');
+assert.ok(!read('src/index.js').includes("require('./belv-divisions').buildCommand()"),'the division command is not globally exposed outside BELV');
+assert.ok(read('src/belv-mdt.js').includes("require('./belv-divisions').syncGuildCommand(guild)"),'division command registration is scoped to the BELV guild');
 assert.equal(divisions.UNITS.szka.minRank,59,'SZKA requires a rank at least as senior as Vezető Ügynök');
 assert.equal(divisions.UNITS.ria.minRank,89,'RIA requires a rank at least as senior as Belvédelmi Ügynök');
 const eligibleSzka={roles:{cache:new Map([['1',{id:'1',name:'BV-50'}]])}};
@@ -118,7 +120,7 @@ const eligibleRia={roles:{cache:new Map([['3',{id:'3',name:'BV-70'}]])}};
 assert.equal(divisions.hasMinimum(eligibleSzka,'szka'),true,'SZKA accepts the minimum rank');
 assert.equal(divisions.hasMinimum(ineligibleSzka,'szka'),false,'SZKA rejects ranks below its minimum');
 assert.equal(divisions.hasMinimum(eligibleRia,'ria'),true,'RIA accepts the minimum rank');
-assert.ok(read('src/belv-divisions.js').includes('bot.roles.highest.id'),'channel overwrites use the cached bot role ID')
+assert.ok(read('src/belv-divisions.js').includes('bot.roles.highest'),'channel overwrites use the cached bot role object')
 assert.ok(divisions.SCHEMA.includes('nexabot_belv_division_resources')&&divisions.SCHEMA.includes('nexabot_belv_division_applications')&&divisions.SCHEMA.includes('nexabot_belv_division_log'),'subunit ids, applications and audit history are stored persistently');
 assert.ok(kio.includes("const BELV_GUILD_ID = '1517509643734221030'"), 'KIO stays inside the BELV guild');
 assert.ok(kio.includes("'Közúti Igazgató'") && kio.includes("'Közúti Munkatárs Próbaidőn'"), 'KIO rank ladder is restored');
