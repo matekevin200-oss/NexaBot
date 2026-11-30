@@ -134,6 +134,9 @@ assert.equal(allRankGroups.szka.length+allRankGroups.ria.length,14,'the full ran
 assert.deepEqual(allRankGroups.belv.map(role=>role.name),['BV-01','BV-02'],'primary BELV ranks are ordered by seniority');
 assert.equal(divisions.rankHierarchyIsOrdered([{position:5},{position:4},{position:3}]),true,'the all-ranks verifier accepts one contiguous descending block');
 assert.equal(divisions.rankHierarchyIsOrdered([{position:5},{position:3}]),false,'the all-ranks verifier detects gaps between ranks');
+assert.equal(divisions.styledRankName({name:'BV-01'},'belv'),'🕯️ | BV-01','BELV rank names use the requested icon and vertical separator style');
+assert.equal(divisions.styledRankName({name:'👑┃SZKA・Alosztályvezető'},'szka'),'👑 | SZKA・Alosztályvezető','subunit rank names keep their own icon and get a consistent separator');
+assert.equal(divisions.styledRankName({name:'🕯️ | BV-01'},'belv'),'🕯️ | BV-01','rank formatting is idempotent');
 assert.deepEqual(Object.keys(allRankGroups),['belv','kio','ria','bomo','szka'],'the complete hierarchy follows the requested BELV, KIO, RIA, BOMO, SZKA order');
 const movableRanks=[{id:'belv',position:12},{id:'kio',position:11},{id:'ria',position:10},{id:'bomo',position:9},{id:'szka',position:8}];
 const movableOtherRoles=[{id:'member',position:4},{id:'guest',position:2}];
