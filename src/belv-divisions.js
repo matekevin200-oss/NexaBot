@@ -163,17 +163,32 @@ async function styleRankRoles(groups) {
 }
 async function ensureRoleDivider(guild,spec) {
   const saved=await getResource(guild.id,'rank-divider',spec.key);
-  let role=saved?guild.roles.cache.get(saved):null;
-  if(saved&&!role) throw new Error(`A mentett „${spec.name}” elválasztó rang (${saved}) nem található; nem hozok létre másolatot.`);
-  if(!role) {
-    const matches=[...guild.roles.cache.values()].filter(item=>norm(item.name)===norm(spec.name));
-    if(matches.length>1) throw new Error(`Több „${spec.name}” nevű elválasztó rang van; semmit nem módosítottam.`);
-    role=matches[0]||null;
-    if(role&&(role.managed||role.permissions.bitfield!==0n||role.members?.size>0)) throw new Error(`A „${spec.name}” nevű rang már használatban van; nem alakítom át elválasztóvá.`);
-    if(!role) role=await guild.roles.create({name:spec.name,color:spec.color,permissions:[],hoist:true,mentionable:false,reason:'NEXA BELV rangcsoport-elválasztó'});
-    await saveResource(guild.id,'rank-divider',spec.key,role.id,'role');
+  let savedRole=saved?guild.roles.cache.get(saved):null;
+  if(saved&&!savedRole) throw new Error(`A mentett „${spec.name}” elválasztó rang (${saved}) nem található; nem hozok létre másolatot.`);
+  let role=savedRole;
+  // Reuse the server's unused dashed separators so adding headers does not exceed
+  // the available positions beneath NEXA's managed role.
+  const savedDividerIds=new Set();
+  for(const item of DIVIDER_SPECS) { const id=await getResource(guild.id,'rank-divider',item.key); if(id) savedDividerIds.add(id); }
+  const existingNamed=[...guild.roles.cache.values()].filter(item=>norm(item.name)===norm(spec.name));
+  if(existingNamed.length>1) throw new Error(`Több „${spec.name}” nevű elválasztó rang van; semmit nem módosítottam.`);
+  const existingSeparator=existingNamed[0]||null;
+  if(savedRole?.name===spec.name&&!(savedRole.members?.size>0)) {
+    const spare=[...guild.roles.cache.values()].filter(item=>item.id!==guild.id&&!item.managed&&!savedDividerIds.has(item.id)&&/^[-—_─━\s]{5,}$/.test(item.name)&&item.permissions.bitfield===0n&&!(item.members?.size>0)).sort((a,b)=>a.position-b.position);
+    if(spare.length) role=spare[0];
+  } else if(!savedRole) {
+    const spare=[...guild.roles.cache.values()].filter(item=>item.id!==guild.id&&!item.managed&&!savedDividerIds.has(item.id)&&/^[-—_─━\s]{5,}$/.test(item.name)&&item.permissions.bitfield===0n&&!(item.members?.size>0)).sort((a,b)=>a.position-b.position);
+    role=existingSeparator||spare[0]||null;
+  } else if(existingSeparator&&existingSeparator.id!==savedRole.id) {
+    throw new Error(`A „${spec.name}” névütközés miatt nem rendelhető biztonságosan az elválasztó ranghoz.`);
   }
+  if(!role) {
+    role=await guild.roles.create({name:spec.name,color:spec.color,permissions:[],hoist:true,mentionable:false,reason:'NEXA BELV rangcsoport-elválasztó'});
+  }
+  if(role.managed||role.permissions.bitfield!==0n||role.members?.size>0) throw new Error(`A „${role.name}” rang nem üres; biztonsági okból nem alakítom át elválasztóvá.`);
   if(role.name!==spec.name||role.color!==spec.color||!role.hoist||role.permissions.bitfield!==0n) role=await role.edit({name:spec.name,color:spec.color,permissions:[],hoist:true,mentionable:false,reason:'NEXA BELV rangcsoport-elválasztó frissítése'});
+  if(!saved||savedRole?.id!==role.id) await saveResource(guild.id,'rank-divider',spec.key,role.id,'role');
+  if(savedRole&&savedRole.id!==role.id&&savedRole.name===spec.name&&!savedRole.managed&&savedRole.permissions.bitfield===0n&&!(savedRole.members?.size>0)) await savedRole.delete('NEXA: üres, korábban létrehozott duplikált rangelválasztó eltávolítása').catch(()=>{});
   return role;
 }
 function roleLayoutSequence(groups,dividers,otherRoles) {
