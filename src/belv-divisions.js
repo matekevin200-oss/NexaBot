@@ -473,6 +473,13 @@ async function provision(guild,client) {
       // does not implicitly shift an integration-managed role while filling the gaps.
       const requestPositionPlan=[...positionPlan,...anchors.map(role=>({role:role.id,position:role.position}))].sort((a,b)=>b.position-a.position);
       const positionChunks=roleSequencePositionChunks(requestPositionPlan,120);
+      const firstMove=positionPlan[0],firstRole=firstMove&&guild.roles.cache.get(firstMove.role);
+      const highestFixedAnchor=Math.max(0,...anchors.map(role=>Number(role.position)));
+      if(firstRole&&firstRole.position!==firstMove.position&&firstRole.position>highestFixedAnchor&&firstMove.position>highestFixedAnchor) {
+        await guild.roles.setPositions([firstMove]);
+        await guild.roles.fetch();
+        result.roleOrderProbe={id:firstMove.role,name:guild.roles.cache.get(firstMove.role)?.name,position:guild.roles.cache.get(firstMove.role)?.position,anchorPositionsPreserved:anchors.every(anchor=>guild.roles.cache.get(anchor.id)?.position===anchor.position)};
+      }
       let attemptedChunkIndex=0;
       for(const chunk of positionChunks) {
         attemptedChunkIndex++;
