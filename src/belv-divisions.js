@@ -52,7 +52,7 @@ function memberBelvRank(member) {
   return [...(member?.roles?.cache?.values?.() || [])].map((r) => classifyBelvRole(r)).filter(Boolean).sort((a,b) => a.min-b.min)[0] || null;
 }
 function isTopBelv(member) {
-  return member?.id === member?.guild?.ownerId || Boolean(member?.roles?.cache?.some((role) => TOP_BELV_ROLE_NAMES.has(norm(role.name))));
+  return member?.id === member?.guild?.ownerId || Boolean(member?.roles?.cache?.some((role) => TOP_BELV_ROLE_NAMES.has(norm(role.name)) || (classifyBelvRole(role)?.min||100)<=2));
 }
 function unitRoles(member, unit) { const spec=UNITS[unit]; return Boolean(spec && member?.roles?.cache?.some((role) => spec.roles.some((name) => norm(name)===norm(role.name)))); }
 function isLeader(member, unit) { return isTopBelv(member) || Boolean(member?.roles?.cache?.some((role) => UNITS[unit]?.roles.slice(0,2).some((name) => norm(name)===norm(role.name)))); }
@@ -65,7 +65,7 @@ function buildCommand() {
 }
 async function getResource(guildId,unit,key) { const r=await dbQuery('SELECT resource_id FROM nexabot_belv_division_resources WHERE guild_id=$1 AND unit=$2 AND resource_key=$3',[guildId,unit,key]); return r?.rows?.[0]?.resource_id||null; }
 async function saveResource(guildId,unit,key,id,type) { await dbQuery(`INSERT INTO nexabot_belv_division_resources(guild_id,unit,resource_key,resource_id,resource_type) VALUES($1,$2,$3,$4,$5) ON CONFLICT(guild_id,unit,resource_key) DO UPDATE SET resource_id=EXCLUDED.resource_id,resource_type=EXCLUDED.resource_type,updated_at=NOW()`,[guildId,unit,key,id,type]); }
-async function resolveExisting(guild,unit,key,name,type) {
+async function resolveExisting(guild,unit,key,name,type,opts={}) {
   const saved=await getResource(guild.id,unit,key);
   if(saved) {
     const obj=type==='role'?guild.roles.cache.get(saved):guild.channels.cache.get(saved);
@@ -73,6 +73,12 @@ async function resolveExisting(guild,unit,key,name,type) {
     throw new Error(`${unit.toUpperCase()} • ${key}: az elmentett Discord-azonosító (${saved}) nem található; automatikus duplikálás helyett telepítés leállítva.`);
   }
   const found=type==='role'?[...guild.roles.cache.values()].filter(x=>x.name===name):[...guild.channels.cache.values()].filter(x=>x.name===name);
+  if(type==='channel') {
+    const inTarget=found.filter(channel=>channel.parentId===opts.parent);
+    if(inTarget.length>1) throw new Error(`A „${name}” csatornából több is van a célkategóriában; telepítés leállítva.`);
+    if(inTarget.length===1) return inTarget[0];
+    return null; // Same-name channels elsewhere are preserved; Discord permits a new channel inside this new category.
+  }
   if(found.length) throw new Error(`Névütközés: „${name}” nevű meglévő Discord-elem található, de nincs a NEXA telepítési nyilvántartásában. Semmit nem módosítottam.`);
   return null;
 }
@@ -91,13 +97,13 @@ function overwrites(guild,bot,unit,kind,leaderRoles,allUnitRoles,isVoice=false) 
     rows.push({id:botRole,allow:[...allowWrite,PermissionFlagsBits.ManageMessages]});
     return rows;
   }
-  for(const role of [...allUnitRoles,...belt.filter(r=>TOP_BELV_ROLE_NAMES.has(norm(r.name)))]) {
+  for(const role of [...allUnitRoles,...belt.filter(r=>TOP_BELV_ROLE_NAMES.has(norm(r.name)) || (classifyBelvRole(r)?.min||100)<=2)]) {
     if(leaderRoles.some(leader=>leader.id===role.id)) continue;
     rows.push({id:role,allow:allowWrite});
   }
   for(const role of leaderRoles) rows.push({id:role,allow:allowWrite});
   if(kind==='leaders') {
-    return [{id:guild.roles.everyone,deny},...leaderRoles.map(role=>({id:role,allow:allowWrite})),...belt.filter(r=>TOP_BELV_ROLE_NAMES.has(norm(r.name))).map(role=>({id:role,allow:allowWrite})),{id:botRole,allow:[...allowWrite,PermissionFlagsBits.ManageMessages]}];
+    return [{id:guild.roles.everyone,deny},...leaderRoles.map(role=>({id:role,allow:allowWrite})),...belt.filter(r=>TOP_BELV_ROLE_NAMES.has(norm(r.name)) || (classifyBelvRole(r)?.min||100)<=2).map(role=>({id:role,allow:allowWrite})),{id:botRole,allow:[...allowWrite,PermissionFlagsBits.ManageMessages]}];
   }
   if(kind==='logs') {
     const roles=new Map(rows.filter(r=>r.id!==guild.roles.everyone&&r.id!==botRole).map(r=>[r.id.id,r.id]));
@@ -107,12 +113,13 @@ function overwrites(guild,bot,unit,kind,leaderRoles,allUnitRoles,isVoice=false) 
   return rows;
 }
 async function createOrFind(guild,unit,key,name,type,opts={}) {
-  let obj=await resolveExisting(guild,unit,key,name,type);
+  let obj=await resolveExisting(guild,unit,key,name,type,opts);
   if(!obj) {
     if(type==='role') obj=await guild.roles.create({name,permissions:[],hoist:false,mentionable:false,reason:`NEXA ${unit.toUpperCase()} alosztály telepítése`});
     else obj=await guild.channels.create({name,type:opts.channelType,parent:opts.parent,topic:opts.topic,permissionOverwrites:opts.overwrites,reason:`NEXA ${unit.toUpperCase()} alosztály telepítése`});
     await saveResource(guild.id,unit,key,obj.id,type);
   }
+  if(type==='channel'&&!(await getResource(guild.id,unit,key))) await saveResource(guild.id,unit,key,obj.id,type);
   return obj;
 }
 function welcomeEmbed(unit,kind) {
