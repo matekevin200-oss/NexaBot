@@ -546,7 +546,9 @@ async function provision(guild,client) {
       result.otherRolesMovedToBottom=otherRoles.length;
       const verified=completeRoleOrder.map(role=>guild.roles.cache.get(role.id)).filter(Boolean);
       result.rankOrderPlanExact=verified.length===completeRoleOrder.length&&roleSequenceMatchesPlan(verified,positionPlan);
-      result.ranksOrdered=result.rankRolesSkipped.length===0&&result.otherRolesSkipped.length===0&&result.separatorRolesSkipped.length===0&&verified.length===completeRoleOrder.length&&result.rankOrderPlanExact&&roleSequenceIsOrdered(verified);
+      // Discord normalizes raw role positions after bulk updates. Verify the actual
+      // order of every requested role instead of requiring the raw numbers to match.
+      result.ranksOrdered=result.rankRolesSkipped.length===0&&result.otherRolesSkipped.length===0&&result.separatorRolesSkipped.length===0&&verified.length===completeRoleOrder.length&&roleSequenceIsOrdered(verified);
       result.roleInventory=[...guild.roles.cache.values()].filter(role=>role.id!==guild.id).sort((a,b)=>b.position-a.position).map(role=>({id:role.id,name:role.name,position:role.position,rawPosition:role.rawPosition,managed:Boolean(role.managed),editable:role.editable===true,color:role.hexColor,permissions:role.permissions.bitfield.toString(),group:roleGroupById.get(role.id)||(role.managed?'technical':'other')}));
       if(!result.ranksOrdered) result.rankOrderError='A Discord elfogadta a rendezést, de a visszaolvasott rangok sorrendje nem lett teljes.';
     }
