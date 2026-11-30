@@ -118,6 +118,7 @@ const eligibleRia={roles:{cache:new Map([['3',{id:'3',name:'BV-70'}]])}};
 assert.equal(divisions.hasMinimum(eligibleSzka,'szka'),true,'SZKA accepts the minimum rank');
 assert.equal(divisions.hasMinimum(ineligibleSzka,'szka'),false,'SZKA rejects ranks below its minimum');
 assert.equal(divisions.hasMinimum(eligibleRia,'ria'),true,'RIA accepts the minimum rank');
+assert.ok(read('src/belv-divisions.js').includes('bot.roles.highest.id'),'channel overwrites use the cached bot role ID')
 assert.ok(divisions.SCHEMA.includes('nexabot_belv_division_resources')&&divisions.SCHEMA.includes('nexabot_belv_division_applications')&&divisions.SCHEMA.includes('nexabot_belv_division_log'),'subunit ids, applications and audit history are stored persistently');
 assert.ok(kio.includes("const BELV_GUILD_ID = '1517509643734221030'"), 'KIO stays inside the BELV guild');
 assert.ok(kio.includes("'Közúti Igazgató'") && kio.includes("'Közúti Munkatárs Próbaidőn'"), 'KIO rank ladder is restored');

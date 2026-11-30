@@ -79,6 +79,7 @@ async function resolveExisting(guild,unit,key,name,type) {
 function rankRoles(guild,unit) { const spec=UNITS[unit]; return spec.roles.map((name,i)=>({name,role:guild.roles.cache.find(r=>r.name===name)||null,leader:i<2,member:true})); }
 function belvRoles(guild) { return [...guild.roles.cache.values()].filter(r=>classifyBelvRole(r)); }
 function overwrites(guild,bot,unit,kind,leaderRoles,allUnitRoles,isVoice=false) {
+  const botRoleId=bot.roles.highest.id;
   const deny=[PermissionFlagsBits.ViewChannel];
   const allowRead=[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.ReadMessageHistory];
   const allowWrite=[...allowRead,PermissionFlagsBits.SendMessages,PermissionFlagsBits.EmbedLinks,PermissionFlagsBits.AttachFiles,...(isVoice?[PermissionFlagsBits.Connect,PermissionFlagsBits.Speak,PermissionFlagsBits.UseVAD,PermissionFlagsBits.Stream]:[])];
@@ -87,7 +88,7 @@ function overwrites(guild,bot,unit,kind,leaderRoles,allUnitRoles,isVoice=false) 
   if(kind==='public') {
     for(const role of belt) rows.push({id:role.id,allow:allowRead});
     if(!belt.length) throw new Error('Nem található felismerhető BELV-rendfokozat. Nem tudom a nyilvános alosztályi csatornákat biztonságosan beállítani.');
-    rows.push({id:bot.id,allow:[...allowWrite,PermissionFlagsBits.ManageMessages]});
+    rows.push({id:botRoleId,allow:[...allowWrite,PermissionFlagsBits.ManageMessages]});
     return rows;
   }
   for(const role of [...allUnitRoles,...belt.filter(r=>TOP_BELV_ROLE_NAMES.has(norm(r.name)))]) {
@@ -96,13 +97,13 @@ function overwrites(guild,bot,unit,kind,leaderRoles,allUnitRoles,isVoice=false) 
   }
   for(const role of leaderRoles) rows.push({id:role,allow:allowWrite});
   if(kind==='leaders') {
-    return [{id:guild.id,deny},...leaderRoles.map(id=>({id,allow:allowWrite})),...belt.filter(r=>TOP_BELV_ROLE_NAMES.has(norm(r.name))).map(r=>({id:r.id,allow:allowWrite})),{id:bot.id,allow:[...allowWrite,PermissionFlagsBits.ManageMessages]}];
+    return [{id:guild.id,deny},...leaderRoles.map(id=>({id,allow:allowWrite})),...belt.filter(r=>TOP_BELV_ROLE_NAMES.has(norm(r.name))).map(r=>({id:r.id,allow:allowWrite})),{id:botRoleId,allow:[...allowWrite,PermissionFlagsBits.ManageMessages]}];
   }
   if(kind==='logs') {
-    const ids=new Set(rows.filter(r=>r.id!==guild.id&&r.id!==bot.id).map(r=>r.id));
+    const ids=new Set(rows.filter(r=>r.id!==guild.id&&r.id!==botRoleId).map(r=>r.id));
     for(const id of ids) rows.push({id,deny:[PermissionFlagsBits.SendMessages,PermissionFlagsBits.AddReactions,PermissionFlagsBits.CreatePublicThreads,PermissionFlagsBits.CreatePrivateThreads]});
   }
-  rows.push({id:bot.id,allow:[...allowWrite,PermissionFlagsBits.ManageMessages]});
+  rows.push({id:botRoleId,allow:[...allowWrite,PermissionFlagsBits.ManageMessages]});
   return rows;
 }
 async function createOrFind(guild,unit,key,name,type,opts={}) {
@@ -142,7 +143,7 @@ async function provision(guild,client) {
   if(!belvRoles(guild).length) throw new Error('Nem található felismerhető BELV-rang. Az alosztályi csatornák hozzáférését emiatt nem állítottam be.');
   const result={categories:[],channels:[],roles:[],panels:[]};
   for(const [unit,s] of Object.entries(UNITS)) {
-    const category=await createOrFind(guild,unit,'category',s.category,'channel',{channelType:ChannelType.GuildCategory,overwrites:[{id:guild.id,deny:[PermissionFlagsBits.ViewChannel]},{id:bot.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.ManageChannels]}]});
+    const category=await createOrFind(guild,unit,'category',s.category,'channel',{channelType:ChannelType.GuildCategory,overwrites:[{id:guild.id,deny:[PermissionFlagsBits.ViewChannel]},{id:bot.roles.highest.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.ManageChannels]}]});
     result.categories.push(category.name);
     const roles=Array(s.roles.length);
     for(let i=s.roles.length-1;i>=0;i--) { roles[i]=await createOrFind(guild,unit,`role:${i}`,s.roles[i],'role'); result.roles.push(roles[i].name); }
