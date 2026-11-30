@@ -240,9 +240,13 @@ async function provision(guild,client) {
     if(!positionPlan) throw new Error(`A NEXA rangja alatt nincs elég biztonságos pozíció a ${completeRoleOrder.length} rang és egyéb szerep rendezéséhez.`);
     try {
       await guild.roles.setPositions(positionPlan);
-      result.ranksOrdered=result.rankRolesSkipped.length===0&&result.otherRolesSkipped.length===0;
-      result.rankPositionRange=`${roleBlockTop}–${roleBlockTop-manageableRankRoles.length+1}`;
-      if(otherRoles.length) result.otherRolePositionRange=`${roleBlockTop-manageableRankRoles.length}–${roleBlockTop-completeRoleOrder.length+1}`;
+      await guild.roles.fetch();
+      const verifiedRanks=manageableRankRoles.map(role=>guild.roles.cache.get(role.id)).filter(Boolean);
+      const verifiedOthers=otherRoles.map(role=>guild.roles.cache.get(role.id)).filter(Boolean);
+      result.ranksOrdered=result.rankRolesSkipped.length===0&&result.otherRolesSkipped.length===0&&verifiedRanks.length===manageableRankRoles.length&&verifiedOthers.length===otherRoles.length&&completeRoleHierarchyIsOrdered(verifiedRanks,verifiedOthers);
+      if(!result.ranksOrdered) result.rankOrderError='A Discord elfogadta a rendezést, de a visszaolvasott rangpozíciók nem egyeznek a kért hierarchiával.';
+      if(verifiedRanks.length) result.rankPositionRange=`${Math.max(...verifiedRanks.map(role=>role.position))}–${Math.min(...verifiedRanks.map(role=>role.position))}`;
+      if(verifiedOthers.length) result.otherRolePositionRange=`${Math.max(...verifiedOthers.map(role=>role.position))}–${Math.min(...verifiedOthers.map(role=>role.position))}`;
     }
     catch(error) { result.ranksOrdered=false; result.rankOrderError=String(error.message||error); await recordError(error,{command:'belv_division_role_order',guildId:guild.id}); }
   }
