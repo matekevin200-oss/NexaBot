@@ -131,7 +131,8 @@ function recognizedRankGroups(guild) {
   const szka=matchNames(UNITS.szka.roles),ria=matchNames(UNITS.ria.roles),kio=matchNames([...KIO_ROLE_ALIASES,...KIO.RANKS]),bomo=matchNames(BOMO_RANKS.map(item=>item.name));
   const belvLeadership=matchNames(BELV_LEADERSHIP_ROLE_NAMES),belvRoster=matchNames(BELV_ROSTER_ROLE_NAMES),belvTrainer=matchNames(BELV_TRAINER_ROLE_NAMES);
   const legal=matchNames([...LEGAL_ROLES.map(item=>item.name),'Ügyvédek']);
-  const arfk=all.filter(role=>norm(role.name).startsWith('arfk'));
+  const dividerNames=new Set(DIVIDER_SPECS.map(spec=>norm(spec.name)));
+  const arfk=all.filter(role=>norm(role.name).startsWith('arfk')&&!dividerNames.has(norm(role.name)));
   const otherIds=new Set([...szka,...ria,...kio,...bomo,...belvLeadership,...belvRoster,...belvTrainer,...legal,...arfk].map(role=>role.id));
   const belv=all.filter(role=>!otherIds.has(role.id)).map(role=>({role,rank:classifyPrimaryBelvRole(role)})).filter(item=>item.rank)
     .sort((a,b)=>a.rank.min-b.rank.min||a.rank.max-b.rank.max||norm(a.role.name).localeCompare(norm(b.role.name))).map(item=>item.role);
