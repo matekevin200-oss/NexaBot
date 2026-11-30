@@ -284,12 +284,13 @@ function roleSequencePositionPlan(roles,topPosition,anchors=[]) {
   if(positions.length!==roles.length) return null;
   return roles.map((role,index)=>({role:role.id,position:positions[index]}));
 }
-function roleSequencePositionChunks(plan) {
+function roleSequencePositionChunks(plan,maxChunkSize=90) {
   if(!Array.isArray(plan)||!plan.length) return [];
+  const limit=Number.isInteger(maxChunkSize)&&maxChunkSize>0?maxChunkSize:90;
   const chunks=[];
   for(const item of plan) {
     const previous=chunks.at(-1)?.at(-1);
-    if(!previous||Number(previous.position)-1!==Number(item.position)) chunks.push([item]);
+    if(!previous||Number(previous.position)-1!==Number(item.position)||chunks.at(-1).length>=limit) chunks.push([item]);
     else chunks.at(-1).push(item);
   }
   return chunks;
@@ -467,7 +468,11 @@ async function provision(guild,client) {
       throw new Error(`A NEXA rangja alatt nincs elég biztonságos pozíció a teljes átrendezéshez (${completeRoleOrder.length} kezelhető rang; a Discord által kezelt pozíciókat változatlanul hagytam).`);
     }
     try {
-      const positionChunks=roleSequencePositionChunks(positionPlan);
+      // Include fixed managed-role positions in the same Discord bulk request as the
+      // surrounding editable roles. Their positions are repeated unchanged so Discord
+      // does not implicitly shift an integration-managed role while filling the gaps.
+      const requestPositionPlan=[...positionPlan,...anchors.map(role=>({role:role.id,position:role.position}))].sort((a,b)=>b.position-a.position);
+      const positionChunks=roleSequencePositionChunks(requestPositionPlan,90);
       let attemptedChunkIndex=0;
       for(const chunk of positionChunks) {
         attemptedChunkIndex++;
