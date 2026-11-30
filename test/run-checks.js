@@ -107,6 +107,10 @@ assert.equal(Object.keys(divisions.UNITS).length, 2, 'the BELV installer defines
 assert.equal(divisions.UNITS.szka.texts.length + divisions.UNITS.ria.texts.length, 26, 'the two subunits define all requested text channels');
 assert.equal(divisions.UNITS.szka.voices.length + divisions.UNITS.ria.voices.length, 9, 'the two subunits define all requested voice channels');
 assert.equal(divisions.UNITS.szka.roles.length + divisions.UNITS.ria.roles.length, 14, 'the two subunits define the requested distinct rank roles');
+const orderedDivisionRoles=[...divisions.UNITS.szka.roles,...divisions.UNITS.ria.roles].map((name,index)=>({id:String(index+1),name}));
+const divisionRolePlan=divisions.divisionRolePositionPlan(orderedDivisionRoles,30);
+assert.deepEqual(divisionRolePlan.map(item=>item.position),Array.from({length:14},(_,index)=>30-index),'all 14 subunit roles form one contiguous hierarchy block in the requested order');
+assert.equal(divisions.divisionRolePositionPlan(orderedDivisionRoles,13),null,'rank grouping does not cross the lowest valid Discord role position');
 assert.equal(new Set(Object.values(divisions.UNITS).map(unit => unit.category)).size, 2, 'the installer creates two uniquely named categories');
 assert.ok(Object.values(divisions.UNITS).every(unit => unit.texts.filter(([, ,scope])=>scope==='public').map(([key])=>key).sort().join(',')==='application,intro,rules'), 'only the application, intro and rules channels are exposed to the BELV roster');
 assert.equal(divisions.buildCommand().toJSON().name,'belv-alosztaly','the subunit management command is registered for BELV');
