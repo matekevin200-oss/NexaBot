@@ -179,7 +179,7 @@ function styledRankName(role,group) {
   return `${icon} | ${label.slice(0,maxLabel)}`;
 }
 function roleColorFor(group,role,index=0) {
-  if(group==='belv') { const rank=classifyPrimaryBelvRole(role); return rank?.min<=9?RANK_STYLE_COLORS.belvUpper:rank?.min<=24?RANK_STYLE_COLORS.belvLeadership:RANK_STYLE_COLORS.belvRoster; }
+  if(group==='belv') { const rank=classifyPrimaryBelvRole(role); return rank?.min<=9?RANK_STYLE_COLORS.belvUpper:RANK_STYLE_COLORS.belvRoster; }
   if(group==='belvLeadership') return RANK_STYLE_COLORS.belvLeadership;
   if(group==='belvRoster') return RANK_STYLE_COLORS.belvRoster;
   if(group==='belvTrainer') return RANK_STYLE_COLORS.belvLeadership;
@@ -232,10 +232,9 @@ function roleLayoutSequence(groups,dividers,otherRoles) {
   const rows=[];
   const add=(key,...roles)=>{if(dividers[key]) rows.push(dividers[key]);rows.push(...roles.filter(Boolean));};
   const belvUpper=groups.belv.filter(role=>(classifyPrimaryBelvRole(role)?.min||100)<=9);
-  const belvLeadership=groups.belv.filter(role=>{const rank=classifyPrimaryBelvRole(role);return rank?.min>9&&rank?.min<=24;});
-  const belvStaff=groups.belv.filter(role=>(classifyPrimaryBelvRole(role)?.min||100)>24);
+  const belvStaff=groups.belv.filter(role=>(classifyPrimaryBelvRole(role)?.min||100)>9);
   add('belv');add('belv-upper',...belvUpper);
-  add('belv-leadership',...groups.belvLeadership,...belvLeadership,...groups.belvTrainer);
+  add('belv-leadership',...groups.belvLeadership,...groups.belvTrainer);
   add('belv-staff',...belvStaff,...groups.belvRoster);
   add('kio');add('kio-upper',...groups.kio.slice(0,4));add('kio-staff',...groups.kio.slice(4));
   for(const unit of ['ria','bomo','szka']) {
