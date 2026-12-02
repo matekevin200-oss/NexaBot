@@ -220,7 +220,10 @@ function rolePanel(guild, roleIds, type = 'select', copy = {}) {
   }
   if (type === 'reaction') {
     const emojis = ['1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣'];
-    embed.setDescription(roles.map((role, index) => `${emojis[index]} ${role}`).join('\\n'));
+    embed.addFields({
+      name: english ? 'Available roles' : 'Választható rangok',
+      value: roles.map((role, index) => `${emojis[index]} ${role.name}`).join('\\n')
+    });
     return { embeds: [embed], components: [], reactionRoles: roles.map((role, index) => ({ emoji: emojis[index], roleId: role.id })) };
   }
   const menu = new StringSelectMenuBuilder()
