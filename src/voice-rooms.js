@@ -31,7 +31,30 @@ async function ensureSchema() {
 const id = (value) => String(value || '').replace(/[^0-9]/g, '');
 const cleanName = (value) => String(value || '').trim().replace(/[\r\n\t]/g, ' ').replace(/\s+/g, ' ').slice(0, 95) || 'Saját hangszoba';
 const isManager = (interaction) => interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild) || interaction.guild?.ownerId === interaction.user?.id;
-const ephemeral = (interaction, content) => interaction.reply({ content, ephemeral: true });
+function expireReply(interaction) {
+  const timer = setTimeout(() => interaction.deleteReply().catch(() => null), 60_000);
+  timer.unref?.();
+}
+async function ephemeral(interaction, content) {
+  const result = await interaction.reply({ content, ephemeral: true });
+  expireReply(interaction);
+  return result;
+}
+async function transientReply(interaction, payload) {
+  const result = await interaction.reply({ ...payload, ephemeral: true });
+  expireReply(interaction);
+  return result;
+}
+async function transientUpdate(interaction, payload) {
+  const result = await interaction.update(payload);
+  expireReply(interaction);
+  return result;
+}
+async function transientEditReply(interaction, content) {
+  const result = await interaction.editReply(content);
+  expireReply(interaction);
+  return result;
+}
 
 function buildCommands() {
   return [new SlashCommandBuilder()
@@ -94,7 +117,7 @@ async function setup(interaction) {
     categoryId: interaction.options.getChannel('kategoria')?.id,
     panelChannelId: interaction.options.getChannel('panel')?.id
   });
-  return interaction.editReply(`A hangszoba-panel elkészült itt: ${configured.panelChannel}. Létrehozó rang: **${configured.role.name}**; kategória: **${configured.category.name}**.`);
+  return transientEditReply(interaction, `A hangszoba-panel elkészült itt: ${configured.panelChannel}. Létrehozó rang: **${configured.role.name}**; kategória: **${configured.category.name}**.`);
 }
 
 async function route(client, request, response, url, session, helpers, userCanManageGuild) {
@@ -176,18 +199,18 @@ async function repost(interaction) {
   await interaction.deferReply({ ephemeral: true });
   await ensureSchema();
   const saved = await dbQuery('SELECT * FROM nexabot_voice_room_settings WHERE guild_id=$1', [interaction.guildId]);
-  if (!saved?.rows?.length) return interaction.editReply('Előbb állítsd be a rendszert: `/hangszoba beallitas`.');
+  if (!saved?.rows?.length) return transientEditReply(interaction, 'Előbb állítsd be a rendszert: `/hangszoba beallitas`.');
   const target = interaction.options.getChannel('csatorna') || interaction.guild.channels.cache.get(saved.rows[0].panel_channel_id);
-  if (!target?.isTextBased?.()) return interaction.editReply('A panelcsatorna nem található. Add meg a `csatorna` opciót.');
+  if (!target?.isTextBased?.()) return transientEditReply(interaction, 'A panelcsatorna nem található. Add meg a `csatorna` opciót.');
   const message = await target.send(panelPayload());
   await dbQuery('UPDATE nexabot_voice_room_settings SET panel_channel_id=$2,panel_message_id=$3,updated_at=NOW() WHERE guild_id=$1', [interaction.guildId, target.id, message.id]);
-  return interaction.editReply(`A panel újra kint van itt: ${target}.`);
+  return transientEditReply(interaction, `A panel újra kint van itt: ${target}.`);
 }
 
 async function handleCommand(interaction) {
   if (!interaction.inGuild()) return ephemeral(interaction, 'Ez a funkció Discord-szerveren használható.');
   try { return interaction.options.getSubcommand() === 'beallitas' ? await setup(interaction) : await repost(interaction); }
-  catch (error) { console.error('Hangszoba beállítási hiba:', error); if (interaction.deferred || interaction.replied) return interaction.editReply('Nem sikerült beállítani a hangszobákat. Ellenőrizd a bot jogosultságait és az adatbázis-kapcsolatot.'); return ephemeral(interaction, 'Nem sikerült beállítani a hangszobákat.'); }
+  catch (error) { console.error('Hangszoba beállítási hiba:', error); if (interaction.deferred || interaction.replied) return transientEditReply(interaction, 'Nem sikerült beállítani a hangszobákat. Ellenőrizd a bot jogosultságait és az adatbázis-kapcsolatot.'); return ephemeral(interaction, 'Nem sikerült beállítani a hangszobákat.'); }
 }
 
 async function roomRow(guildId, ownerId) {
@@ -256,8 +279,7 @@ async function openRoom(interaction, requestedName) {
     if (member.voice?.channelId) await member.voice.setChannel(channel, 'NEXA személyes hangszoba megnyitása').catch(() => null);
     if (!channel.members.size) await scheduleDeletion({ guild_id: interaction.guildId, owner_id: interaction.user.id, channel_id: channel.id });
     const payload = controls({ ...room, channel_id: channel.id, allowed_user_ids: allowed });
-    if (interaction.isModalSubmit()) return interaction.reply(payload);
-    return interaction.reply(payload);
+    return transientReply(interaction, payload);
   } finally { creating.delete(`${interaction.guildId}:${interaction.user.id}`); }
 }
 
@@ -297,28 +319,28 @@ async function handleComponent(interaction) {
       new ButtonBuilder().setCustomId('voice_room:delete_confirm').setLabel('Igen, törlöm').setEmoji('🗑️').setStyle(ButtonStyle.Danger),
       new ButtonBuilder().setCustomId('voice_room:delete_cancel').setLabel('Mégse').setStyle(ButtonStyle.Secondary)
     );
-    return interaction.reply({ content: `Biztosan törlöd a **${found.channel.name}** hangcsatornát? A név és a belépési lista elmentve marad, később újra megnyithatod.`, components: [row], ephemeral: true });
+    return transientReply(interaction, { content: `Biztosan törlöd a **${found.channel.name}** hangcsatornát? A név és a belépési lista elmentve marad, később újra megnyithatod.`, components: [row] });
   }
-  if (customId === 'voice_room:delete_cancel') return interaction.update({ content: 'A törlést megszakítottad.', components: [] });
+  if (customId === 'voice_room:delete_cancel') return transientUpdate(interaction, { content: 'A törlést megszakítottad.', components: [] });
   if (customId === 'voice_room:delete_confirm') {
     const found = await authorizeOwner(interaction); if (!found) return;
     cancelTimer(found.channel.id);
     await found.channel.delete('A szobatulajdonos törölte a saját hangszobáját');
     await dbQuery('UPDATE nexabot_voice_rooms SET channel_id=NULL,delete_after=NULL,updated_at=NOW() WHERE guild_id=$1 AND owner_id=$2', [interaction.guildId, interaction.user.id]);
-    return interaction.update({ content: 'A hangszobát töröltem. A név és a belépési lista megmaradt; a panelről később újra létrehozhatod.', components: [] });
+    return transientUpdate(interaction, { content: 'A hangszobát töröltem. A név és a belépési lista megmaradt; a panelről később újra létrehozhatod.', components: [] });
   }
   if (customId === 'voice_room:access') {
     const found = await authorizeOwner(interaction); if (!found) return;
     const select = new UserSelectMenuBuilder().setCustomId('voice_room:access_users').setPlaceholder('Válaszd ki, ki léphet be').setMinValues(0).setMaxValues(25);
     if (typeof select.setDefaultUsers === 'function' && found.room.allowed_user_ids?.length) select.setDefaultUsers(found.room.allowed_user_ids.slice(0, 25));
-    return interaction.reply({ content: 'Válaszd ki a belépésre jogosult tagokat. A lista a mentett engedélyeket váltja fel; a tulajdonos mindig beléphet.', components: [new ActionRowBuilder().addComponents(select)], ephemeral: true });
+    return transientReply(interaction, { content: 'Válaszd ki a belépésre jogosult tagokat. A lista a mentett engedélyeket váltja fel; a tulajdonos mindig beléphet.', components: [new ActionRowBuilder().addComponents(select)] });
   }
   if (customId === 'voice_room:access_users') {
     const found = await authorizeOwner(interaction); if (!found) return;
     const allowed = [...new Set(interaction.values || [])].filter((userId) => userId !== interaction.user.id).slice(0, 25);
     await dbQuery('UPDATE nexabot_voice_rooms SET allowed_user_ids=$3::jsonb,updated_at=NOW() WHERE guild_id=$1 AND owner_id=$2', [interaction.guildId, interaction.user.id, JSON.stringify(allowed)]);
     await applyPermissions(found.channel, interaction.user.id, allowed);
-    return interaction.update({ content: allowed.length ? `Belépési engedély beállítva **${allowed.length} tagnak**.` : 'A belépési engedélylista törölve; a szobába csak te léphetsz be.', components: [] });
+    return transientUpdate(interaction, { content: allowed.length ? `Belépési engedély beállítva **${allowed.length} tagnak**.` : 'A belépési engedélylista törölve; a szobába csak te léphetsz be.', components: [] });
   }
 }
 
