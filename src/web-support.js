@@ -128,9 +128,7 @@ async function createWebTicket(client,user,{subject,category,content,priority='n
   if(!acquired.rowCount)throw new Error('Az előző ticketnyitásod még folyamatban van. Várd meg az eredményt.');
   try {
     const repeated=(await query('SELECT * FROM nexabot_web_support_tickets WHERE user_id=$1 AND client_key=$2',[user.id,clientKey])).rows[0];if(repeated){if(repeated.input_hash!==hash)throw new Error('A korábbi beküldés más tartalommal már megvan.');return repeated;}
-    const active=await query("SELECT COUNT(*)::integer AS total FROM nexabot_web_support_tickets WHERE user_id=$1 AND status IN('open','pending')",[user.id]);
     const options=ticketOptions(getGuildConfig(SUPPORT_GUILD_ID).tickets);
-    if(Number(active.rows[0].total)>=options.webMaxOpenPerUser)throw new Error(`Legfeljebb ${options.webMaxOpenPerUser} aktív webes ticketed lehet.`);
     const inserted=await query(`WITH created AS (
       INSERT INTO nexabot_web_support_tickets(user_id,username,subject,category,priority,form_data,discord_state,client_key,input_hash)
       VALUES($1,$2,$3,$4,$5,$6,'pending',$8,$9) RETURNING *
