@@ -247,7 +247,15 @@ async function captureTicketFirstResponse(message) {
 
 module.exports = { isTicketStaff, handleTicketOperations, ticketExtraControls, captureTicketFirstResponse, ticketOpeningModal, ticketQuestionPrompt };
 
-function buildTicketCommand(){return new SlashCommandBuilder().setName('ticket').setDescription('NEXA ticket állapota, kezelése és javítása.').setDMPermission(false).setDefaultMemberPermissions(null).addSubcommand(sub=>sub.setName('allapot').setDescription('A jelenlegi ticket állapota.')).addSubcommand(sub=>sub.setName('kezeles').setDescription('Privát staff-kezelőpanel, jegyzetek és gyors válaszok.')).addSubcommand(sub=>sub.setName('torles').setDescription('Lezárt ticket megerősített törlése staffként.')).addSubcommand(sub=>sub.setName('javitas').setDescription('Ticketjogok és vezérlők helyreállítása.')).addSubcommand(sub=>sub.setName('panel').setDescription('Ticketpanel hozzáadása ehhez vagy egy másik csatornához.').addChannelOption(option=>option.setName('csatorna').setDescription('Szöveges csatorna; üresen hagyva ez a csatorna.').addChannelTypes(ChannelType.GuildText,ChannelType.GuildAnnouncement))).addSubcommand(sub=>sub.setName('panel-torles').setDescription('Ticketpanel eltávolítása egy csatornából.').addChannelOption(option=>option.setName('csatorna').setDescription('A panel csatornája; üresen hagyva ez a csatorna.').addChannelTypes(ChannelType.GuildText,ChannelType.GuildAnnouncement)));}
+function buildTicketCommand(){return new SlashCommandBuilder().setName('ticket').setDescription('NEXA ticket állapota, kezelése és javítása.').setDMPermission(false).setDefaultMemberPermissions(null).addSubcommand(sub=>sub.setName('allapot').setDescription('A jelenlegi ticket állapota.')).addSubcommand(sub=>sub.setName('kezeles').setDescription('Privát staff-kezelőpanel, jegyzetek és gyors válaszok.')).addSubcommand(sub=>sub.setName('torles').setDescription('Lezárt ticket megerősített törlése staffként.')).addSubcommand(sub=>sub.setName('javitas').setDescription('Ticketjogok és vezérlők helyreállítása.')).addSubcommand(sub=>sub.setName('panel').setDescription('Külön ticketpanel létrehozása ebben a csatornában.').addChannelOption(option=>option.setName('csatorna').setDescription('Szöveges csatorna; üresen hagyva ez a csatorna.').addChannelTypes(ChannelType.GuildText,ChannelType.GuildAnnouncement)).addStringOption(option=>option.setName('tipus').setDescription('Válassz egy típust; kihagyva az összes engedélyezett típus megjelenik.').setAutocomplete(true))).addSubcommand(sub=>sub.setName('panel-torles').setDescription('Ticketpanel eltávolítása egy csatornából.').addChannelOption(option=>option.setName('csatorna').setDescription('A panel csatornája; üresen hagyva ez a csatorna.').addChannelTypes(ChannelType.GuildText,ChannelType.GuildAnnouncement)));}
+async function handleTicketAutocomplete(interaction){
+ const focused=interaction.options.getFocused(true);
+ if(focused.name!=='tipus')return interaction.respond([]);
+ const config=getGuildConfig(interaction.guildId),query=String(focused.value||'').trim().toLocaleLowerCase('hu-HU');
+ const choices=config.tickets.enabledTypes.map(type=>({name:String(config.tickets.labels[type]||config.tickets.customTypes.find(item=>item.key===type)?.label||type).slice(0,100),value:type}))
+  .filter(item=>!query||item.name.toLocaleLowerCase('hu-HU').includes(query)||item.value.includes(query)).slice(0,25);
+ return interaction.respond(choices);
+}
 async function handleTicketCommand(interaction){
  if(!interaction.guild)return interaction.reply({content:'Ticketműveletet szerveren használhatsz.',flags:MessageFlags.Ephemeral});
  const subcommand=interaction.options.getSubcommand();
@@ -259,18 +267,22 @@ async function handleTicketCommand(interaction){
    if(!moduleEnabled(interaction.guildId,'tickets'))throw new Error('A ticketmodul ki van kapcsolva. Kapcsold be a /beallitas modul paranccsal.');
    const selected=interaction.options.getChannel('csatorna')||interaction.channel;
    if(!selected?.isTextBased?.()||selected.guildId!==interaction.guildId||![ChannelType.GuildText,ChannelType.GuildAnnouncement].includes(selected.type))throw new Error('Válassz ezen a szerveren lévő szöveges csatornát.');
-   const current=getGuildConfig(interaction.guildId), ids=[...new Set((current.tickets.panelChannelIds||[]).filter(id=>interaction.guild.channels.cache.has(id)))];
+   const current=getGuildConfig(interaction.guildId), ids=[...new Set((current.tickets.panelChannelIds||[]).filter(id=>interaction.guild.channels.cache.has(id)))],panelChannelTypes={...(current.tickets.panelChannelTypes||{})};
    if(subcommand==='panel'){
+    const type=interaction.options.getString('tipus');
+    if(type&&!current.tickets.enabledTypes.includes(type))throw new Error('Ez a tickettípus nincs engedélyezve ezen a szerveren.');
     if(!ids.includes(selected.id))ids.push(selected.id);
+    if(type)panelChannelTypes[selected.id]=[type];else delete panelChannelTypes[selected.id];
    }else{
     if(!ids.includes(selected.id))throw new Error('Ebben a csatornában nincs beállított ticketpanel.');
     const saved=(await query('DELETE FROM nexabot_public_panels WHERE guild_id=$1 AND channel_id=$2 RETURNING message_id',[interaction.guildId,selected.id])).rows[0];
     if(saved?.message_id){const message=await selected.messages.fetch(saved.message_id).catch(()=>null);if(message?.author?.id===interaction.client.user.id)await message.delete().catch(()=>null);}
-    ids.splice(ids.indexOf(selected.id),1);
+    ids.splice(ids.indexOf(selected.id),1);delete panelChannelTypes[selected.id];
    }
-   const updated=await setGuildConfig(interaction.guildId,{...current,tickets:{...current.tickets,panelChannelIds:ids},channels:{...current.channels,ticketPanel:ids[0]||null}});
+   const updated=await setGuildConfig(interaction.guildId,{...current,tickets:{...current.tickets,panelChannelIds:ids,panelChannelTypes},channels:{...current.channels,ticketPanel:ids[0]||null}});
    if(subcommand==='panel')await require('./dashboard').syncConfiguredPanels(interaction.guild,updated,interaction.client.user);
-   return interaction.editReply(subcommand==='panel'?`✅ Ticketpanel beállítva: ${selected}. Összes panelcsatorna: **${ids.length}**.`:`✅ Eltávolítottam a ticketpanelt innen: ${selected}. Összes panelcsatorna: **${ids.length}**.`);
+   const type=interaction.options.getString('tipus'),typeName=type?current.tickets.labels[type]||current.tickets.customTypes.find(item=>item.key===type)?.label||type:'minden engedélyezett típus';
+   return interaction.editReply(subcommand==='panel'?`✅ Ticketpanel beállítva: ${selected} • **${typeName}**. Összes panelcsatorna: **${ids.length}**.`:`✅ Eltávolítottam a ticketpanelt innen: ${selected}. Összes panelcsatorna: **${ids.length}**.`);
   }catch(error){return interaction.editReply(`❌ ${String(error.message||error).slice(0,1700)}`);}
  }
  const actions={allapot:'ticket_status',kezeles:'ticket_manage',javitas:'ticket_sync',torles:'ticket_delete'},customId=actions[subcommand];
@@ -278,6 +290,7 @@ async function handleTicketCommand(interaction){
  return handleTicketOperations({customId,guild:interaction.guild,guildId:interaction.guildId,user:interaction.user,channel:interaction.channel,channelId:interaction.channelId,client:interaction.client,showModal:interaction.showModal?.bind(interaction),deferReply:interaction.deferReply.bind(interaction),editReply:interaction.editReply.bind(interaction),reply:interaction.reply.bind(interaction)});
 }
 module.exports.buildTicketCommand=buildTicketCommand;module.exports.handleTicketCommand=handleTicketCommand;
+module.exports.handleTicketAutocomplete=handleTicketAutocomplete;
 
 module.exports.withTicketLease=withTicketLease;module.exports.syncGenericTicket=syncGenericTicket;
 
