@@ -2561,7 +2561,7 @@ function configFromForm(guild, form) {
     },
     tickets: {
       ...advancedTickets,
-      panelChannelIds:(form.getAll('channel_ticketPanels')||[]).map(id=>validChannelId(guild,id)).filter(Boolean).slice(0,10),
+      panelChannelIds:[...new Set((form.getAll('channel_ticketPanels')||[]).map(id=>validChannelId(guild,id)).filter(Boolean))],
       enabledTypes: ['support', 'application', 'report', 'purchase', 'partnership', 'other']
         .filter((type) => form.has(`ticket_type_${type}`)).concat(advancedTickets.customTypes.map(item=>item.key)),
       labels: Object.fromEntries(['support', 'application', 'report', 'purchase', 'partnership', 'other']
@@ -2736,10 +2736,11 @@ async function syncConfiguredPanels(guild, config, botUser) {
     );
   }
   if (moduleEnabled(guild.id, 'tickets') && config.channels.ticketPanel) {
-    const channelIds=[...new Set([...(config.tickets.panelChannelIds||[]),config.channels.ticketPanel])].slice(0,10);
+    const channelIds=[...new Set([...(config.tickets.panelChannelIds||[]),config.channels.ticketPanel])];
     const payload=ticketPanel(config.messages.ticket, config.language, config.tickets.enabledTypes, config.tickets.labels,config.tickets.customTypes,guild.id);
     for(const channelId of channelIds){
       const channel=guild.channels.cache.get(channelId);
+      if(!channel?.isTextBased?.())continue;
       await upsertPanel(channel,botUser.id,[config.language==='en'?'📨 Contact center':'📨 Ügyintézési központ','🎫 Segítségkérés','🎫 Support tickets'],payload);
     }
   }
