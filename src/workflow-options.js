@@ -8,8 +8,11 @@ function ticketOptions(input={}) {
   const customTypes=(Array.isArray(input.customTypes)?input.customTypes:[]).filter(item=>item&&/^[a-z][a-z0-9_-]{0,31}$/.test(item.key)&&!BASE_TICKET_TYPES.includes(item.key)&&item.key!=='order')
     .filter((item,index,array)=>array.findIndex(other=>other.key===item.key)===index).slice(0,10).map(item=>({key:item.key,label:String(item.label||item.key).trim().slice(0,60)}));
   const questions=(Array.isArray(input.questions)?input.questions:[]).filter(item=>item&&String(item.label||'').trim()).slice(0,2).map((item,index)=>({id:'extra_'+(index+1),label:String(item.label).trim().slice(0,1000),required:item.required===true,maxLength:1000,paragraph:true}));
+  const validPanelTypes=new Set([...BASE_TICKET_TYPES,...customTypes.map(item=>item.key)]);
+  const panelChannelTypes=Object.fromEntries(Object.entries(input.panelChannelTypes||{}).filter(([channelId,types])=>/^\d{16,22}$/.test(channelId)&&Array.isArray(types)).map(([channelId,types])=>[channelId,[...new Set(types.map(String).filter(type=>validPanelTypes.has(type)))]]).filter(([,types])=>types.length));
   return {
     panelChannelIds:[...new Set((Array.isArray(input.panelChannelIds)?input.panelChannelIds:[]).map(String).filter(id=>/^\d{16,22}$/.test(id)))],
+    panelChannelTypes,
     maxOpenPerUser:bounded(input.maxOpenPerUser,1,1,10),webMaxOpenPerUser:0,
     allowCreatorClose:input.allowCreatorClose!==false,allowCreatorReopen:input.allowCreatorReopen===true,
     requireCloseReason:input.requireCloseReason!==false,transcriptOnClose:input.transcriptOnClose!==false,ratingEnabled:input.ratingEnabled!==false,
