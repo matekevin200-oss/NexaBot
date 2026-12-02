@@ -87,7 +87,7 @@ async function registerCommands(readyClient) {
   await rest.put(
     Routes.applicationCommands(process.env.CLIENT_ID),
     {
-      body: [
+      body: [...new Map([
         buildSettingsCommand(),
         ...buildRpCommands(),
         buildSecurityCommand(),
@@ -108,7 +108,7 @@ async function registerCommands(readyClient) {
         ...require('./voice-rooms').buildCommands(),
         ...moderationCommands(),
         ...communityCommands()
-      ].map((item) => localizeCommandJson(item.toJSON()))
+      ].map((item) => [item.name, item])).values()].map((item) => localizeCommandJson(item.toJSON()))
     }
   );
 
