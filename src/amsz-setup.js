@@ -231,6 +231,7 @@ async function configure(guild, resources, publicRoles) {
 }
 
 async function run(client) {
+  if (process.env.AMSZ_SETUP_ENABLED !== 'true') return { skipped:true, reason:'AMSZ telepítő szüneteltetve; kézi állapotellenőrzés szükséges.' };
   const guild = client.guilds.cache.get(GUILD_ID);
   if (!guild) return { skipped:true, reason:'NEXA nincs jelen az AMSZ guildben.' };
   await ensureSchema();
