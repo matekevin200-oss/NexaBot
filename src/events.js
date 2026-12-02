@@ -10,7 +10,7 @@ const {
   logEnabled,
   dashboardUrl, dbQuery, getBotOwnerId
 } = require('./config');
-const { handleMessageXp, handleTempVoice, handleReactionRole } = require('./community');
+const { handleMessageXp, handleAutoResponse, handleAfkMessage, handleTempVoice, handleReactionRole } = require('./community');
 const { handleAiMessage } = require('./ai');
 const { handleCustomCommand } = require('./custom-commands');
 const { pick } = require('./i18n');
@@ -164,6 +164,8 @@ function registerEvents(client) {
 
   listen(Events.MessageCreate, async message=>{if(message.guild&&!message.author?.bot)await require('./platform-core').observed(message.guild.id,'message',message.id);await require('./platform-tickets').capture(message);});
   listen(Events.MessageCreate, handleMessageXp);
+  listen(Events.MessageCreate, handleAfkMessage);
+  listen(Events.MessageCreate, handleAutoResponse);
   listen(Events.MessageCreate, handleAiMessage);
   listen(Events.MessageCreate, handleCustomCommand);
   listen(Events.MessageCreate, (message) => captureDiscordSupportReply(message).catch(() => null));
