@@ -589,7 +589,7 @@ async function handleCommand(interaction) {
   }
   if (interaction.commandName === 'nexa') return handleAiCommand(interaction);
   if (interaction.commandName === 'szolgalat') return handleShiftCommand(interaction);
-  if (['szint', 'szint-ranglista', 'rank', 'leaderboard', 'otlet', 'szavazas', 'bejelentes', 'rangpanel', 'nyeremenyjatek', 'giveaway'].includes(interaction.commandName)) {
+  if (['szint', 'szint-ranglista', 'rank', 'leaderboard', 'otlet', 'szavazas', 'bejelentes', 'rangpanel', 'auto-valasz', 'afk', 'nyeremenyjatek', 'giveaway'].includes(interaction.commandName)) {
     return handleCommunityCommand(interaction);
   }
   if (!interaction.member.permissions.has(PermissionFlagsBits.Administrator) && !isOwnerUser(interaction.user.id)) {
