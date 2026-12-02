@@ -3923,7 +3923,58 @@ function startDashboardServer(client, port, options = {}) {
 function buildSettingsCommand() {
   return new SlashCommandBuilder()
     .setName('beallitas')
-    .setDescription('Megnyitja a NexaBot webes kezelőfelületét.')
+    .setDescription('A NEXA szerverenkénti beállítása Discordból.')
+    .addSubcommand((subcommand) => subcommand
+      .setName('attekintes')
+      .setDescription('Megmutatja a szerver beállított csatornáit, rangjait és moduljait.'))
+    .addSubcommand((subcommand) => subcommand
+      .setName('modul')
+      .setDescription('Bekapcsol vagy kikapcsol egy modult ezen a szerveren.')
+      .addStringOption((option) => option.setName('modul').setDescription('A módosítandó modul').setRequired(true).addChoices(
+        { name: 'Védelem', value: 'protection' }, { name: 'Moderáció', value: 'moderation' },
+        { name: 'Ticketek', value: 'tickets' }, { name: 'Üdvözlő üzenetek', value: 'welcome' },
+        { name: 'Szintek', value: 'levels' }, { name: 'Ötletek', value: 'suggestions' },
+        { name: 'Egyedi parancsok', value: 'customCommands' }, { name: 'Rangválasztó panelek', value: 'reactionRoles' },
+        { name: 'Nyereményjátékok', value: 'giveaways' }, { name: 'Naplózás', value: 'logging' },
+        { name: 'Szolgálat', value: 'shift' }, { name: 'AI', value: 'ai' },
+        { name: 'Ideiglenes hangcsatornák', value: 'tempVoice' }, { name: 'Ellenőrzés', value: 'verification' },
+        { name: 'Kiemelt üzenetek', value: 'starboard' }, { name: 'Emlékeztetők', value: 'reminders' },
+        { name: 'Gazdaság', value: 'economy' }, { name: 'Automatizálások', value: 'automations' }
+      ))
+      .addBooleanOption((option) => option.setName('aktiv').setDescription('Bekapcsolás: igen, kikapcsolás: nem').setRequired(true)))
+    .addSubcommand((subcommand) => subcommand
+      .setName('csatorna')
+      .setDescription('Beállít egy funkcióhoz tartozó csatornát vagy kategóriát.')
+      .addStringOption((option) => option.setName('funkcio').setDescription('Melyik funkció csatornája').setRequired(true).addChoices(
+        { name: 'Biztonsági napló', value: 'securityLogs' }, { name: 'Általános napló', value: 'logs' },
+        { name: 'Vezérlőközpont', value: 'controlCenter' }, { name: 'AI', value: 'ai' },
+        { name: 'Ticket panel', value: 'ticketPanel' }, { name: 'Ticket kategória', value: 'ticketCategory' },
+        { name: 'Moderációs panel', value: 'moderationPanel' }, { name: 'Belépési üzenet', value: 'welcome' },
+        { name: 'Kilépési üzenet', value: 'goodbye' }, { name: 'Figyelmeztetések', value: 'warnings' },
+        { name: 'Szintek', value: 'levels' }, { name: 'Ötletek', value: 'suggestions' },
+        { name: 'Szolgálati napló', value: 'shiftLogs' }, { name: 'Közlemények', value: 'announcements' },
+        { name: 'Ellenőrzés', value: 'verification' }, { name: 'Kiemelt üzenetek', value: 'starboard' },
+        { name: 'Ideiglenes hangcsatorna váró', value: 'tempVoiceLobby' }, { name: 'Ideiglenes hang kategória', value: 'tempVoiceCategory' }
+      ))
+      .addChannelOption((option) => option.setName('csatorna').setDescription('Válassz csatornát, vagy hagyd üresen a beállítás törléséhez').setRequired(false)))
+    .addSubcommand((subcommand) => subcommand
+      .setName('rang')
+      .setDescription('Beállít egy funkcióhoz tartozó Discord-rangot.')
+      .addStringOption((option) => option.setName('funkcio').setDescription('Mire használja a bot a rangot').setRequired(true).addChoices(
+        { name: 'Személyzet / staff', value: 'staff' }, { name: 'Automata fiók', value: 'auto' },
+        { name: 'Ellenőrzött tag', value: 'human' }, { name: 'Bot', value: 'bot' },
+        { name: 'Dashboard hozzáférés', value: 'dashboard' }, { name: 'Szolgálat', value: 'shift' },
+        { name: 'Hitelesített tag', value: 'verified' }
+      ))
+      .addRoleOption((option) => option.setName('rang').setDescription('Válassz rangot, vagy hagyd üresen a beállítás törléséhez').setRequired(false)))
+    .addSubcommand((subcommand) => subcommand
+      .setName('uzenet')
+      .setDescription('Személyre szabja a szerver automatikus üzeneteit.')
+      .addStringOption((option) => option.setName('tipus').setDescription('Melyik üzenet szövege').setRequired(true).addChoices(
+        { name: 'Belépési üzenet', value: 'welcome' }, { name: 'Kilépési üzenet', value: 'goodbye' },
+        { name: 'Szintlépési üzenet', value: 'levelUp' }, { name: 'Ticket panel leírása', value: 'ticket' }
+      ))
+      .addStringOption((option) => option.setName('szoveg').setDescription('Az üzenet szövege. Használható: {tag}, {username}, {level}').setRequired(true).setMaxLength(1000)))
     .setDMPermission(false);
 }
 
