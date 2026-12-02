@@ -53,6 +53,8 @@ function registerEvents(client) {
         )
           .setThumbnail(member.user.displayAvatarURL())
           .addFields({ name: pick(member.guild.id, 'Taglétszám', 'Member count'), value: String(member.guild.memberCount), inline: true });
+        const welcomeImage = getGuildConfig(member.guild.id).branding.welcomeImageUrl;
+        if (welcomeImage) welcome.setImage(welcomeImage);
         await welcomeChannel.send(await require('./platform-data').messageStyle(member.guild.id,'welcome',{ content: `${member}`, embeds: [welcome] })).catch(() => null);
       }
     }
@@ -110,9 +112,10 @@ function registerEvents(client) {
           .replaceAll('{server}', member.guild.name)
           .replaceAll('{memberCount}', String(member.guild.memberCount))
           .replaceAll('{membercount}', String(member.guild.memberCount));
-        await goodbyeChannel.send(await require('./platform-data').messageStyle(member.guild.id,'goodbye',{
-          embeds: [require('./next-design').embed(pick(member.guild.id, 'Tag távozott', 'Member left'), description, COLORS.warning,member.guild.id).setThumbnail(member.user.displayAvatarURL())]
-        })).catch(() => null);
+        const goodbyeEmbed = require('./next-design').embed(pick(member.guild.id, 'Tag távozott', 'Member left'), description, COLORS.warning,member.guild.id).setThumbnail(member.user.displayAvatarURL());
+        const goodbyeImage = getGuildConfig(member.guild.id).branding.goodbyeImageUrl;
+        if (goodbyeImage) goodbyeEmbed.setImage(goodbyeImage);
+        await goodbyeChannel.send(await require('./platform-data').messageStyle(member.guild.id,'goodbye',{ embeds: [goodbyeEmbed] })).catch(() => null);
       }
     }
     if (logEnabled(member.guild.id, 'memberLeave')) await sendLog(member.guild, baseEmbed('📤 Tag távozott', `${member.user.tag} (${member.id})`, COLORS.warning));

@@ -96,7 +96,7 @@ async function setupServer(guild, botUser) {
   if (guild.id === BELV_GUILD_ID) panelCleanup.push(clearOldPanels(application, botUser.id));
   await Promise.all(panelCleanup);
 
-  await service.send(ticketPanel());
+  await service.send(ticketPanel(null, 'hu', null, {}, [], guild.id));
   if (guild.id === BELV_GUILD_ID) await application.send(applicationPanel());
   await staffPanelChannel.send(staffPanel());
 

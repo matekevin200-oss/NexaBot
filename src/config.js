@@ -355,7 +355,10 @@ function defaultConfig(guildId) {
       title: 'NexaBot Control Center',
       primary: '#a87345',
       accent: '#d2b079',
-      logoUrl: ''
+      logoUrl: '',
+      welcomeImageUrl: '',
+      goodbyeImageUrl: '',
+      ticketImageUrl: ''
     },
     logging: Object.fromEntries(LOG_KEYS.map((key) => [key, true]))
   };
@@ -613,6 +616,8 @@ function sanitizeConfig(guildId, input = {}) {
   config.branding.accent = validColor(input.branding?.accent, defaults.branding.accent);
   const logoUrl = String(input.branding?.logoUrl || '').trim().slice(0, 500);
   config.branding.logoUrl = /^https:\/\//i.test(logoUrl) ? logoUrl : '';
+  const safeImageUrl = (value) => { const raw = String(value || '').trim().slice(0, 500); try { const url = new URL(raw); return url.protocol === 'https:' && !url.username && !url.password ? url.toString() : ''; } catch { return ''; } };
+  for (const key of ['welcomeImageUrl', 'goodbyeImageUrl', 'ticketImageUrl']) config.branding[key] = safeImageUrl(input.branding?.[key]);
   for (const key of LOG_KEYS) config.logging[key] = input.logging?.[key] === undefined ? defaults.logging[key] : Boolean(input.logging[key]);
   return config;
 }

@@ -977,7 +977,7 @@ async function publishSupportPanels(guild, channels, roles, botUser) {
     channels.ticketPanel,
     botUser.id,
     (message) => message.components.some((row) => row.components.some((component) => ['support_ticket_category_select', 'support_ticket_open'].includes(component.customId))),
-    supportTicketPanel('en')
+    supportTicketPanel('en', guild.id)
   );
   await require('./support-status').ensureSchema();
   published += Number((await require('./support-status').publishPanel(channels.ownerCenter, botUser.id)).created);

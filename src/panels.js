@@ -92,6 +92,8 @@ function ticketPanel(customDescription = null, language = 'hu', enabledTypes = n
       { name: l(language, '🔐 Adatvédelem', '🔐 Privacy'), value: l(language, 'Jelszót, tokent, API-kulcsot vagy bankkártyaadatot soha ne küldj el.', 'Never send passwords, tokens, API keys or payment-card data.') }
     )
     .setFooter({ text: l(language, 'Privát ügykezelés • Az aktív ügyek számát a szerver beállítása szabályozza.', "Private case management • The number of active cases follows this server's settings.") });
+  const ticketImage = guildId ? require('./config').getGuildConfig(guildId).branding.ticketImageUrl : '';
+  if (ticketImage) embed.setImage(ticketImage);
 
   const buttons = row(
     new ButtonBuilder().setCustomId('ticket_support').setLabel(l(language, 'Általános ügy megnyitása', 'Open general case')).setEmoji('📨').setStyle(ButtonStyle.Secondary).setDisabled(!allowedTypes.has('support'))
@@ -111,7 +113,7 @@ function ticketPanel(customDescription = null, language = 'hu', enabledTypes = n
   const payload={embeds:[embed],components:[categories,buttons]};return guildId&&require('./next-design').get(guildId).componentsV2?require('./next-design').legacyV2(payload,guildId):payload;
 }
 
-function supportTicketPanel(language = 'en') {
+function supportTicketPanel(language = 'en', guildId = null) {
   const embed = new EmbedBuilder()
     .setColor(0x35d07f)
     .setTitle('🛰️ NEXA Support Gateway')
@@ -127,6 +129,8 @@ function supportTicketPanel(language = 'en') {
       { name: l(language, '🔒 Biztonsági figyelmeztetés', '🔒 Security notice'), value: l(language, 'Discord tokent, API-kulcsot, jelszót vagy bankkártyaadatot soha ne küldj.', 'Never send Discord tokens, API keys, passwords or payment-card data.') }
     )
     .setFooter({ text: l(language, 'NEXA Support • Hivatalos és bizalmas ügykezelés', 'NEXA Support • Official confidential case handling') });
+  const ticketImage = guildId ? require('./config').getGuildConfig(guildId).branding.ticketImageUrl : '';
+  if (ticketImage) embed.setImage(ticketImage);
 
   const categories = row(new StringSelectMenuBuilder()
     .setCustomId('support_ticket_category_select')
