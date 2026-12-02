@@ -49,6 +49,7 @@ src/security.js
 src/setup.js
 src/shifts.js
 src/music.js
+src/voice-rooms.js
 src/cia-content.js
 src/support-server.js
 src/support-status.js

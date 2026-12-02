@@ -179,6 +179,8 @@ function registerEvents(client) {
     handleStarboardReaction(reaction, user).catch(() => null);
   });
   listen(Events.VoiceStateUpdate, handleTempVoice);
+  listen(Events.VoiceStateUpdate, (oldState, newState) => require('./voice-rooms').handleVoiceState(oldState, newState));
+  listen(Events.ChannelDelete, (channel) => require('./voice-rooms').handleChannelDelete(channel));
 
   listen(Events.MessageDelete,message=>require('./platform-panels').deleted(message));
   listen(Events.MessageDelete,message=>require('./platform-tickets').messageDeleted(message));

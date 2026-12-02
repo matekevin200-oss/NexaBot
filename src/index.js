@@ -105,6 +105,7 @@ async function registerCommands(readyClient) {
         require('./platform-moderation').command(),
         ...require('./music').buildMusicCommands(),
         require('./btk').buildCommand(),
+        ...require('./voice-rooms').buildCommands(),
         ...moderationCommands(),
         ...communityCommands()
       ].map((item) => localizeCommandJson(item.toJSON()))
@@ -184,6 +185,7 @@ async function registerCommands(readyClient) {
 }
 
 client.once(Events.ClientReady, async (readyClient) => {
+  require('./voice-rooms').restore(readyClient).catch((error) => console.error('Hangszobák visszaállítása sikertelen:', error));
   const updatePresence = () => {
     const users = readyClient.guilds.cache.reduce((sum, guild) => sum + Number(guild.memberCount || 0), 0);
     const entries = [

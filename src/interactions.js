@@ -269,6 +269,7 @@ async function createSupportTicket(interaction, type = 'support') {
 }
 
 async function handleCommand(interaction) {
+  if (interaction.commandName === 'hangszoba') return require('./voice-rooms').handleCommand(interaction);
   if (interaction.commandName === 'nexa-frissites') return require('./update-announcements').handleCommand(interaction);
   const canonicalName = canonicalCommandName(interaction.commandName);
   if (canonicalName !== interaction.commandName) {
@@ -1301,6 +1302,7 @@ async function handleInteraction(interaction) {
     if (owner.maintenance && !isOwnerUser(interaction.user.id)) {
       return ephemeralError(interaction, owner.maintenanceMessage);
     }
+    if (String(interaction.customId || '').startsWith('voice_room:')) return await require('./voice-rooms').handleComponent(interaction);
     require('./next-design').load(interaction.guildId).catch(()=>null);require('./next-design').install(interaction);
     recordUsage('interaction', {
       guildId: interaction.guildId,
