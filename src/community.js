@@ -310,9 +310,6 @@ async function handleCommunityCommand(interaction) {
     return interaction.reply({ embeds: [baseEmbed('🏆 XP-ranglista', text || 'Még nincs ranglistaadat.', COLORS.primary)] });
   }
 
-  if (name === 'rangpanel' && !moduleEnabled(interaction.guildId, 'reactionRoles')) {
-    return interaction.reply({ content: '❌ A rangpanel modul ezen a szerveren ki van kapcsolva.', flags: EPHEMERAL });
-  }
   if (['nyeremenyjatek', 'giveaway'].includes(name) && !moduleEnabled(interaction.guildId, 'giveaways')) {
     return interaction.reply({ content: '❌ A nyereményjáték modul ezen a szerveren ki van kapcsolva.', flags: EPHEMERAL });
   }
@@ -434,7 +431,6 @@ async function handleCommunityCommand(interaction) {
 function safeSelfRole(role){if(!role||role.managed)return false;const {PermissionsBitField}=require('discord.js');const p=new PermissionsBitField(role.permissions?.bitfield??role.permissions??0);return !p.any([PermissionFlagsBits.Administrator,PermissionFlagsBits.ManageGuild,PermissionFlagsBits.ManageRoles,PermissionFlagsBits.ManageChannels,PermissionFlagsBits.ManageWebhooks,PermissionFlagsBits.BanMembers,PermissionFlagsBits.KickMembers,PermissionFlagsBits.ModerateMembers,PermissionFlagsBits.ManageMessages,PermissionFlagsBits.ViewAuditLog]);}
 
 async function handleSelfRoleSelect(interaction) {
-  if(!moduleEnabled(interaction.guildId,'reactionRoles'))return interaction.reply({content:'Role module disabled / A rangmodul ki van kapcsolva.',flags:EPHEMERAL});
   await interaction.guild.roles.fetch();
   const config = getGuildConfig(interaction.guildId);
   const english = config.language === 'en';
@@ -505,7 +501,6 @@ async function handleSelfRoleSelect(interaction) {
 
 async function handleRoleButton(interaction) {
   await interaction.deferReply({ flags: EPHEMERAL });
-  if (!moduleEnabled(interaction.guildId, 'reactionRoles')) return interaction.editReply('❌ A rangmodul ki van kapcsolva.');
   const roleId = interaction.customId.split(':')[1];
   const allowed = getGuildConfig(interaction.guildId).community.selfRoles;
   if (!allowed.includes(roleId)) return interaction.editReply('❌ Ez a rang már nem választható.');
@@ -544,7 +539,6 @@ async function handleRoleButton(interaction) {
 
 async function handleReactionRole(reaction, user, add) {
   if (user.bot) return;
-  if(reaction.message.guild&&!moduleEnabled(reaction.message.guild.id,'reactionRoles'))return;
   if (reaction.partial) await reaction.fetch().catch(() => null);
   if (!reaction.message.guild) return;
   const result = await dbQuery('SELECT roles FROM nexabot_role_panels WHERE message_id = $1 AND panel_type = $2', [reaction.message.id, 'reaction']).catch(() => null);
