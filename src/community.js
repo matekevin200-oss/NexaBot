@@ -90,6 +90,49 @@ function communityCommands() {
       .addStringOption((option) => option.setName('mezocim5').setDescription('5. információs blokk címe.').setMaxLength(256))
       .addStringOption((option) => option.setName('mezotartalom5').setDescription('5. információs blokk szövege.').setMaxLength(1024)),
     new SlashCommandBuilder()
+      .setName('auto-valasz')
+      .setDescription('Automatikus válaszok kezelése ezen a szerveren.')
+      .setDMPermission(false)
+      .addSubcommand((subcommand) => subcommand.setName('hozzaad').setDescription('Automatikus válasz létrehozása.')
+        .addStringOption((option) => option.setName('trigger').setDescription('A kiváltó szó vagy rövid kifejezés.').setRequired(true).setMaxLength(80))
+        .addStringOption((option) => option.setName('mod').setDescription('Mikor egyezzen a trigger?').setRequired(true).addChoices(
+          { name: 'Tartalmazza', value: 'contains' }, { name: 'Pontos egyezés', value: 'exact' }, { name: 'Ezzel kezdődik', value: 'starts' }
+        ))
+        .addStringOption((option) => option.setName('valasz').setDescription('A bot válasza. Használható: {tag}, {username}, {server}.').setRequired(true).setMaxLength(1800))
+        .addIntegerOption((option) => option.setName('varakozas').setDescription('Várakozás ugyanannál a tagnál (másodperc, 0–3600).').setMinValue(0).setMaxValue(3600)))
+      .addSubcommand((subcommand) => subcommand.setName('lista').setDescription('A szerver automatikus válaszainak listája.'))
+      .addSubcommand((subcommand) => subcommand.setName('torol').setDescription('Automatikus válasz törlése a trigger alapján.')
+        .addStringOption((option) => option.setName('trigger').setDescription('A törlendő trigger.').setRequired(true).setMaxLength(80))),
+    new SlashCommandBuilder()
+      .setName('afk')
+      .setDescription('AFK-állapot beállítása vagy törlése.')
+      .setDMPermission(false)
+      .addStringOption((option) => option.setName('uzenet').setDescription('Opcionális AFK-üzenet; üresen hagyva törli az AFK-állapotot.').setMaxLength(200)),
+    new SlashCommandBuilder()
+      .setName('rangpanel')
+      .setDescription('Kihelyezi az önkiszolgáló rangválasztó panelt.')
+      .setDMPermission(false)
+      .addStringOption((option) => option.setName('tipus').setDescription('A panel vezérlési módja.').addChoices(
+        { name: 'Select Menu', value: 'select' },
+        { name: 'Gombok', value: 'button' },
+        { name: 'Emoji reakciók', value: 'reaction' }
+      ))
+      .addStringOption((option) => option.setName('cim').setDescription('A panel címe.').setMaxLength(256))
+      .addStringOption((option) => option.setName('leiras').setDescription('Rövid bevezető szöveg.').setMaxLength(1200))
+      .addStringOption((option) => option.setName('utmutato').setDescription('Részletes leírás és útmutató.').setMaxLength(3000))
+      .addStringOption((option) => option.setName('zaroszoveg').setDescription('Záró sor a panel alján.').setMaxLength(800))
+      .addStringOption((option) => option.setName('kep').setDescription('Opcionális HTTPS-kép URL-je.').setMaxLength(500))
+      .addRoleOption((option) => option.setName('rang1').setDescription('Az első kiosztható rang.'))
+      .addRoleOption((option) => option.setName('rang2').setDescription('A második kiosztható rang.'))
+      .addRoleOption((option) => option.setName('rang3').setDescription('A harmadik kiosztható rang.'))
+      .addRoleOption((option) => option.setName('rang4').setDescription('A negyedik kiosztható rang.'))
+      .addRoleOption((option) => option.setName('rang5').setDescription('Az ötödik kiosztható rang.'))
+      .addRoleOption((option) => option.setName('rang6').setDescription('A hatodik kiosztható rang.'))
+      .addRoleOption((option) => option.setName('rang7').setDescription('A hetedik kiosztható rang.'))
+      .addRoleOption((option) => option.setName('rang8').setDescription('A nyolcadik kiosztható rang.'))
+      .addRoleOption((option) => option.setName('rang9').setDescription('A kilencedik kiosztható rang.'))
+      .addRoleOption((option) => option.setName('rang10').setDescription('A tizedik kiosztható rang.')),
+    new SlashCommandBuilder()
       .setName('rangpanel')
       .setDescription('Kihelyezi az önkiszolgáló rangválasztó panelt.')
       .setDMPermission(false)
@@ -377,6 +420,63 @@ async function startGiveaway(client, guildId, channel, prize, minutes, winners =
 
 async function handleCommunityCommand(interaction) {
   const name = interaction.commandName;
+  if (name === 'auto-valasz') {
+    const subcommand = interaction.options.getSubcommand();
+    const denied = assertStaff(interaction);
+    if (denied) return denied;
+    try {
+      await ensureCommunityAutomationSchema();
+      if (subcommand === 'hozzaad') {
+        const trigger = interaction.options.getString('trigger', true).trim().toLowerCase();
+        const mode = interaction.options.getString('mod', true);
+        const response = interaction.options.getString('valasz', true).trim();
+        const cooldown = interaction.options.getInteger('varakozas') ?? 5;
+        if (!trigger || !response) return interaction.reply({ content: '❌ A trigger és a válasz nem lehet üres.', flags: EPHEMERAL });
+        const saved = await dbQuery(
+          `INSERT INTO nexabot_auto_responses(guild_id,trigger,match_type,response,cooldown_seconds,created_by)
+           VALUES($1,$2,$3,$4,$5,$6)
+           ON CONFLICT(guild_id,trigger) DO UPDATE SET match_type=EXCLUDED.match_type,response=EXCLUDED.response,cooldown_seconds=EXCLUDED.cooldown_seconds,created_by=EXCLUDED.created_by
+           RETURNING trigger`,
+          [interaction.guildId, trigger, mode, response, cooldown, interaction.user.id]
+        );
+        if (!saved) throw new Error('Az adatbázis nem elérhető.');
+        autoResponseRuleCache.delete(interaction.guildId);
+        return interaction.reply({ content: `✅ Automatikus válasz mentve: **${trigger}** (${mode}, ${cooldown} mp várakozás).`, flags: EPHEMERAL });
+      }
+      if (subcommand === 'torol') {
+        const trigger = interaction.options.getString('trigger', true).trim().toLowerCase();
+        const result = await dbQuery('DELETE FROM nexabot_auto_responses WHERE guild_id=$1 AND trigger=$2 RETURNING trigger', [interaction.guildId, trigger]);
+        autoResponseRuleCache.delete(interaction.guildId);
+        return interaction.reply({ content: result?.rowCount ? `✅ Töröltem az automatikus választ: **${trigger}**.` : 'Nem találtam ilyen triggert ezen a szerveren.', flags: EPHEMERAL });
+      }
+      const result = await dbQuery('SELECT trigger,match_type,cooldown_seconds FROM nexabot_auto_responses WHERE guild_id=$1 ORDER BY trigger LIMIT 40', [interaction.guildId]);
+      const lines = (result?.rows || []).map((row) => `• **${row.trigger}** — ${row.match_type}, ${row.cooldown_seconds} mp`);
+      return interaction.reply({ content: `🗂️ **Automatikus válaszok (${lines.length})**\n${lines.join('\n') || 'Még nincs beállított válasz.'}`.slice(0, 1900), flags: EPHEMERAL });
+    } catch (error) {
+      console.error('NEXA automatikus válasz beállítási hiba:', error);
+      return interaction.reply({ content: '❌ Nem sikerült menteni. Ellenőrizd az adatbázis kapcsolatát, majd próbáld újra.', flags: EPHEMERAL });
+    }
+  }
+
+  if (name === 'afk') {
+    try {
+      await ensureCommunityAutomationSchema();
+      const status = interaction.options.getString('uzenet')?.trim() || null;
+      if (status) {
+        const saved = await dbQuery(`INSERT INTO nexabot_afk(guild_id,user_id,status) VALUES($1,$2,$3)
+          ON CONFLICT(guild_id,user_id) DO UPDATE SET status=EXCLUDED.status,created_at=NOW()`,
+          [interaction.guildId, interaction.user.id, status]);
+        if (!saved) throw new Error('Az adatbázis nem elérhető.');
+        return interaction.reply({ content: '🌙 Beállítottam az AFK-üzenetedet. A következő üzenetednél automatikusan törlődik.', flags: EPHEMERAL });
+      }
+      await dbQuery('DELETE FROM nexabot_afk WHERE guild_id=$1 AND user_id=$2', [interaction.guildId, interaction.user.id]);
+      return interaction.reply({ content: '✅ Töröltem az AFK-állapotodat.', flags: EPHEMERAL });
+    } catch (error) {
+      console.error('NEXA AFK beállítási hiba:', error);
+      return interaction.reply({ content: '❌ Az AFK-állapot mentése most nem sikerült.', flags: EPHEMERAL });
+    }
+  }
+
   if (['szint', 'szint-ranglista', 'rank', 'leaderboard'].includes(name)) {
     if (!moduleEnabled(interaction.guildId, 'levels')) return interaction.reply({ content: '❌ A szintrendszer ki van kapcsolva.', flags: EPHEMERAL });
     if (name === 'szint' || name === 'rank') {
@@ -568,6 +668,87 @@ async function handleCommunityCommand(interaction) {
     await interaction.reply({ content: mentions ? `🎉 Újrasorsolás nyertese: ${mentions}` : '❌ Nincs elegendő jelentkező.', allowedMentions: { users: winners }, flags: EPHEMERAL });
     return;
   }
+}
+
+let communityAutomationSchemaPromise = null;
+const autoResponseCooldowns = new Map();
+const autoResponseRuleCache = new Map();
+const afkNoticeCooldowns = new Map();
+async function ensureCommunityAutomationSchema() {
+  if (!communityAutomationSchemaPromise) {
+    communityAutomationSchemaPromise = Promise.all([
+      dbQuery(`CREATE TABLE IF NOT EXISTS nexabot_auto_responses(
+        id BIGSERIAL PRIMARY KEY,guild_id VARCHAR(22) NOT NULL,trigger VARCHAR(80) NOT NULL,
+        match_type VARCHAR(12) NOT NULL DEFAULT 'contains',response VARCHAR(1800) NOT NULL,
+        cooldown_seconds INTEGER NOT NULL DEFAULT 5,created_by VARCHAR(22),created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        CONSTRAINT nexabot_auto_responses_mode CHECK(match_type IN ('contains','exact','starts')),
+        CONSTRAINT nexabot_auto_responses_cooldown CHECK(cooldown_seconds BETWEEN 0 AND 3600),
+        UNIQUE(guild_id,trigger))`),
+      dbQuery(`CREATE TABLE IF NOT EXISTS nexabot_afk(
+        guild_id VARCHAR(22) NOT NULL,user_id VARCHAR(22) NOT NULL,status VARCHAR(200) NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),PRIMARY KEY(guild_id,user_id))`)
+    ]).then((results) => {
+      if (results.some((result) => !result)) throw new Error('Az automatikus válaszok adatbázisa nem elérhető.');
+    }).catch((error) => { communityAutomationSchemaPromise = null; throw error; });
+  }
+  return communityAutomationSchemaPromise;
+}
+
+async function getAutoResponseRules(guildId) {
+  const cached = autoResponseRuleCache.get(guildId);
+  if (cached && cached.expiresAt > Date.now()) return cached.rows;
+  const result = await dbQuery('SELECT id,trigger,match_type,response,cooldown_seconds FROM nexabot_auto_responses WHERE guild_id=$1 ORDER BY length(trigger) DESC LIMIT 100', [guildId]);
+  const rows = result?.rows || [];
+  autoResponseRuleCache.set(guildId, { rows, expiresAt: Date.now() + 15_000 });
+  return rows;
+}
+
+async function handleAutoResponse(message) {
+  if (!message.guild || message.author?.bot || !String(message.content || '').trim()) return;
+  try {
+    await ensureCommunityAutomationSchema();
+    const content = String(message.content).trim().toLocaleLowerCase();
+    const rule = (await getAutoResponseRules(message.guild.id)).find((item) => item.match_type === 'exact'
+      ? content === item.trigger
+      : item.match_type === 'starts'
+        ? content.startsWith(item.trigger)
+        : content.includes(item.trigger));
+    if (!rule) return;
+    const key = `${message.guild.id}:${message.author.id}:${rule.id}`;
+    const now = Date.now();
+    if ((autoResponseCooldowns.get(key) || 0) > now) return;
+    autoResponseCooldowns.set(key, now + Math.max(0, Number(rule.cooldown_seconds) || 0) * 1000);
+    const response = String(rule.response)
+      .replaceAll('{tag}', `${message.author}`)
+      .replaceAll('{username}', message.author.globalName || message.author.username)
+      .replaceAll('{server}', message.guild.name)
+      .slice(0, 1900);
+    await message.channel.send({ content: response, allowedMentions: { parse: [] } });
+  } catch (error) {
+    console.warn('NEXA automatikus válasz átmenetileg nem érhető el:', String(error.message || error));
+  }
+}
+
+async function handleAfkMessage(message) {
+  if (!message.guild || message.author?.bot) return;
+  try {
+    await ensureCommunityAutomationSchema();
+    const own = await dbQuery('DELETE FROM nexabot_afk WHERE guild_id=$1 AND user_id=$2 RETURNING status', [message.guild.id, message.author.id]);
+    if (own?.rows?.[0]) await message.reply({ content: '👋 Üdv újra! Töröltem az AFK-állapotodat.', allowedMentions: { parse: [] } }).catch(() => null);
+    for (const user of message.mentions?.users?.values?.() || []) {
+      if (user.bot) continue;
+      const result = await dbQuery('SELECT status FROM nexabot_afk WHERE guild_id=$1 AND user_id=$2', [message.guild.id, user.id]);
+      const afk = result?.rows?.[0];
+      if (!afk) continue;
+      const key = `${message.guild.id}:${message.author.id}:${user.id}`;
+      if ((afkNoticeCooldowns.get(key) || 0) > Date.now()) continue;
+      afkNoticeCooldowns.set(key, Date.now() + 60_000);
+      await message.reply({ content: `🌙 **${user.username}** jelenleg AFK: ${String(afk.status).slice(0, 180)}`, allowedMentions: { parse: [] } }).catch(() => null);
+      break;
+    }
+    if (autoResponseCooldowns.size > 5000) for (const [key, expiresAt] of autoResponseCooldowns) if (expiresAt < Date.now()) autoResponseCooldowns.delete(key);
+    if (afkNoticeCooldowns.size > 5000) for (const [key, expiresAt] of afkNoticeCooldowns) if (expiresAt < Date.now()) afkNoticeCooldowns.delete(key);
+  } catch {}
 }
 
 function safeSelfRole(role){if(!role||role.managed)return false;const {PermissionsBitField}=require('discord.js');const p=new PermissionsBitField(role.permissions?.bitfield??role.permissions??0);return !p.any([PermissionFlagsBits.Administrator,PermissionFlagsBits.ManageGuild,PermissionFlagsBits.ManageRoles,PermissionFlagsBits.ManageChannels,PermissionFlagsBits.ManageWebhooks,PermissionFlagsBits.BanMembers,PermissionFlagsBits.KickMembers,PermissionFlagsBits.ModerateMembers,PermissionFlagsBits.ManageMessages,PermissionFlagsBits.ViewAuditLog]);}
@@ -812,6 +993,8 @@ module.exports = { safeSelfRole,
   communityCommands,
   handleCommunityCommand,
   handleMessageXp,
+  handleAutoResponse,
+  handleAfkMessage,
   handleSelfRoleSelect,
   handleRoleButton,
   handleReactionRole,
