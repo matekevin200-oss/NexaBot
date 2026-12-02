@@ -108,13 +108,23 @@ async function route(client, request, response, url, session, helpers, userCanMa
   }
   const t = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
   const channelSelect = (name, label, channels, selected, emptyLabel) => `<div><label for="${name}">${label}</label><select id="${name}" name="${name}" required><option value="">${emptyLabel}</option>${channels.map((channel) => `<option value="${t(channel.id)}"${channel.id === selected ? ' selected' : ''}>${t(channel.name)}</option>`).join('')}</select></div>`;
-  const page = (settings, saved = false, error = '') => {
+  const page = (settings, saved = false, error = '', rooms = []) => {
     const textChannels = [...guild.channels.cache.values()].filter((channel) => channel.type === ChannelType.GuildText).sort((a,b) => a.rawPosition - b.rawPosition);
     const categories = [...guild.channels.cache.values()].filter((channel) => channel.type === ChannelType.GuildCategory).sort((a,b) => a.rawPosition - b.rawPosition);
     const roles = [...guild.roles.cache.values()].filter((role) => role.id !== guild.id && !role.managed).sort((a,b) => b.position - a.position);
     const roleOptions = `<div><label for="creator_role_id">Létrehozáshoz szükséges rang</label><select id="creator_role_id" name="creator_role_id" required><option value="">Válassz rangot</option>${roles.map((role) => `<option value="${t(role.id)}"${role.id === settings?.creator_role_id ? ' selected' : ''}>${t(role.name)}</option>`).join('')}</select><div class="help">Csak az ezzel a ranggal rendelkező tagok tudják megnyitni a szobakészítő panelt.</div></div>`;
     const status = settings ? `<div class="ticket-status-grid"><div><strong>Állapot</strong><span>🟢 Beállítva</span></div><div><strong>Panel</strong><span>${t(guild.channels.cache.get(settings.panel_channel_id)?.name || 'Nincs meg')}</span></div><div><strong>Kategória</strong><span>${t(guild.channels.cache.get(settings.category_id)?.name || 'Nincs meg')}</span></div><div><strong>Létrehozó rang</strong><span>${t(guild.roles.cache.get(settings.creator_role_id)?.name || 'Nincs meg')}</span></div></div>` : '<div class="notice warn">Még nincs beállítva. Válaszd ki a rangot, a kategóriát és a panel helyét, majd mentsd el.</div>';
-    const content = `<div class="page-head"><div><div class="section-kicker">NEXA • SZERVERMODUL</div><h1>🎙️ Személyes hangszobák</h1><p class="muted">A panel helyét, a létrehozó rangot és a szobák kategóriáját itt állíthatod be.</p></div><a class="btn secondary" href="/dashboard/guild/${guild.id}">← Szerverbeállítások</a></div>${saved ? '<div class="notice">✅ Beállítások mentve, a panel kiküldve.</div>' : ''}${error ? `<div class="notice error">${t(error)}</div>` : ''}${status}<section class="card section"><h2>Panel és jogosultságok</h2><form method="post" action="/dashboard/guild/${guild.id}/voice-rooms"><input type="hidden" name="csrf" value="${t(session.csrf)}"><div class="field-grid">${roleOptions}${channelSelect('category_id','Személyes szobák kategóriája',categories,settings?.category_id,'Válassz kategóriát')}${channelSelect('panel_channel_id','Panel szöveges csatornája',textChannels,settings?.panel_channel_id,'Válassz csatornát')}</div><div class="notice" style="margin-top:16px">A szoba tulajdonosa Discordon tudja módosítani a szobanevet és a belépési listát. Ezek a beállítások mentve maradnak; az üres szoba 10 perc után törlődik.</div><button class="btn green" type="submit">✓ Mentés és panel kiküldése</button></form></section>`;
+    const roomRows = rooms.map((room) => {
+      const channel = guild.channels.cache.get(room.channel_id);
+      const owner = guild.members.cache.get(room.owner_id);
+      const name = channel?.name || room.channel_name || 'Ismeretlen szoba';
+      const ownerName = owner?.displayName || owner?.user?.tag || room.owner_id;
+      const occupants = channel?.members?.size ?? 0;
+      const accessCount = Array.isArray(room.allowed_user_ids) ? room.allowed_user_ids.length : 0;
+      return `<tr><td><strong>${t(name)}</strong><div class="help">${channel ? `<a href="https://discord.com/channels/${guild.id}/${channel.id}" target="_blank" rel="noopener">Csatorna megnyitása</a>` : 'Csatorna nincs a gyorsítótárban'} · ${occupants} bent</div></td><td>${t(ownerName)}<div class="help">ID: ${t(room.owner_id)}</div></td><td>${accessCount} engedélyezett tag</td><td><form method="post" action="/dashboard/guild/${guild.id}/voice-rooms" onsubmit="return confirm('Biztosan törlöd ezt a hangszobát? A tulajdonos mentett neve és belépési listája megmarad.')"><input type="hidden" name="csrf" value="${t(session.csrf)}"><input type="hidden" name="action" value="delete_room"><input type="hidden" name="owner_id" value="${t(room.owner_id)}"><button class="btn secondary" type="submit">🗑️ Törlés</button></form></td></tr>`;
+    }).join('');
+    const roomSection = `<section class="card section"><h2>Aktív személyes szobák <span class="muted">(${rooms.length})</span></h2><p class="muted">A szervert kezelő felhasználók innen bármelyik aktív szobát törölhetik. A törlés után a tulajdonos elmentett neve és belépési listája megmarad.</p>${rooms.length ? `<div style="overflow-x:auto"><table class="data-table"><thead><tr><th>Szoba</th><th>Tulajdonos</th><th>Belépési lista</th><th>Művelet</th></tr></thead><tbody>${roomRows}</tbody></table></div>` : '<div class="notice">Jelenleg nincs aktív személyes hangszoba.</div>'}</section>`;
+    const content = `<div class="page-head"><div><div class="section-kicker">NEXA • SZERVERMODUL</div><h1>🎙️ Személyes hangszobák</h1><p class="muted">A panel helyét, a létrehozó rangot és a szobák kategóriáját itt állíthatod be.</p></div><a class="btn secondary" href="/dashboard/guild/${guild.id}">← Szerverbeállítások</a></div>${saved ? '<div class="notice">✅ Beállítások mentve, a panel kiküldve.</div>' : ''}${error ? `<div class="notice error">${t(error)}</div>` : ''}${status}<section class="card section"><h2>Panel és jogosultságok</h2><form method="post" action="/dashboard/guild/${guild.id}/voice-rooms"><input type="hidden" name="csrf" value="${t(session.csrf)}"><div class="field-grid">${roleOptions}${channelSelect('category_id','Személyes szobák kategóriája',categories,settings?.category_id,'Válassz kategóriát')}${channelSelect('panel_channel_id','Panel szöveges csatornája',textChannels,settings?.panel_channel_id,'Válassz csatornát')}</div><div class="notice" style="margin-top:16px">A szoba tulajdonosa Discordon tudja módosítani a szobanevet és a belépési listát. Ezek a beállítások mentve maradnak; az üres szoba 10 perc után törlődik.</div><button class="btn green" type="submit">✓ Mentés és panel kiküldése</button></form></section>${roomSection}`;
     return helpers.layout('Személyes hangszobák • ' + guild.name, content, session, require('./config').getGuildConfig(guild.id).branding);
   };
   try {
@@ -122,7 +132,8 @@ async function route(client, request, response, url, session, helpers, userCanMa
     const current = await dbQuery('SELECT * FROM nexabot_voice_room_settings WHERE guild_id=$1', [guild.id]);
     const settings = current?.rows?.[0] || null;
     if (request.method === 'GET') {
-      helpers.sendHtml(response, 200, page(settings, url.searchParams.get('saved') === '1'));
+      const active = await dbQuery('SELECT * FROM nexabot_voice_rooms WHERE guild_id=$1 AND channel_id IS NOT NULL ORDER BY updated_at DESC', [guild.id]);
+      helpers.sendHtml(response, 200, page(settings, url.searchParams.get('saved') === '1', '', active?.rows || []));
       return true;
     }
     if (request.method !== 'POST') {
@@ -134,13 +145,28 @@ async function route(client, request, response, url, session, helpers, userCanMa
       helpers.sendHtml(response, 403, helpers.errorPage('Lejárt munkamenet', 'Frissítsd az oldalt.', session));
       return true;
     }
+    if (form.get('action') === 'delete_room') {
+      const ownerId = id(form.get('owner_id'));
+      const savedRoom = await roomRow(guild.id, ownerId);
+      if (!savedRoom?.channel_id) {
+        helpers.redirect(response, `/dashboard/guild/${guild.id}/voice-rooms`, null, 303);
+        return true;
+      }
+      const channel = guild.channels.cache.get(savedRoom.channel_id) || await guild.channels.fetch(savedRoom.channel_id).catch(() => null);
+      cancelTimer(savedRoom.channel_id);
+      if (channel) await channel.delete('A szerver kezelője törölte a személyes hangszobát');
+      await dbQuery('UPDATE nexabot_voice_rooms SET channel_id=NULL,delete_after=NULL,updated_at=NOW() WHERE guild_id=$1 AND owner_id=$2', [guild.id, ownerId]);
+      helpers.redirect(response, `/dashboard/guild/${guild.id}/voice-rooms`, null, 303);
+      return true;
+    }
     await configureGuild(guild, { roleId: form.get('creator_role_id'), categoryId: form.get('category_id'), panelChannelId: form.get('panel_channel_id') });
     helpers.redirect(response, `/dashboard/guild/${guild.id}/voice-rooms?saved=1`, null, 303);
     return true;
   } catch (error) {
     console.error('Webes hangszoba-beállítási hiba:', error);
     const current = await dbQuery('SELECT * FROM nexabot_voice_room_settings WHERE guild_id=$1', [guild.id]).catch(() => null);
-    helpers.sendHtml(response, 400, page(current?.rows?.[0] || null, false, error.message || 'A mentés nem sikerült.'));
+    const active = await dbQuery('SELECT * FROM nexabot_voice_rooms WHERE guild_id=$1 AND channel_id IS NOT NULL ORDER BY updated_at DESC', [guild.id]).catch(() => null);
+    helpers.sendHtml(response, 400, page(current?.rows?.[0] || null, false, error.message || 'A mentés nem sikerült.', active?.rows || []));
     return true;
   }
 }
@@ -182,7 +208,8 @@ async function applyPermissions(channel, ownerId, users) {
 function controls(room) {
   const row = new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId('voice_room:rename').setLabel('Név módosítása').setEmoji('✏️').setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId('voice_room:access').setLabel('Belépők beállítása').setEmoji('👥').setStyle(ButtonStyle.Secondary)
+    new ButtonBuilder().setCustomId('voice_room:access').setLabel('Belépők beállítása').setEmoji('👥').setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId('voice_room:delete').setLabel('Saját szoba törlése').setEmoji('🗑️').setStyle(ButtonStyle.Danger)
   );
   const count = Array.isArray(room.allowed_user_ids) ? room.allowed_user_ids.length : 0;
   return { content: `**Saját hangszobád:** <#${room.channel_id}>\nMentett belépési engedély: **${count} tag**.`, components: [row], ephemeral: true };
@@ -263,6 +290,22 @@ async function handleComponent(interaction) {
     await found.channel.setName(name, 'A szobatulajdonos átnevezte a saját szobáját');
     await dbQuery('UPDATE nexabot_voice_rooms SET channel_name=$3,updated_at=NOW() WHERE guild_id=$1 AND owner_id=$2', [interaction.guildId, interaction.user.id, name]);
     return ephemeral(interaction, `A szoba neve mostantól **${name}**.`);
+  }
+  if (customId === 'voice_room:delete') {
+    const found = await authorizeOwner(interaction); if (!found) return;
+    const row = new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId('voice_room:delete_confirm').setLabel('Igen, törlöm').setEmoji('🗑️').setStyle(ButtonStyle.Danger),
+      new ButtonBuilder().setCustomId('voice_room:delete_cancel').setLabel('Mégse').setStyle(ButtonStyle.Secondary)
+    );
+    return interaction.reply({ content: `Biztosan törlöd a **${found.channel.name}** hangcsatornát? A név és a belépési lista elmentve marad, később újra megnyithatod.`, components: [row], ephemeral: true });
+  }
+  if (customId === 'voice_room:delete_cancel') return interaction.update({ content: 'A törlést megszakítottad.', components: [] });
+  if (customId === 'voice_room:delete_confirm') {
+    const found = await authorizeOwner(interaction); if (!found) return;
+    cancelTimer(found.channel.id);
+    await found.channel.delete('A szobatulajdonos törölte a saját hangszobáját');
+    await dbQuery('UPDATE nexabot_voice_rooms SET channel_id=NULL,delete_after=NULL,updated_at=NOW() WHERE guild_id=$1 AND owner_id=$2', [interaction.guildId, interaction.user.id]);
+    return interaction.update({ content: 'A hangszobát töröltem. A név és a belépési lista megmaradt; a panelről később újra létrehozhatod.', components: [] });
   }
   if (customId === 'voice_room:access') {
     const found = await authorizeOwner(interaction); if (!found) return;
