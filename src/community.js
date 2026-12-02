@@ -499,14 +499,42 @@ async function handleSelfRoleSelect(interaction) {
 }
 
 async function handleRoleButton(interaction) {
-  await interaction.deferReply({flags:EPHEMERAL});
-  if(!moduleEnabled(interaction.guildId,'reactionRoles'))return interaction.editReply('Role module disabled / A rangmodul ki van kapcsolva.');
-  const roleId=interaction.customId.split(':')[1],allowed=getGuildConfig(interaction.guildId).community.selfRoles;
-  if(!allowed.includes(roleId))return interaction.editReply('This role is no longer available / Ez a rang már nem választható.');
-  await interaction.guild.roles.fetch();const role=interaction.guild.roles.cache.get(roleId),member=await interaction.guild.members.fetch({user:interaction.user.id,force:true}),has=member.roles.cache.has(roleId);
-  if(!role?.editable||!has&&!safeSelfRole(role))return interaction.editReply('This role cannot be self-assigned / Ez a rang nem osztható ki önkiszolgálóan.');
-  if(has)await member.roles.remove(roleId,'NEXA button role');else await member.roles.add(roleId,'NEXA button role');
-  return interaction.editReply(has?'Role removed / Rang eltávolítva.':'Role added / Rang hozzáadva.');
+  await interaction.deferReply({ flags: EPHEMERAL });
+  if (!moduleEnabled(interaction.guildId, 'reactionRoles')) return interaction.editReply('❌ A rangmodul ki van kapcsolva.');
+  const roleId = interaction.customId.split(':')[1];
+  const allowed = getGuildConfig(interaction.guildId).community.selfRoles;
+  if (!allowed.includes(roleId)) return interaction.editReply('❌ Ez a rang már nem választható.');
+
+  await interaction.guild.roles.fetch();
+  const role = interaction.guild.roles.cache.get(roleId);
+  if (!role) return interaction.editReply('❌ Ez a rang már nem létezik a szerveren.');
+  const member = await interaction.guild.members.fetch({ user: interaction.user.id, force: true });
+  const hadRole = member.roles.cache.has(roleId);
+  if (!role.editable) {
+    return interaction.editReply(`❌ A NEXA nem tudja kezelni a **${role.name}** rangot. Adj a botnak **Rangok kezelése** jogot, és helyezd a NEXA botrangját e rang fölé.`);
+  }
+  if (!hadRole && !safeSelfRole(role)) {
+    return interaction.editReply(`❌ A **${role.name}** rang túl magas jogosultságú az önkiszolgáló kiosztáshoz.`);
+  }
+
+  try {
+    if (hadRole) await member.roles.remove(roleId, 'NEXA önkiszolgáló rangpanel');
+    else await member.roles.add(roleId, 'NEXA önkiszolgáló rangpanel');
+  } catch (error) {
+    console.error(`NEXA rangpanel: ${role.name} módosítása sikertelen a ${interaction.guildId} szerveren (hibakód: ${error.code || 'ismeretlen'}).`, error);
+    return interaction.editReply(error.code === 50013
+      ? `❌ A Discord nem engedte a **${role.name}** rang módosítását. Ellenőrizd a **Rangok kezelése** jogot és a NEXA botrang helyét.`
+      : `❌ Nem sikerült módosítani a **${role.name}** rangot. Próbáld újra később.`);
+  }
+
+  const refreshed = await interaction.guild.members.fetch({ user: interaction.user.id, force: true }).catch(() => null);
+  const hasRole = refreshed?.roles.cache.has(roleId) ?? !hadRole;
+  if (hasRole === hadRole) {
+    return interaction.editReply(`❌ A Discord nem erősítette meg a **${role.name}** rang módosítását. Ellenőrizd a bot jogosultságát és rangsorát.`);
+  }
+  return interaction.editReply(hasRole
+    ? `✅ Megkaptad a **${role.name}** rangot.`
+    : `✅ Levettem rólad a **${role.name}** rangot.`);
 }
 
 async function handleReactionRole(reaction, user, add) {
