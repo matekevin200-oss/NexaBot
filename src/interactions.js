@@ -120,6 +120,7 @@ const {
   refreshCiaAmericanRanks,
   repairCiaServer,
   repairSupportServer,
+  resolveSupportResources,
   setupCiaServer,
   setupSupportServer
 } = require('./support-server');
@@ -395,6 +396,19 @@ async function handleCommand(interaction) {
     }
     if (interaction.options.getSubcommand() === 'moderacio') {
       return interaction.reply({ ...supportModerationPayload(), flags: EPHEMERAL });
+    }
+    if (interaction.options.getSubcommand() === 'statuszpanel') {
+      await interaction.deferReply({ flags: EPHEMERAL });
+      try {
+        const resources = resolveSupportResources(interaction.guild);
+        await require('./support-status').ensureSchema();
+        const panel = await require('./support-status').publishPanel(resources.channels.ownerCenter, interaction.client.user.id);
+        await recordAudit('support_status_panel_refresh', { actorId: interaction.user.id, guildId: interaction.guildId, metadata: { channelId: resources.channels.ownerCenter.id, messageId: panel.messageId } });
+        return interaction.editReply(`✅ Az állapotközlemény-panel elérhető az ${resources.channels.ownerCenter} csatornában. A panel frissítve lett.`);
+      } catch (error) {
+        await recordError(error, { command: 'support-szerver statuszpanel', guildId: interaction.guildId, userId: interaction.user.id });
+        return interaction.editReply(`❌ A panel létrehozása nem sikerült: ${String(error.message || error).slice(0, 800)}`);
+      }
     }
     if (interaction.guild.ownerId !== interaction.user.id) {
       return ephemeralError(interaction, 'A teljes support-szerver telepítést csak egy általad tulajdonolt Discord-szerveren indíthatod el.');
@@ -1209,6 +1223,7 @@ async function handleInteraction(interaction) {
       return ephemeralError(interaction, 'A Support moderációja szünetel; ez a moderációs művelet nem hajtható végre.');
     }
     if (interaction.isAutocomplete() && interaction.commandName === 'btk') return await require('./btk').autocomplete(interaction);
+    if ((interaction.isStringSelectMenu() || interaction.isModalSubmit()) && String(interaction.customId || '').startsWith('nexa_status:')) return await require('./support-status').handleInteraction(interaction);
     if ((interaction.isButton() || interaction.isModalSubmit()) && String(interaction.customId || '').startsWith('belv_div:')) return await require('./belv-divisions').handleInteraction(interaction);
     if ((interaction.isButton() || interaction.isModalSubmit() || interaction.isStringSelectMenu()) && String(interaction.customId || '').startsWith('btk:')) {
       if (interaction.isModalSubmit()) return await require('./btk').handleModal(interaction);

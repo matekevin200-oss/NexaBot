@@ -515,6 +515,9 @@ function buildSupportSetupCommand() {
       .setName('moderacio')
       .setDescription('Fő owner: egygombos support moderációs kapcsoló.'))
     .addSubcommand((subcommand) => subcommand
+      .setName('statuszpanel')
+      .setDescription('Tulajdonosi panel a globális szolgáltatás-közleményekhez.'))
+    .addSubcommand((subcommand) => subcommand
       .setName('telepites')
       .setDescription('Létrehozza vagy frissíti a teljes szervert, jogosultságokat és paneleket.'))
     .addSubcommand((subcommand) => subcommand
@@ -976,6 +979,8 @@ async function publishSupportPanels(guild, channels, roles, botUser) {
     (message) => message.components.some((row) => row.components.some((component) => ['support_ticket_category_select', 'support_ticket_open'].includes(component.customId))),
     supportTicketPanel('en')
   );
+  await require('./support-status').ensureSchema();
+  published += Number((await require('./support-status').publishPanel(channels.ownerCenter, botUser.id)).created);
   return published;
 }
 
@@ -1984,6 +1989,7 @@ module.exports = {
   refreshCiaAmericanRanks,
   repairCiaServer,
   repairSupportServer,
+  resolveSupportResources,
   registerCiaCommandInOwnerGuilds,
   registerSupportCommandInOwnerGuilds,
   setupCiaServer,
