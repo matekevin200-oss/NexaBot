@@ -4,6 +4,7 @@ function ticketOptionsFromForm(form,current={},validRole=()=>null) {
   const parse=(raw,keys)=>String(raw||'').split(/\r?\n/).map(line=>{const split=line.indexOf('|');return split>0?{[keys[0]]:line.slice(0,split).trim(),[keys[1]]:line.slice(split+1).trim()}:null;}).filter(Boolean);
   return ticketOptions({
     maxOpenPerUser:form.get('ticket_max_open'),
+    panelChannelTypes:current.panelChannelTypes,
     allowCreatorClose:form.has('ticket_creator_close'),allowCreatorReopen:form.has('ticket_creator_reopen'),
     requireCloseReason:form.has('ticket_require_reason'),transcriptOnClose:form.has('ticket_transcript'),ratingEnabled:form.has('ticket_rating'),
     agentRoleIds:form.getAll('ticket_agent_roles').map(validRole).filter(Boolean),customTypes:parse(form.get('ticket_custom_types'),['key','label']),
