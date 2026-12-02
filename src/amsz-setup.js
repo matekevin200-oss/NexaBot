@@ -6,7 +6,7 @@ const {
 const { dbQuery, getGuildConfig, setGuildConfig } = require('./config');
 
 const GUILD_ID = '1538593417334890509';
-const KEY = 'amsz-full-rebuild-v1';
+const KEY = 'amsz-full-rebuild-v2';
 const COLORS = { navy: 0x17365d, blue: 0x2457a7, light: 0x73a5dc, red: 0x9d2933, gold: 0xc5a34a, green: 0x2d7d64, gray: 0x7d8790 };
 
 const ROLE_DEFS = [
@@ -281,19 +281,15 @@ async function run(client) {
     .map((r) => [r.id, r])).values()];
   const oldRoleIds = new Set(oldRoles.map((r)=>r.id));
   const members = await guild.members.fetch().catch(() => null);
-  if (!members) throw new Error('A tagszerepek átvitele nem végezhető el; a korábbi rangokat egyelőre nem töröltem.');
+  if (!members) throw new Error('A tagszerepek rendezése nem végezhető el; a korábbi rangokat egyelőre nem töröltem.');
+  const topRolePosition = guild.members.me?.roles.highest?.position || 0;
   for (const member of members.values()) {
     if (member.user.bot) continue;
-    const oldMemberRoles = backup.roles.filter((r)=>oldRoleIds.has(r.id) && r.memberIds.includes(member.id));
-    if (!oldMemberRoles.length && member.id !== guild.ownerId) continue;
-    const replacements = new Set();
-    for (const old of oldMemberRoles) {
-      const def = ROLE_DEFS.find((candidate)=>matchesRole(old.name,candidate));
-      if (def) replacements.add(roles[def.key]);
-    }
-    if (member.id === guild.ownerId) replacements.add(roles.director);
-    if (!replacements.size) replacements.add(roles.public);
-    await member.roles.add([...replacements], 'AMSZ szerepkörök átvezetése a mentett rang-hozzárendelés alapján').catch((e)=>report.errors.push(`member:${member.id}:${e.message}`));
+    const removable = member.roles.cache.filter((role) => !role.managed && role.id !== guild.roles.everyone.id && role.id !== roles.public && role.position < topRolePosition);
+    const protectedManual = member.roles.cache.filter((role) => !role.managed && role.id !== guild.roles.everyone.id && role.id !== roles.public && role.position >= topRolePosition);
+    if (removable.size) await member.roles.remove([...removable.keys()], 'AMSZ átalakítás: a nyilvános szerveren a tagok Lakosság rangot kapnak').catch((e) => report.errors.push(`member-role-remove:${member.id}:${e.message}`));
+    await member.roles.add(roles.public, 'AMSZ szerveralapú Lakosság rang kiosztása').catch((e) => report.errors.push(`member-resident-role:${member.id}:${e.message}`));
+    for (const role of protectedManual.values()) report.skippedRoles.push({ id:role.id, name:role.name, memberId:member.id, reason:'NEXA ranghierarchiája fölött van; a tag kézi rangját a Discord nem engedi módosítani' });
   }
   await save(GUILD_ID, 'members_migrated', null, resources, report);
 
