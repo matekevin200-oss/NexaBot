@@ -110,3 +110,4 @@ src/bomo.js
 src/belv-legal.js
 src/holiday-theme.js
 src/belv-divisions.js
+src/amsz-setup.js
