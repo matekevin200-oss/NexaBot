@@ -380,6 +380,75 @@ html body.nexa-v153.app-redesign-v26 .locale-switch{
 html body.nexa-v153.app-redesign-v26 .profile-popover{
  background:#142038!important;border-color:#3a5175!important
 }
+/* One shared NEXA palette across Owner Center, server directory and server workspaces. */
+body.nexa-v153.app-redesign-v26{
+ --nexa-surface:#111a2e;--nexa-surface-raised:#17233b;--nexa-border:#34496d;
+ --nexa-accent:#9690ff;--nexa-cyan:#8bd5ff;--nexa-copy:#aab8d2
+}
+body.nexa-v153.app-redesign-v26.owner-mode:not(.nexa-settings-page) .owner-command-hero,
+body.nexa-v153.app-redesign-v26:not(.nexa-settings-page) .network-welcome{
+ border-color:#3b4b78!important;
+ background:radial-gradient(720px 250px at 84% -25%,rgba(127,112,255,.25),transparent 70%),linear-gradient(120deg,#17233e,#0e172b 76%)!important;
+ box-shadow:0 20px 55px rgba(0,0,0,.26),inset 0 1px rgba(255,255,255,.035)!important
+}
+body.nexa-v153.app-redesign-v26.owner-mode:not(.nexa-settings-page) .owner-command-hero p,
+body.nexa-v153.app-redesign-v26:not(.nexa-settings-page) .network-welcome p{color:#aab8d2!important}
+body.nexa-v153.app-redesign-v26.owner-mode:not(.nexa-settings-page) .owner-workspace-nav,
+body.nexa-v153.app-redesign-v26:not(.nexa-settings-page) .server-directory-rail,
+body.nexa-v153.app-redesign-v26:not(.nexa-settings-page) .server-directory-results{
+ border-color:#344563!important;background:linear-gradient(145deg,#111b30,#0c1425)!important
+}
+body.nexa-v153.app-redesign-v26.owner-mode:not(.nexa-settings-page) .owner-workspace-nav a{color:#b4c1dc!important}
+body.nexa-v153.app-redesign-v26.owner-mode:not(.nexa-settings-page) .owner-workspace-nav a:hover,
+body.nexa-v153.app-redesign-v26.owner-mode:not(.nexa-settings-page) .owner-workspace-nav a.active{
+ border-color:#59679e!important;background:linear-gradient(110deg,#303c70,#1d2c4c)!important;color:#fff!important
+}
+body.nexa-v153.app-redesign-v26.owner-mode:not(.nexa-settings-page) .owner-workspace-nav a.active span{color:#a9b5ff!important}
+body.nexa-v153.app-redesign-v26.owner-mode:not(.nexa-settings-page) .owner-overview-lead{
+ border-color:#435584!important;background:linear-gradient(135deg,#202e55,#121d35 76%)!important
+}
+body.nexa-v153.app-redesign-v26.owner-mode:not(.nexa-settings-page) .owner-overview-lead p{color:#aab8d2!important}
+body.nexa-v153.app-redesign-v26.owner-mode:not(.nexa-settings-page) .owner-shortcut-list a{
+ border-color:#35496b!important;background:linear-gradient(145deg,#182540,#101a2d)!important
+}
+body.nexa-v153.app-redesign-v26.owner-mode:not(.nexa-settings-page) .owner-shortcut-list a:hover{border-color:#7180c0!important}
+body.nexa-v153.app-redesign-v26.owner-mode:not(.nexa-settings-page) .owner-shortcut-list span{color:#9ba9d5!important}
+body.nexa-v153.app-redesign-v26.owner-mode:not(.nexa-settings-page) .owner-shortcut-list b{color:#edf2ff!important}
+body.nexa-v153.app-redesign-v26:not(.nexa-settings-page) .network-metrics{border-color:#344563!important;background:#344563!important}
+body.nexa-v153.app-redesign-v26:not(.nexa-settings-page) .network-metrics>div{background:#121d33!important}
+body.nexa-v153.app-redesign-v26:not(.nexa-settings-page) .network-metrics>div>span,
+body.nexa-v153.app-redesign-v26:not(.nexa-settings-page) .network-metrics strong small{color:#9eafce!important}
+body.nexa-v153.app-redesign-v26:not(.nexa-settings-page) .network-live i{background:#61d9c2!important;box-shadow:0 0 11px #61d9c266!important}
+body.nexa-v153.app-redesign-v26:not(.nexa-settings-page) .server-directory-rail h3,
+body.nexa-v153.app-redesign-v26:not(.nexa-settings-page) .directory-results-head h3{color:#f0f3ff!important}
+body.nexa-v153.app-redesign-v26:not(.nexa-settings-page) .server-directory-rail>p{color:#aab8d2!important}
+body.nexa-v153.app-redesign-v26:not(.nexa-settings-page) .directory-rail-note,
+body.nexa-v153.app-redesign-v26:not(.nexa-settings-page) .directory-results-head .server-network-result{
+ border-color:#405474!important;background:#172540!important;color:#bed0f0!important
+}
+body.nexa-v153.app-redesign-v26:not(.nexa-settings-page) .directory-rail-note b{color:#e0e9ff!important}
+body.nexa-v153.app-redesign-v26:not(.nexa-settings-page) .directory-rail-note span{color:#aab8d2!important}
+body.nexa-v153.app-redesign-v26:not(.nexa-settings-page) .server-directory-results .dashboard-server>.actions{border-color:#2d3f60!important}
+body.nexa-v153.app-redesign-v26:not(.nexa-settings-page) .workspace-content .owner-search input,
+body.nexa-v153.app-redesign-v26:not(.nexa-settings-page) .workspace-content input:not([type=checkbox]):not([type=radio]),
+body.nexa-v153.app-redesign-v26:not(.nexa-settings-page) .workspace-content select,
+body.nexa-v153.app-redesign-v26:not(.nexa-settings-page) .workspace-content textarea{
+ border-color:#405478!important;background:#0c172b!important;color:#eef3ff!important
+}
+body.nexa-v153.app-redesign-v26:not(.nexa-settings-page) .workspace-content .btn:not(.secondary):not(.danger):not(.red){
+ background:linear-gradient(115deg,#8ac8ff,#9690ff)!important;border-color:transparent!important;color:#0d152e!important;box-shadow:0 7px 22px rgba(108,134,255,.16)!important
+}
+body.nexa-v153.app-redesign-v26:not(.nexa-settings-page) .workspace-content .btn.secondary{
+ border-color:#405478!important;background:#172540!important;color:#e3ebff!important
+}
+body.nexa-v153.app-redesign-v26:not(.nexa-settings-page) .workspace-content .notice{
+ border-color:#405478!important;background:#13213a!important;color:#d9e7ff!important
+}
+body.nexa-v153.app-redesign-v26:not(.nexa-settings-page) .workspace-content .notice.warn{border-color:#75633f!important;background:#2c271d!important;color:#f0dfb0!important}
+body.nexa-v153.app-redesign-v26:not(.nexa-settings-page) .workspace-content .notice.error{border-color:#75445a!important;background:#291a2a!important;color:#f3c6d5!important}
+body.nexa-v153.app-redesign-v26:not(.nexa-settings-page) .workspace-content .record{border-color:#344563!important;background:#111b30!important;color:#e7edff!important}
+body.nexa-v153.app-redesign-v26:not(.nexa-settings-page) .workspace-content .record:hover{border-color:#7180c0!important;background:#182644!important}
+@media(prefers-reduced-motion:reduce){body.nexa-v153.app-redesign-v26 *{animation:none!important;transition:none!important}}
 @media(max-width:920px){
  html body.nexa-v153.app-redesign-v26 .v2-app{display:block!important}
  html body.nexa-v153.app-redesign-v26 .v2-sidebar{width:280px!important}
