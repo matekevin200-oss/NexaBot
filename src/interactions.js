@@ -53,6 +53,10 @@ const {
   configuredChannel,
   configuredRole,
   getGuildConfig,
+  setGuildConfig,
+  MODULE_KEYS,
+  CHANNEL_KEYS,
+  ROLE_KEYS,
   getModuleState,
   moduleEnabled,
   isBviGuild,
@@ -510,10 +514,75 @@ async function handleCommand(interaction) {
   if (engagementResult !== false) return engagementResult;
   if (await handleModerationCommand(interaction)) return;
   if (interaction.commandName === 'beallitas') {
-    return interaction.reply({
-      content: `⚙️ **NexaBot webes kezelőfelület:**\n${dashboardUrl(interaction.guildId)}`,
-      flags: EPHEMERAL
-    });
+    if (!interaction.inGuild()) return interaction.reply({ content: 'Ezt a parancsot szerveren használd.', flags: EPHEMERAL });
+    const canConfigure = interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)
+      || interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)
+      || isOwnerUser(interaction.user.id);
+    if (!canConfigure) return ephemeralError(interaction, 'A szerver beállításához Szerver kezelése jogosultság szükséges.');
+
+    const config = getGuildConfig(interaction.guildId);
+    const subcommand = interaction.options.getSubcommand();
+    if (subcommand === 'attekintes') {
+      const activeModules = MODULE_KEYS.filter((key) => key !== 'bvi' && config.modules?.[key]);
+      const inactiveModules = MODULE_KEYS.filter((key) => key !== 'bvi' && !config.modules?.[key]);
+      const channels = CHANNEL_KEYS.filter((key) => config.channels?.[key]).map((key) => `• **${key}**: <#${config.channels[key]}>`);
+      const roles = ROLE_KEYS.filter((key) => config.roles?.[key]).map((key) => `• **${key}**: <@&${config.roles[key]}>`);
+      const body = [
+        `**Aktív modulok:** ${activeModules.length ? activeModules.join(', ') : 'nincs'}`,
+        `**Kikapcsolt modulok:** ${inactiveModules.length ? inactiveModules.join(', ') : 'nincs'}`,
+        `**Beállított csatornák (${channels.length}):**\n${channels.join('\n') || 'Még nincs csatorna beállítva.'}`,
+        `**Beállított rangok (${roles.length}):**\n${roles.join('\n') || 'Még nincs rang beállítva.'}`
+      ].join('\n\n');
+      return interaction.reply({ content: `⚙️ **NEXA — ${interaction.guild.name} beállításai**\n${body}`.slice(0, 1900), flags: EPHEMERAL });
+    }
+
+    if (subcommand === 'modul') {
+      const key = interaction.options.getString('modul', true);
+      const enabled = interaction.options.getBoolean('aktiv', true);
+      if (!MODULE_KEYS.includes(key) || key === 'bvi') return ephemeralError(interaction, 'Ez a modul itt nem állítható.');
+      await setGuildConfig(interaction.guildId, { ...config, modules: { ...config.modules, [key]: enabled } });
+      return interaction.reply({ content: `${enabled ? '✅ Bekapcsoltam' : '⏸️ Kikapcsoltam'} a **${key}** modult ezen a szerveren.`, flags: EPHEMERAL });
+    }
+
+    if (subcommand === 'csatorna') {
+      const key = interaction.options.getString('funkcio', true);
+      const channel = interaction.options.getChannel('csatorna');
+      if (!CHANNEL_KEYS.includes(key)) return ephemeralError(interaction, 'Ismeretlen csatornatípus.');
+      if (channel) {
+        const categoryKeys = ['ticketCategory', 'tempVoiceCategory'];
+        const validTypes = categoryKeys.includes(key)
+          ? [ChannelType.GuildCategory]
+          : key === 'tempVoiceLobby'
+            ? [ChannelType.GuildVoice]
+            : [ChannelType.GuildText, ChannelType.GuildAnnouncement];
+        if (!validTypes.includes(channel.type)) {
+          const expected = categoryKeys.includes(key) ? 'kategóriát' : key === 'tempVoiceLobby' ? 'hangcsatornát' : 'szöveges csatornát';
+          return ephemeralError(interaction, `Ehhez a funkcióhoz ${expected} válassz.`);
+        }
+      }
+      const next = { ...config, channels: { ...config.channels, [key]: channel?.id || null } };
+      if (key === 'ticketPanel') next.tickets = { ...config.tickets, panelChannelIds: channel ? [channel.id] : [] };
+      await setGuildConfig(interaction.guildId, next);
+      return interaction.reply({ content: channel ? `✅ **${key}** csatorna beállítva: ${channel}.` : `✅ Töröltem a **${key}** csatorna beállítását.`, flags: EPHEMERAL });
+    }
+
+    if (subcommand === 'rang') {
+      const key = interaction.options.getString('funkcio', true);
+      const role = interaction.options.getRole('rang');
+      if (!ROLE_KEYS.includes(key)) return ephemeralError(interaction, 'Ismeretlen rangtípus.');
+      await setGuildConfig(interaction.guildId, { ...config, roles: { ...config.roles, [key]: role?.id || null } });
+      return interaction.reply({ content: role ? `✅ **${key}** rang beállítva: ${role}.` : `✅ Töröltem a **${key}** rang beállítását.`, flags: EPHEMERAL });
+    }
+
+    if (subcommand === 'uzenet') {
+      const key = interaction.options.getString('tipus', true);
+      const value = interaction.options.getString('szoveg', true).trim();
+      if (!['welcome', 'goodbye', 'levelUp', 'ticket'].includes(key) || !value) return ephemeralError(interaction, 'Adj meg egy érvényes, nem üres üzenetszöveget.');
+      await setGuildConfig(interaction.guildId, { ...config, messages: { ...config.messages, [key]: value } });
+      return interaction.reply({ content: `✅ A **${key}** üzenet elmentve ezen a szerveren.`, flags: EPHEMERAL });
+    }
+
+    return ephemeralError(interaction, 'Válassz egy beállítási műveletet.');
   }
   if (interaction.commandName === 'vedelem') {
     return handleSecurityCommand(interaction);
