@@ -265,6 +265,7 @@ async function createSupportTicket(interaction, type = 'support') {
 }
 
 async function handleCommand(interaction) {
+  if (interaction.commandName === 'nexa-frissites') return require('./update-announcements').handleCommand(interaction);
   const canonicalName = canonicalCommandName(interaction.commandName);
   if (canonicalName !== interaction.commandName) {
     try {
@@ -1234,6 +1235,7 @@ async function handleInteraction(interaction) {
     if(String(interaction.customId||'').startsWith('nxform:'))return await require('./next-commands').handle(interaction);
     if(String(interaction.customId||'').startsWith('n5:'))return await require('./next-discord').handle(interaction);
     if ((interaction.isButton() || interaction.isModalSubmit() || interaction.isStringSelectMenu()) && String(interaction.customId || '').startsWith('nexa_music:')) return await require('./music').handleMusicComponent(interaction);
+    if ((interaction.isStringSelectMenu() || interaction.isModalSubmit()) && String(interaction.customId || '').startsWith('nexa_update:')) return await require('./update-announcements').handleComponent(interaction);
     if (interaction.isChatInputCommand()) { await require('./platform-moderation').commandAccess(interaction);if(await require('./next-commands').handle(interaction))return;return await handleCommand(interaction); }
     if ((interaction.isButton() || interaction.isModalSubmit() || interaction.isStringSelectMenu()) && String(interaction.customId || '').startsWith('eco:')) return await handleEconomyInteraction(interaction);
     if(interaction.isButton()&&['platform_mod_pause','platform_mod_resume'].includes(interaction.customId))return require('./platform-moderation').panel(interaction);

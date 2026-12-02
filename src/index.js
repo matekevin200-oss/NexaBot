@@ -99,6 +99,7 @@ async function registerCommands(readyClient) {
         buildAegisCommand(),
         require('./staff-workflow').buildCommand(),
         buildSupportSetupCommand(),
+        require('./update-announcements').buildCommand(),
         ...engagementCommands(),
         ...economyCommands(),
         require('./platform-moderation').command(),
