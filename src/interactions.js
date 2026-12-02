@@ -563,18 +563,20 @@ async function handleCommand(interaction) {
       let next = { ...config, channels: { ...config.channels, [key]: channel?.id || null } };
       if (key === 'ticketPanel') {
         const panelChannelIds = [...new Set(config.tickets.panelChannelIds || [])];
+        const panelChannelTypes = { ...(config.tickets.panelChannelTypes || {}) };
         if (channel) {
           if (!panelChannelIds.includes(channel.id)) panelChannelIds.push(channel.id);
         } else {
           const currentIndex = panelChannelIds.indexOf(interaction.channelId);
           if (currentIndex >= 0) {
             panelChannelIds.splice(currentIndex, 1);
+            delete panelChannelTypes[interaction.channelId];
             const panel = await dbQuery('DELETE FROM nexabot_public_panels WHERE guild_id=$1 AND channel_id=$2 RETURNING message_id', [interaction.guildId, interaction.channelId]).catch(() => null);
             const panelMessage = panel?.rows?.[0]?.message_id ? await interaction.channel.messages.fetch(panel.rows[0].message_id).catch(() => null) : null;
             if (panelMessage?.author?.id === interaction.client.user.id) await panelMessage.delete().catch(() => null);
           }
         }
-        next = { ...next, channels: { ...next.channels, ticketPanel: panelChannelIds[0] || null }, tickets: { ...config.tickets, panelChannelIds } };
+        next = { ...next, channels: { ...next.channels, ticketPanel: panelChannelIds[0] || null }, tickets: { ...config.tickets, panelChannelIds, panelChannelTypes } };
       }
       const saved = await setGuildConfig(interaction.guildId, next);
       if (key === 'ticketPanel' && moduleEnabled(interaction.guildId, 'tickets')) {
@@ -1309,6 +1311,7 @@ async function handleInteraction(interaction) {
       return ephemeralError(interaction, 'A Support moderációja szünetel; ez a moderációs művelet nem hajtható végre.');
     }
     if (interaction.isAutocomplete() && interaction.commandName === 'btk') return await require('./btk').autocomplete(interaction);
+    if (interaction.isAutocomplete() && interaction.commandName === 'ticket') return await require('./ticket-operations').handleTicketAutocomplete(interaction);
     if ((interaction.isStringSelectMenu() || interaction.isModalSubmit()) && String(interaction.customId || '').startsWith('nexa_status:')) return await require('./support-status').handleInteraction(interaction);
     if ((interaction.isButton() || interaction.isModalSubmit()) && String(interaction.customId || '').startsWith('belv_div:')) return await require('./belv-divisions').handleInteraction(interaction);
     if ((interaction.isButton() || interaction.isModalSubmit() || interaction.isStringSelectMenu()) && String(interaction.customId || '').startsWith('btk:')) {
