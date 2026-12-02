@@ -226,6 +226,8 @@ async function run(client) {
   if (!botMember || !botMember.permissions.has(PermissionFlagsBits.ManageChannels) || !botMember.permissions.has(PermissionFlagsBits.ManageRoles)) {
     throw new Error('A NEXA-nak Manage Channels és Manage Roles jogosultság kell az AMSZ teljes átalakításához. Semmit nem töröltem.');
   }
+  await guild.roles.fetch();
+  await guild.channels.fetch();
   let backup = previous?.backup || null;
   let resources = previous?.resources || {};
   let report = previous?.report || { deletedChannels:[], deletedRoles:[], skippedRoles:[], errors:[] };
@@ -271,7 +273,12 @@ async function run(client) {
   await require('./applications').installApplicationPanel(guild, tgfTemplate(guild, resources), client.user);
   await save(GUILD_ID, 'panels_ready', null, resources, report);
 
-  const oldRoles = backup.roles.filter((r)=>!r.managed && r.id !== guild.roles.everyone.id && !Object.values(roles).includes(r.id));
+  const legacyGeneratedRoles = guild.roles.cache
+    .filter((role) => !role.managed && ROLE_DEFS.some((def) => def.name === role.name) && !Object.values(roles).includes(role.id))
+    .map((role) => ({ id: role.id, name: role.name, memberIds: [] }));
+  const oldRoles = [...new Map([...backup.roles, ...legacyGeneratedRoles]
+    .filter((r) => !r.managed && r.id !== guild.roles.everyone.id && !Object.values(roles).includes(r.id))
+    .map((r) => [r.id, r])).values()];
   const oldRoleIds = new Set(oldRoles.map((r)=>r.id));
   const members = await guild.members.fetch().catch(() => null);
   if (!members) throw new Error('A tagszerepek átvitele nem végezhető el; a korábbi rangokat egyelőre nem töröltem.');
