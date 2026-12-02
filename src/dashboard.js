@@ -2351,6 +2351,7 @@ function settingsPage(guild, config, session, saved = false, options = {}) {
   const en = language === 'en';
   const validationError = String(options.error || '').trim().slice(0, 700);
   const validationField = String(options.focus || '').trim().slice(0, 100);
+  const ticketSyncError = Boolean(options.ticketSyncError);
   const view = 'control';
   const viewMeta = {
     control: [en ? 'All settings' : 'Összes beállítás', en ? 'Every server setting in one clear control center.' : 'Minden szerverbeállítás egyetlen átlátható kezelőfelületen.'],
@@ -2393,7 +2394,7 @@ function settingsPage(guild, config, session, saved = false, options = {}) {
 <div class="control-ribbon"><div><span class="control-pulse"></span><strong>NEXA CORE</strong><small>LIVE</small></div><div><span>Members</span><strong>${guild.memberCount}</strong></div><div><span>Channels</span><strong>${guild.channels.cache.size}</strong></div><div><span>Roles</span><strong>${guild.roles.cache.size}</strong></div><div><span>Modules</span><strong>${enabledModules}</strong></div><div><span>View</span><strong>${escapeHtml(viewMeta[0])}</strong></div></div>
 <div class="stats"><div class="stat"><div class="stat-value">${guild.memberCount}</div><div class="stat-label">Tag</div></div><div class="stat"><div class="stat-value">${guild.channels.cache.size}</div><div class="stat-label">Csatorna</div></div><div class="stat"><div class="stat-value">${guild.roles.cache.size}</div><div class="stat-label">Rang</div></div><div class="stat"><div class="stat-value">${enabledModules}</div><div class="stat-label">Aktív modul</div></div></div>
 <div class="grid" style="margin:0 0 20px"><article class="card"><div class="feature-icon">✅</div><div class="section-kicker">IDENTITY GATEWAY</div><h3>Gombos tagellenőrzés</h3><p class="muted">Modern beléptetőpanel automatikus rangkiosztással és auditnaplóval.</p><span class="badge ${config.modules.verification ? 'ultimate' : ''}">${config.modules.verification ? 'AKTÍV' : 'KIKAPCSOLVA'}</span></article><article class="card"><div class="feature-icon">⭐</div><div class="section-kicker">COMMUNITY SIGNAL</div><h3>NEXA Starboard</h3><p class="muted">A közösség legjobb üzenetei automatikusan látványos kiemelést kapnak.</p><span class="badge ${config.modules.starboard ? 'ultimate' : ''}">${config.modules.starboard ? 'AKTÍV' : 'KIKAPCSOLVA'}</span></article><article class="card"><div class="feature-icon">⏰</div><div class="section-kicker">PERSISTENT JOBS</div><h3>Okos emlékeztetők</h3><p class="muted">PostgreSQL-alapú értesítések, amelyek újraindítás után is megmaradnak.</p><span class="badge ${config.modules.reminders ? 'ultimate' : ''}">${config.modules.reminders ? 'AKTÍV' : 'KIKAPCSOLVA'}</span></article></div>
-${saved ? '<div class="notice">✅ The NEXA Bot settings and selected panels have been updated.</div>' : ''}${validationError ? `<div class="notice error"><strong>⚠️ The settings were not saved.</strong><br>${escapeHtml(validationError)}${validationField ? `<br><span class="muted">The page kept your changes and highlighted the field that needs attention.</span>` : ''}</div>` : ''}${!isPersistentStore() ? '<div class="notice warn">⚠️ Az adatbázis még nincs beállítva, ezért az AI-memória, XP, emlékeztetők és szolgálati statisztika újraindításkor elveszhet.</div>' : ''}${rpEnabled ? '<div class="notice">🎭 <strong>Owner RP aktív ezen a szerveren.</strong> Discordon a /telepites paranccsal a teljes alap RP-rendszer, a /dokumentum-panelek paranccsal pedig kizárólag a meglévő csatornák dokumentumpaneljei telepíthetők.</div>' : ''}
+${saved ? '<div class="notice">✅ The NEXA Bot settings and selected panels have been updated.</div>' : ''}${ticketSyncError ? '<div class="notice error">A beállítások mentve, de a ticketpanel kiküldése nem sikerült. Ellenőrizd a kiválasztott csatorna botjogosultságait.</div>' : ''}${validationError ? `<div class="notice error"><strong>⚠️ The settings were not saved.</strong><br>${escapeHtml(validationError)}${validationField ? `<br><span class="muted">The page kept your changes and highlighted the field that needs attention.</span>` : ''}</div>` : ''}${!isPersistentStore() ? '<div class="notice warn">⚠️ Az adatbázis még nincs beállítva, ezért az AI-memória, XP, emlékeztetők és szolgálati statisztika újraindításkor elveszhet.</div>' : ''}${rpEnabled ? '<div class="notice">🎭 <strong>Owner RP aktív ezen a szerveren.</strong> Discordon a /telepites paranccsal a teljes alap RP-rendszer, a /dokumentum-panelek paranccsal pedig kizárólag a meglévő csatornák dokumentumpaneljei telepíthetők.</div>' : ''}
 <form method="post" action="/dashboard/guild/${escapeHtml(guild.id)}" data-smart-settings data-persist-draft data-focus-field="${escapeHtml(validationField)}"><input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}"><input type="hidden" name="dashboard_view" value="${escapeHtml(view)}"><nav class="settings-jump"><a href="#modules">⚙️ Összes beállítás</a></nav><div class="settings">
 <section id="modules" class="card section"><div class="section-kicker">Alaprendszer • ${planName(plan)}</div><h2 class="section-title">⬡ Modulmátrix</h2><div class="field-grid"><div><label for="language">Bot nyelve ezen a szerveren</label><select id="language" name="language">${option('en','English (default)',config.language)}${option('hu','Magyar',config.language)}</select><div class="help">A panelek és a Discord-válaszok a kiválasztott nyelven jelennek meg.</div></div><div><label for="commandLanguage">/ parancsok nyelve</label><select id="commandLanguage" name="commandLanguage">${option("auto","Automatikus • a Discord nyelve alapján",config.commandLanguage)}${option("hu","Mindig magyar",config.commandLanguage)}${option("en","Always English",config.commandLanguage)}</select><div class="help">Mentés után az adott szerveren frissülnek a slash parancsnevek.</div></div></div><div class="module-grid">${moduleCheck(guild.id,'protection','module_protection','Automod és védelem',config.modules.protection,'Spam-, link- és tartalomvédelem. Anti-Nuke és raid csak Ultimate csomagban.')}${moduleCheck(guild.id,'moderation','module_moderation','Moderáció',config.modules.moderation,'Case ID és tagválasztós moderációs panel.')}${moduleCheck(guild.id,'logging','module_logging','Részletes naplózás',config.modules.logging)}${moduleCheck(guild.id,'welcome','module_welcome','Welcome és Auto Role',config.modules.welcome)}${moduleCheck(guild.id,'levels','module_levels','XP és szintrendszer',config.modules.levels)}${moduleCheck(guild.id,'reactionRoles','module_reactionRoles','Button / Reaction Role',config.modules.reactionRoles)}${moduleCheck(guild.id,'customCommands','module_customCommands','Custom Commands',config.modules.customCommands)}${moduleCheck(guild.id,'giveaways','module_giveaways','Giveaway',config.modules.giveaways)}${moduleCheck(guild.id,'suggestions','module_suggestions','Közösségi extrák',config.modules.suggestions,'Ötletek, szavazás és bejelentés.')}${moduleCheck(guild.id,'shift','module_shift','Shift Management',config.modules.shift,'Szolgálat, szünet, statisztika és napló.')}${moduleCheck(guild.id,'ai','module_ai','Nexa AI és memória',config.modules.ai,'Csak Owner által engedélyezett felhasználók használhatják.')}${moduleCheck(guild.id,'tempVoice','module_tempVoice','Ideiglenes hangcsatornák',config.modules.tempVoice)}${moduleCheck(guild.id,'verification','module_verification','Gombos tagellenőrzés',config.modules.verification,'Egy kattintással adja az ellenőrzött tag rangot.')}${moduleCheck(guild.id,'starboard','module_starboard','Starboard',config.modules.starboard,'A legtöbb csillagot kapott üzenetek automatikus kiemelése.')}${moduleCheck(guild.id,'economy','module_economy','Gazdaság / Economy',config.modules.economy)}${moduleCheck(guild.id,'automations','module_automations','Automatizálás / Automations',config.modules.automations)}${moduleCheck(guild.id,'reminders','module_reminders','Emlékeztetők',config.modules.reminders,'Adatbázisos személyes emlékeztetők.')}</div><div class="actions"><a class="btn secondary" href="/dashboard/guild/${escapeHtml(guild.id)}/commands">Custom Command kezelő →</a></div></section>
 
@@ -2740,7 +2741,19 @@ async function upsertPanel(channel, botId, titlePrefix, payload) {
   });
 }
 
-async function syncConfiguredPanels(guild, config, botUser) {
+async function syncTicketPanels(guild, config, botUser) {
+  if (!moduleEnabled(guild.id, 'tickets') || !config.channels.ticketPanel) return;
+  const channelIds=[...new Set([...(config.tickets.panelChannelIds||[]),config.channels.ticketPanel])];
+  for(const channelId of channelIds){
+    const channel=guild.channels.cache.get(channelId);
+    if(!channel?.isTextBased?.())continue;
+    const selectedTypes=(config.tickets.panelChannelTypes?.[channelId]||[]).filter(type=>config.tickets.enabledTypes.includes(type));
+    const payload=ticketPanel(config.messages.ticket, config.language, selectedTypes.length?selectedTypes:config.tickets.enabledTypes, config.tickets.labels,config.tickets.customTypes,guild.id);
+    await upsertPanel(channel,botUser.id,[config.language==='en'?'📨 Contact center':'📨 Ügyintézési központ','🎫 Segítségkérés','🎫 Support tickets'],payload);
+  }
+}
+
+async function syncConfiguredPanels(guild, config, botUser, options = {}) {
   const panelConfig = {
     ...config,
     modules: Object.fromEntries(MODULE_KEYS.map((key) => [key, moduleEnabled(guild.id, key)]))
@@ -2754,16 +2767,7 @@ async function syncConfiguredPanels(guild, config, botUser) {
       controlCenterPanel(panelConfig, dashboardUrl(guild.id))
     );
   }
-  if (moduleEnabled(guild.id, 'tickets') && config.channels.ticketPanel) {
-    const channelIds=[...new Set([...(config.tickets.panelChannelIds||[]),config.channels.ticketPanel])];
-    for(const channelId of channelIds){
-      const channel=guild.channels.cache.get(channelId);
-      if(!channel?.isTextBased?.())continue;
-      const selectedTypes=(config.tickets.panelChannelTypes?.[channelId]||[]).filter(type=>config.tickets.enabledTypes.includes(type));
-      const payload=ticketPanel(config.messages.ticket, config.language, selectedTypes.length?selectedTypes:config.tickets.enabledTypes, config.tickets.labels,config.tickets.customTypes,guild.id);
-      await upsertPanel(channel,botUser.id,[config.language==='en'?'📨 Contact center':'📨 Ügyintézési központ','🎫 Segítségkérés','🎫 Support tickets'],payload);
-    }
-  }
+  if (!options.skipTickets) await syncTicketPanels(guild, config, botUser);
   if (moduleEnabled(guild.id, 'moderation') && config.channels.moderationPanel) {
     const channel = guild.channels.cache.get(config.channels.moderationPanel);
     const roleName = config.roles.staff ? guild.roles.cache.get(config.roles.staff)?.name : NAMES.staffRole;
@@ -3881,7 +3885,7 @@ async function handleRequest(client, request, response, healthProvider = null) {
       if (guildMatch[2] && guildMatch[2] !== 'control') {
         return redirect(response, `/dashboard/guild/${guild.id}/control`);
       }
-      return sendHtml(response, 200, settingsPage(guild, getGuildConfig(guild.id), session, url.searchParams.get('saved') === '1', { view: 'control' }));
+      return sendHtml(response, 200, settingsPage(guild, getGuildConfig(guild.id), session, url.searchParams.get('saved') === '1', { view: 'control', ticketSyncError: url.searchParams.get('ticketSyncError') === '1' }));
     }
     if (request.method === 'POST') {
       let requestedConfig = null;
@@ -3895,10 +3899,18 @@ async function handleRequest(client, request, response, healthProvider = null) {
         validateConfiguration(requestedConfig, guild.id);
         const config = await setGuildConfig(guild.id, requestedConfig);
         await recordAudit('dashboard_settings_save', { actorId: session.user.id, guildId: guild.id });
-        redirect(response, `/dashboard/guild/${guild.id}/${requestedView}?saved=1`);
+        let ticketSyncError = false;
+        try {
+          await syncTicketPanels(guild, config, client.user);
+        } catch (error) {
+          ticketSyncError = true;
+          console.error('Ticketpanel azonnali kihelyezése nem sikerült:', error);
+          Promise.resolve(recordError(error, { command: 'dashboard_ticket_panel_publish', guildId: guild.id, userId: session.user.id })).catch(() => {});
+        }
+        redirect(response, `/dashboard/guild/${guild.id}/${requestedView}?saved=1${ticketSyncError ? '&ticketSyncError=1' : ''}`);
         setImmediate(() => {
           Promise.allSettled([
-            syncConfiguredPanels(guild, config, client.user),
+            syncConfiguredPanels(guild, config, client.user, { skipTickets: !ticketSyncError }),
             syncGuildCommandLanguage(guild, config.commandLanguage)
           ]).then((results) => {
             for (const result of results) if (result.status === 'rejected') {
