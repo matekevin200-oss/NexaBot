@@ -461,7 +461,7 @@ async function handleSelfRoleSelect(interaction) {
   }
   const current = allowed.filter((id) => member.roles.cache.has(id));
   const add = selected.filter((id) => !current.includes(id));
-  const remove = current.filter((id) => !selected.includes(id));
+  const remove = selected.filter((id) => current.includes(id));
   const blocked = [...add, ...remove].filter((id) => !roles.get(id)?.editable || add.includes(id)&&!safeSelfRole(roles.get(id)));
   if (blocked.length) {
     const names = blocked.map((id) => `**${roles.get(id)?.name || id}**`).join(', ');
