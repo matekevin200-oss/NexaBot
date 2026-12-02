@@ -84,7 +84,12 @@ function communityCommands() {
       .addRoleOption((option) => option.setName('rang2').setDescription('A második kiosztható rang.'))
       .addRoleOption((option) => option.setName('rang3').setDescription('A harmadik kiosztható rang.'))
       .addRoleOption((option) => option.setName('rang4').setDescription('A negyedik kiosztható rang.'))
-      .addRoleOption((option) => option.setName('rang5').setDescription('Az ötödik kiosztható rang.')),
+      .addRoleOption((option) => option.setName('rang5').setDescription('Az ötödik kiosztható rang.'))
+      .addRoleOption((option) => option.setName('rang6').setDescription('A hatodik kiosztható rang.'))
+      .addRoleOption((option) => option.setName('rang7').setDescription('A hetedik kiosztható rang.'))
+      .addRoleOption((option) => option.setName('rang8').setDescription('A nyolcadik kiosztható rang.'))
+      .addRoleOption((option) => option.setName('rang9').setDescription('A kilencedik kiosztható rang.'))
+      .addRoleOption((option) => option.setName('rang10').setDescription('A tizedik kiosztható rang.')),
     new SlashCommandBuilder()
       .setName('nyeremenyjatek')
       .setDescription('Nyereményjátékot indít.')
@@ -192,7 +197,7 @@ function assertStaff(interaction) {
 }
 
 function rolePanel(guild, roleIds, type = 'select', copy = {}) {
-  const roles = roleIds.map((id) => guild.roles.cache.get(id)).filter(Boolean).slice(0, 5);
+  const roles = roleIds.map((id) => guild.roles.cache.get(id)).filter(Boolean).slice(0, 10);
   const english = getGuildConfig(guild.id).language === 'en';
   const title = copy.title || (english ? '🏷️ Choose your roles' : '🏷️ Rangválasztó');
   const description = copy.description || (english
@@ -219,10 +224,10 @@ function rolePanel(guild, roleIds, type = 'select', copy = {}) {
     return { embeds: [embed], components: rows };
   }
   if (type === 'reaction') {
-    const emojis = ['1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣'];
+    const emojis = ['1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣', '🔟'];
     embed.addFields({
       name: english ? 'Available roles' : 'Választható rangok',
-      value: roles.map((role, index) => `${emojis[index]} ${role.name}`).join('\\n')
+      value: roles.map((role, index) => `${emojis[index]} ${role.name.slice(0, 75)}`).join('\\n')
     });
     return { embeds: [embed], components: [], reactionRoles: roles.map((role, index) => ({ emoji: emojis[index], roleId: role.id })) };
   }
@@ -324,10 +329,10 @@ async function handleCommunityCommand(interaction) {
     const denied = assertStaff(interaction);
     if (denied) return denied;
     await interaction.guild.roles.fetch();
-    const selectedRoleIds = [...new Set([1, 2, 3, 4, 5]
+    const selectedRoleIds = [...new Set(Array.from({ length: 10 }, (_, index) => index + 1)
       .map((index) => interaction.options.getRole(`rang${index}`)?.id)
       .filter(Boolean))];
-    const roleIds = (selectedRoleIds.length ? selectedRoleIds : getGuildConfig(interaction.guildId).community.selfRoles).slice(0, 5);
+    const roleIds = (selectedRoleIds.length ? selectedRoleIds : getGuildConfig(interaction.guildId).community.selfRoles).slice(0, 10);
     if (!roleIds.length) return interaction.reply({ content: '❌ Válassz legalább egy rangot a rang1–rang5 mezőkben.', flags: EPHEMERAL });
     const roles = roleIds.map((id) => interaction.guild.roles.cache.get(id));
     const invalidRoles = roles.filter((role) => !role || !role.editable || !safeSelfRole(role));
