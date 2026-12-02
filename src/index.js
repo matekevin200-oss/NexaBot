@@ -193,6 +193,17 @@ client.once(Events.ClientReady, async (readyClient) => {
         await recordError(supportError, { command: 'support_server_startup_audit', guildId: SUPPORT_GUILD_ID });
       }
     }
+    if (supportGuild) {
+      try {
+        const supportResources = require('./support-server').resolveSupportResources(supportGuild);
+        await require('./support-status').ensureSchema();
+        const statusPanel = await require('./support-status').publishPanel(supportResources.channels.ownerCenter, readyClient.user.id);
+        console.log(`NEXA állapotközlemény-panel ellenőrizve: ${statusPanel.created ? 'létrehozva' : 'frissítve'}`);
+      } catch (statusPanelError) {
+        console.error('A NEXA állapotközlemény-panel indítási ellenőrzése sikertelen:', statusPanelError);
+        await recordError(statusPanelError, { command: 'support_status_panel_startup', guildId: SUPPORT_GUILD_ID });
+      }
+    }
     console.log(`NexaBot elindult: ${readyClient.user.tag}`);
     await require('./music').ensureMusicPanel(readyClient).catch((error) => {
       console.error('A zenei panel automatikus közzététele nem sikerült:', error.message);
