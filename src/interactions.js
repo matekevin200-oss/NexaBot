@@ -560,9 +560,26 @@ async function handleCommand(interaction) {
           return ephemeralError(interaction, `Ehhez a funkcióhoz ${expected} válassz.`);
         }
       }
-      const next = { ...config, channels: { ...config.channels, [key]: channel?.id || null } };
-      if (key === 'ticketPanel') next.tickets = { ...config.tickets, panelChannelIds: channel ? [channel.id] : [] };
-      await setGuildConfig(interaction.guildId, next);
+      let next = { ...config, channels: { ...config.channels, [key]: channel?.id || null } };
+      if (key === 'ticketPanel') {
+        const panelChannelIds = [...new Set(config.tickets.panelChannelIds || [])];
+        if (channel) {
+          if (!panelChannelIds.includes(channel.id)) panelChannelIds.push(channel.id);
+        } else {
+          const currentIndex = panelChannelIds.indexOf(interaction.channelId);
+          if (currentIndex >= 0) {
+            panelChannelIds.splice(currentIndex, 1);
+            const panel = await dbQuery('DELETE FROM nexabot_public_panels WHERE guild_id=$1 AND channel_id=$2 RETURNING message_id', [interaction.guildId, interaction.channelId]).catch(() => null);
+            const panelMessage = panel?.rows?.[0]?.message_id ? await interaction.channel.messages.fetch(panel.rows[0].message_id).catch(() => null) : null;
+            if (panelMessage?.author?.id === interaction.client.user.id) await panelMessage.delete().catch(() => null);
+          }
+        }
+        next = { ...next, channels: { ...next.channels, ticketPanel: panelChannelIds[0] || null }, tickets: { ...config.tickets, panelChannelIds } };
+      }
+      const saved = await setGuildConfig(interaction.guildId, next);
+      if (key === 'ticketPanel' && moduleEnabled(interaction.guildId, 'tickets')) {
+        await require('./dashboard').syncConfiguredPanels(interaction.guild, saved, interaction.client.user);
+      }
       return interaction.reply({ content: channel ? `✅ **${key}** csatorna beállítva: ${channel}.` : `✅ Töröltem a **${key}** csatorna beállítását.`, flags: EPHEMERAL });
     }
 
