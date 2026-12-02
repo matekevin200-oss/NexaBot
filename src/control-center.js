@@ -51,7 +51,7 @@ function controlCenterPanel(config, webUrl) {
       button('center_ai_dm', l(language, 'Privát AI', 'Private AI'), '💬', ButtonStyle.Primary, !config.modules.ai),
       button('center_ticket', l(language, 'Segítségkérés', 'Support'), '🎫', ButtonStyle.Success, !config.modules.tickets),
       button('center_profile', l(language, 'Saját profil', 'My profile'), '👤', ButtonStyle.Secondary),
-      button('center_roles', l(language, 'Rangjaim', 'My roles'), '🏷️', ButtonStyle.Secondary, !config.modules.reactionRoles)
+      button('center_roles', l(language, 'Rangjaim', 'My roles'), '🏷️', ButtonStyle.Secondary)
     ),
     row(
       button('center_shift', l(language, 'Szolgálat', 'Shift'), '🕒', ButtonStyle.Success, !config.modules.shift),
