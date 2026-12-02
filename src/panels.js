@@ -92,12 +92,10 @@ function ticketPanel(customDescription = null, language = 'hu', enabledTypes = n
       { name: l(language, '🔐 Adatvédelem', '🔐 Privacy'), value: l(language, 'Jelszót, tokent, API-kulcsot vagy bankkártyaadatot soha ne küldj el.', 'Never send passwords, tokens, API keys or payment-card data.') }
     )
     .setFooter({ text: l(language, 'Privát ügykezelés • Az aktív ügyek számát a szerver beállítása szabályozza.', "Private case management • The number of active cases follows this server's settings.") });
-  const ticketImage = guildId ? require('./config').getGuildConfig(guildId).branding.ticketImageUrl : '';
-  if (ticketImage) embed.setImage(ticketImage);
 
-  const buttons = row(
-    new ButtonBuilder().setCustomId('ticket_support').setLabel(l(language, 'Általános ügy megnyitása', 'Open general case')).setEmoji('📨').setStyle(ButtonStyle.Secondary).setDisabled(!allowedTypes.has('support'))
-  );
+  const supportShortcut=allowedTypes.has('support')&&allowedTypes.size>1
+    ?row(new ButtonBuilder().setCustomId('ticket_support').setLabel(l(language, 'Általános ügy megnyitása', 'Open general case')).setEmoji('📨').setStyle(ButtonStyle.Secondary))
+    :null;
   const categories = row(new StringSelectMenuBuilder()
     .setCustomId('ticket_category_select')
     .setPlaceholder(l(language, 'Válassz ticket kategóriát…', 'Choose a ticket category…'))
@@ -110,10 +108,10 @@ function ticketPanel(customDescription = null, language = 'hu', enabledTypes = n
       { label: label('other', 'Egyéb ügy', 'Other case'), value: 'other', emoji: '📨' }
     ].concat(customTypes.map(item=>({label:String(item.label).slice(0,60),value:item.key,emoji:'📨'}))).filter((option) => allowedTypes.has(option.value))));
   if(guildId&&/^\d{16,22}$/.test(guildId))buttons.addComponents(new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel(l(language,'Webes ügyfélkapu','Web helpdesk')).setURL(new URL('/helpdesk/'+guildId,require('./config').dashboardUrl()).toString()));
-  const payload={embeds:[embed],components:[categories,buttons]};return guildId&&require('./next-design').get(guildId).componentsV2?require('./next-design').legacyV2(payload,guildId):payload;
+  const payload={embeds:[embed],components:[categories,...(supportShortcut?[supportShortcut]:[])]};return guildId&&require('./next-design').get(guildId).componentsV2?require('./next-design').legacyV2(payload,guildId):payload;
 }
 
-function supportTicketPanel(language = 'en', guildId = null) {
+function supportTicketPanel(language = 'en') {
   const embed = new EmbedBuilder()
     .setColor(0x35d07f)
     .setTitle('🛰️ NEXA Support Gateway')
@@ -129,8 +127,6 @@ function supportTicketPanel(language = 'en', guildId = null) {
       { name: l(language, '🔒 Biztonsági figyelmeztetés', '🔒 Security notice'), value: l(language, 'Discord tokent, API-kulcsot, jelszót vagy bankkártyaadatot soha ne küldj.', 'Never send Discord tokens, API keys, passwords or payment-card data.') }
     )
     .setFooter({ text: l(language, 'NEXA Support • Hivatalos és bizalmas ügykezelés', 'NEXA Support • Official confidential case handling') });
-  const ticketImage = guildId ? require('./config').getGuildConfig(guildId).branding.ticketImageUrl : '';
-  if (ticketImage) embed.setImage(ticketImage);
 
   const categories = row(new StringSelectMenuBuilder()
     .setCustomId('support_ticket_category_select')
