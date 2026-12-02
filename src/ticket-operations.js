@@ -57,12 +57,12 @@ function form(customId, title, inputs) {
   for (const input of inputs) modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId(input.id).setLabel(input.label).setStyle(input.paragraph ? TextInputStyle.Paragraph : TextInputStyle.Short).setRequired(input.required !== false).setMaxLength(input.max || 1000)));
   return modal;
 }
-function ticketOpeningModal(type,mode,policy){return form(`ticket_open:${type}:${mode}`,'NEXA • Új ügy',[
-  {id:'subject',label:'Az ügy tárgya',max:100},{id:'content',label:'Részletek / lépések / érintettek',paragraph:true,max:3000},
+function ticketOpeningModal(type,mode,policy){const typeForm=policy.typeForms[type]||{},questions=typeForm.questions??policy.questions;return form(`ticket_open:${type}:${mode}`,'NEXA • Új ügy',[
+  {id:'subject',label:typeForm.subjectLabel||'Az ügy tárgya',max:100},{id:'content',label:typeForm.contentLabel||'Részletek / lépések / érintettek',paragraph:true,max:3000},
   {id:'priority',label:'Prioritás: low / normal / high / urgent',max:10,required:false},
-  ...policy.questions.map((question,index)=>({id:question.id,label:`Kiegészítő válasz ${index+1}`,required:question.required,paragraph:true,max:1000}))
+  ...questions.map((question,index)=>({id:question.id,label:typeForm.questions?question.label:`Kiegészítő válasz ${index+1}`,required:question.required,paragraph:true,max:1000}))
 ]);}
-function ticketQuestionPrompt(type,policy,language){const hu=language!=='en',embed=baseEmbed(hu?'NEXA · Ügy megnyitása':'NEXA · Open a case',hu?'A kérdések teljes szövege itt látható. A válaszűrlapban külön válaszmezőt találsz mindegyikhez.':'Read every question in full here. The form has a separate answer field for each one.');embed.addFields(policy.questions.map((q,i)=>({name:`${i+1}. ${hu?'Kérdés':'Question'}`,value:String(q.label).slice(0,1000)})));return embed;}
+function ticketQuestionPrompt(type,policy,language,questions=policy.questions){const hu=language!=='en',embed=baseEmbed(hu?'NEXA · Ügy megnyitása':'NEXA · Open a case',hu?'A kérdések teljes szövege itt látható. A válaszűrlapban külön válaszmezőt találsz mindegyikhez.':'Read every question in full here. The form has a separate answer field for each one.');embed.addFields(questions.map((q,i)=>({name:`${i+1}. ${hu?'Kérdés':'Question'}`,value:String(q.label).slice(0,1000)})));return embed;}
 function isTicketStaff(member,category=null) {
   const categoryRoles=member?.guild?.id&&category?ticketOptions(getGuildConfig(member.guild.id).tickets).categoryRoleIds[category]:null;
   if(categoryRoles?.length)return Boolean(member&&(isBotOwner(member.id)||member.id===member.guild.ownerId||member.permissions?.has(require('discord.js').PermissionFlagsBits.ManageGuild)||categoryRoles.some(id=>member.roles.cache.has(id))));
@@ -88,7 +88,8 @@ async function handleTicketOperations(interaction, createTicket) {
     if (!moduleEnabled(interaction.guildId, 'tickets')) { await interaction.reply({ content: 'A ticketmodul ki van kapcsolva.', flags: MessageFlags.Ephemeral }); return true; }
     const mode=['support_ticket_category_select','support_ticket_open'].includes(id)?'gateway':'guild';
     if(mode==='gateway'&&interaction.guildId!==SUPPORT_GUILD_ID||mode==='guild'&&type!=='order'&&!config.tickets.enabledTypes.includes(type)){await interaction.reply({content:'Ez a ticket-típus jelenleg nem használható ezen a szerveren.',flags:MessageFlags.Ephemeral});return true;}
-    if(policy.questions.length){await interaction.reply({embeds:[ticketQuestionPrompt(type,policy,config.language)],components:[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`ticket_begin:${type}:${mode}`).setLabel(config.language==='en'?'Continue to form':'Tovább az űrlaphoz').setStyle(ButtonStyle.Primary))],flags:MessageFlags.Ephemeral});return true;}
+    const formQuestions=policy.typeForms[type]?.questions??policy.questions;
+    if(formQuestions.length){await interaction.reply({embeds:[ticketQuestionPrompt(type,policy,config.language,formQuestions)],components:[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`ticket_begin:${type}:${mode}`).setLabel(config.language==='en'?'Continue to form':'Tovább az űrlaphoz').setStyle(ButtonStyle.Primary))],flags:MessageFlags.Ephemeral});return true;}
     await interaction.showModal(ticketOpeningModal(type,mode,policy));
     return true;
   }
@@ -98,7 +99,8 @@ async function handleTicketOperations(interaction, createTicket) {
   if (opening) {
     const subject = interaction.fields.getTextInputValue('subject').trim(), content = interaction.fields.getTextInputValue('content').trim();
     const priority = priorityValue(interaction.fields.getTextInputValue('priority')||'normal');
-    const extra={};for(const question of ticketOptions(getGuildConfig(interaction.guildId).tickets).questions) {
+    const submitPolicy=ticketOptions(getGuildConfig(interaction.guildId).tickets),typeForm=submitPolicy.typeForms[opening[1]]||{};
+    const extra={};for(const question of (typeForm.questions??submitPolicy.questions)) {
       const value=interaction.fields.getTextInputValue(question.id).trim();
       if(question.required&&!value){await interaction.reply({content:'Hiányzó mező: '+question.label,flags:MessageFlags.Ephemeral});return true;}
       extra[question.label]=value.slice(0,1000);
@@ -106,7 +108,7 @@ async function handleTicketOperations(interaction, createTicket) {
     if (subject.length < 3 || content.length < 5 || !PRIORITIES.has(priority) || opening[2] === 'gateway' && interaction.guildId !== SUPPORT_GUILD_ID) {
       await interaction.reply({ content: 'Adj meg értelmes tárgyat, részletes leírást és érvényes prioritást.', flags: MessageFlags.Ephemeral }); return true;
     }
-    await createTicket(interaction, opening[1], [{ name: 'Tárgy', value: subject }, { name: 'Leírás', value: content.slice(0, 1000) }, { name: 'Prioritás', value: priority.toUpperCase() }], { supportGateway: opening[2] === 'gateway', metadata: { subject, content, priority, extra } });
+    await createTicket(interaction, opening[1], [{ name: typeForm.subjectLabel||'Tárgy', value: subject }, { name: typeForm.contentLabel||'Leírás', value: content.slice(0, 1000) }, { name: 'Prioritás', value: priority.toUpperCase() }], { supportGateway: opening[2] === 'gateway', metadata: { subject, content, priority, extra } });
     return true;
   }
   const supported = ['ticket_delete','ticket_delete_submit','ticket_claim', 'ticket_unclaim', 'ticket_close', 'ticket_close_confirm', 'ticket_priority', 'ticket_reopen', 'ticket_rate', 'ticket_status', 'ticket_close_submit', 'ticket_priority_submit', 'ticket_rate_submit', 'ticket_sync', 'ticket_pending', 'ticket_assign', 'ticket_assign_submit', 'ticket_note', 'ticket_note_submit', 'ticket_notes', 'ticket_events', 'ticket_manage', 'ticket_reply_select','ticket_rename','ticket_rename_submit','ticket_user_add','ticket_user_remove'];
