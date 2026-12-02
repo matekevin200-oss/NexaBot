@@ -10,7 +10,7 @@ function ticketOptions(input={}) {
   const questions=(Array.isArray(input.questions)?input.questions:[]).filter(item=>item&&String(item.label||'').trim()).slice(0,2).map((item,index)=>({id:'extra_'+(index+1),label:String(item.label).trim().slice(0,1000),required:item.required===true,maxLength:1000,paragraph:true}));
   return {
     panelChannelIds:[...new Set((Array.isArray(input.panelChannelIds)?input.panelChannelIds:[]).map(String).filter(id=>/^\d{16,22}$/.test(id)))],
-    maxOpenPerUser:bounded(input.maxOpenPerUser,1,1,10),webMaxOpenPerUser:bounded(input.webMaxOpenPerUser,5,1,10),
+    maxOpenPerUser:bounded(input.maxOpenPerUser,1,1,10),webMaxOpenPerUser:0,
     allowCreatorClose:input.allowCreatorClose!==false,allowCreatorReopen:input.allowCreatorReopen===true,
     requireCloseReason:input.requireCloseReason!==false,transcriptOnClose:input.transcriptOnClose!==false,ratingEnabled:input.ratingEnabled!==false,
     fallbackCategoryId:/^\d{16,22}$/.test(String(input.fallbackCategoryId||''))?String(input.fallbackCategoryId):null,
