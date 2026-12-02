@@ -389,6 +389,40 @@ html body.nexa-v153.app-redesign-v26 .profile-popover{
  html body.nexa-v153.app-redesign-v26 .workspace-heading h1{font-size:30px!important}
  html body.nexa-v153.app-redesign-v26 .workspace-heading{display:block!important}
 }
+body.nexa-v153.app-redesign-v26:not(.nexa-settings-page) .server-directory-results .dashboard-server{
+ position:relative;isolation:isolate;overflow:hidden;perspective:900px;
+ transform-style:preserve-3d;transition:transform .28s ease,border-color .28s ease,box-shadow .28s ease;
+ animation:nexaServerEnter .55s both
+}
+body.nexa-v153.app-redesign-v26:not(.nexa-settings-page) .server-directory-results .dashboard-server:nth-child(2){animation-delay:.06s}
+body.nexa-v153.app-redesign-v26:not(.nexa-settings-page) .server-directory-results .dashboard-server:nth-child(3){animation-delay:.12s}
+body.nexa-v153.app-redesign-v26:not(.nexa-settings-page) .server-directory-results .dashboard-server:nth-child(n+4){animation-delay:.18s}
+body.nexa-v153.app-redesign-v26:not(.nexa-settings-page) .server-directory-results .dashboard-server:hover{
+ transform:translateY(-4px) rotateX(1deg);border-color:#7381bb!important;
+ box-shadow:0 20px 48px #0005,0 0 0 1px #8f7af722!important
+}
+body.nexa-v153.app-redesign-v26:not(.nexa-settings-page) .server-card-glow{
+ position:absolute;z-index:-1;inset:-1px auto auto 36%;width:180px;height:110px;
+ background:radial-gradient(ellipse,#8170ff24,transparent 72%);pointer-events:none
+}
+body.nexa-v153.app-redesign-v26:not(.nexa-settings-page) .server-health{
+ display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin-top:8px;color:#aab8cf;font-size:11px
+}
+body.nexa-v153.app-redesign-v26:not(.nexa-settings-page) .server-health strong{color:#8ce4bb;font-size:10px;font-weight:800}
+body.nexa-v153.app-redesign-v26:not(.nexa-settings-page) .server-health i{
+ width:7px;height:7px;border-radius:50%;background:#57d69b;box-shadow:0 0 12px #57d69b88
+}
+body.nexa-v153.app-redesign-v26:not(.nexa-settings-page) .server-card-actions{grid-column:1/-1;display:grid;grid-template-columns:1fr;gap:9px;margin-top:6px;padding-top:12px;border-top:1px solid #293953}
+body.nexa-v153.app-redesign-v26:not(.nexa-settings-page) .server-card-actions .btn{justify-content:center;min-height:42px}
+body.nexa-v153.app-redesign-v26:not(.nexa-settings-page) .server-card-subscription{justify-self:center;color:#a9bad5;font-size:10px;text-decoration:none}
+body.nexa-v153.app-redesign-v26:not(.nexa-settings-page) .server-card-subscription:hover{color:#fff;text-decoration:underline}
+.module-state{display:inline-flex!important;width:max-content;max-width:100%;margin:0 0 7px;padding:4px 8px;border:1px solid transparent;border-radius:999px;font-size:9px;font-weight:850;letter-spacing:.25px;line-height:1.2}
+.module-state.is-active{color:#9ce8bf;background:#153b2d;border-color:#2d684f}
+.module-state.is-inactive{color:#bec6d6;background:#263044;border-color:#3a4964}
+.module-state.is-locked{color:#f3ce88;background:#3a3020;border-color:#655031}
+.switch.locked{opacity:.88}
+@keyframes nexaServerEnter{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
+@media(max-width:620px){body.nexa-v153.app-redesign-v26:not(.nexa-settings-page) .server-health{font-size:10px}}
 @media(prefers-reduced-motion:reduce){
  html body.nexa-v153.app-redesign-v26 *{transition:none!important;animation:none!important}
 }

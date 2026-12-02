@@ -1,6 +1,6 @@
-const { Events } = require('discord.js');
+const { Events, ChannelType, PermissionFlagsBits } = require('discord.js');
 const { recordError, recordAudit } = require('./telemetry');
-const { NAMES, COLORS } = require('./constants');
+const { NAMES, COLORS, SUPPORT_GUILD_ID } = require('./constants');
 const { baseEmbed, sendLog } = require('./utils');
 const {
   getGuildConfig,
@@ -17,6 +17,27 @@ const { pick } = require('./i18n');
 const { handleStarboardReaction } = require('./engagement');
 const { captureDiscordSupportReply } = require('./web-support');
 const { captureTicketFirstResponse } = require('./ticket-operations');
+
+let cachedSupportInvite = null;
+async function getSupportInviteUrl(client) {
+  const configured = String(process.env.SUPPORT_SERVER_INVITE_URL || process.env.NEXA_SUPPORT_INVITE_URL || '').trim();
+  if (/^https:\/\/(?:discord\.gg\/[A-Za-z0-9-]+|discord\.com\/invite\/[A-Za-z0-9-]+)\/?$/i.test(configured)) return configured;
+  if (cachedSupportInvite) return cachedSupportInvite;
+  const supportGuild = client.guilds.cache.get(SUPPORT_GUILD_ID);
+  if (!supportGuild) return null;
+  const me = supportGuild.members.me || await supportGuild.members.fetchMe().catch(() => null);
+  if (!me) return null;
+  const candidates = [supportGuild.systemChannel, ...supportGuild.channels.cache
+    .filter((channel) => [ChannelType.GuildText, ChannelType.GuildAnnouncement].includes(channel.type))
+    .sort((a, b) => Number(/support|üdv|welcome|általános|general|info/i.test(b.name)) - Number(/support|üdv|welcome|általános|general|info/i.test(a.name)) || a.rawPosition - b.rawPosition)
+    .values()];
+  for (const channel of candidates) {
+    if (!channel?.isTextBased?.() || !channel.permissionsFor(me)?.has(PermissionFlagsBits.CreateInstantInvite)) continue;
+    const invite = await channel.createInvite({ maxAge: 0, maxUses: 0, unique: false, reason: 'NEXA Support meghívó újonnan csatlakozott szerverekhez' }).catch(() => null);
+    if (invite?.url) { cachedSupportInvite = invite.url; return cachedSupportInvite; }
+  }
+  return null;
+}
 
 function registerEvents(client) {
   const listen=(event,handler)=>client.on(event,(...args)=>Promise.resolve().then(()=>handler(...args)).catch(error=>{
@@ -76,11 +97,31 @@ function registerEvents(client) {
     const { syncMdtGuildCommand } = require('./belv-mdt');
     await syncMdtGuildCommand(guild).catch(() => null);
     const owner = await guild.fetchOwner().catch(() => null);
+    const supportInvite = await getSupportInviteUrl(guild.client);
+    const setupUrl = dashboardUrl(guild.id);
+    const supportMessage = supportInvite ? `\n\n🛰️ **NEXA Support szerver:** ${supportInvite}` : '';
+    const welcomeText = pick(guild.id,
+      `## ✅ A NEXA sikeresen csatlakozott\nKöszönjük, hogy hozzáadtad a botot ehhez a szerverhez!\n\n⚙️ **Szerverbeállítások:** ${setupUrl}\nA funkciók állapotát és a szükséges hozzáféréseket a kezelőfelületen látod.${supportMessage}`,
+      `## ✅ NEXA is connected\nThanks for adding the bot to this server!\n\n⚙️ **Server settings:** ${setupUrl}\nThe dashboard shows each feature's status and required access.${supportInvite ? `\n\n🛰️ **NEXA Support server:** ${supportInvite}` : ''}`);
+    const me = guild.members.me || await guild.members.fetchMe().catch(() => null);
+    const canSend = (channel) => {
+      if (!channel?.isTextBased?.() || !me) return false;
+      const permissions = channel.permissionsFor(me);
+      return Boolean(permissions?.has(PermissionFlagsBits.ViewChannel) && permissions.has(PermissionFlagsBits.SendMessages));
+    };
+    const welcomeChannel = [guild.systemChannel, ...guild.channels.cache
+      .filter((channel) => [ChannelType.GuildText, ChannelType.GuildAnnouncement].includes(channel.type) && !channel.isThread?.())
+      .sort((a, b) => Number(/welcome|üdv|általános|general|bot/i.test(b.name)) - Number(/welcome|üdv|általános|general|bot/i.test(a.name)) || a.rawPosition - b.rawPosition)
+      .values()].find(canSend);
+    let welcomePosted = false;
+    if (welcomeChannel) welcomePosted = Boolean(await welcomeChannel.send({ content: welcomeText, allowedMentions: { parse: [] } }).then(() => true).catch(() => false));
     await owner?.send(
       pick(guild.id,
-        `👋 Köszönöm, hogy meghívtad a **NEXA Botot** a **${guild.name}** szerverre!\nA funkciókat itt állíthatod be: ${dashboardUrl(guild.id)}`,
-        `👋 Thank you for inviting **NEXA Bot** to **${guild.name}**!\nConfigure all features here: ${dashboardUrl(guild.id)}`)
+        `👋 Köszönöm, hogy meghívtad a **NEXA Botot** a **${guild.name}** szerverre!\nA funkciókat itt állíthatod be: ${setupUrl}${supportMessage}`,
+        `👋 Thank you for inviting **NEXA Bot** to **${guild.name}**!\nConfigure all features here: ${setupUrl}${supportInvite ? `\n\n🛰️ **NEXA Support server:** ${supportInvite}` : ''}`)
     ).catch(() => null);
+    if (supportInvite && !welcomePosted) console.info(`NEXA üdvözlő üzenet nem menthető a ${guild.id} szerverre; a tulajdonosnak küldött DM tartalmazza a Support meghívót.`);
+    if (!supportInvite) console.warn('NEXA Support meghívó nem érhető el. Állítsd be a SUPPORT_SERVER_INVITE_URL változót vagy adj Create Instant Invite jogot a Support szerver nyilvános csatornájához.');
     const primaryOwnerId=getBotOwnerId();
     if(primaryOwnerId){const primaryOwner=await guild.client.users.fetch(primaryOwnerId).catch(()=>null);await primaryOwner?.send(`NEXA Bot csatlakozott egy szerverhez / NEXA Bot joined a server\n**Szerver / Server:** ${guild.name}\n**Szerver ID:** ${guild.id}\n**Szervertulajdonos / Server owner:** ${owner?.user?.tag||'unknown'} (${guild.ownerId})\n**Taglétszám / Members:** ${guild.memberCount||'—'}\nBeállítások / Dashboard: ${dashboardUrl(guild.id)}\n\nA szerverhez való csatlakozást a szerver tulajdonosa hagyja jóvá / Server membership must be approved by that server’s owner.`).catch(()=>null);}
   });
