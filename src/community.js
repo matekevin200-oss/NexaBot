@@ -67,6 +67,53 @@ function communityCommands() {
       .addStringOption((option) => option.setName('szoveg').setDescription('A bejelentés szövege.').setRequired(true).setMaxLength(3500))
       .addStringOption((option) => option.setName('kep').setDescription('Opcionális HTTPS-kép URL-je.').setMaxLength(500)),
     new SlashCommandBuilder()
+      .setName('embed')
+      .setDescription('Egyedi, Dyno-stílusú információs embed készítése.')
+      .setDMPermission(false)
+      .addChannelOption((option) => option.setName('csatorna').setDescription('A célcsatorna; üresen hagyva ez a csatorna lesz.'))
+      .addStringOption((option) => option.setName('cim').setDescription('Az embed címe.').setMaxLength(256))
+      .addStringOption((option) => option.setName('leiras').setDescription('A fő szöveg vagy bevezető.').setRequired(true).setMaxLength(4000))
+      .addStringOption((option) => option.setName('szin').setDescription('Opcionális szín HEX-kóddal, például #57F287.').setMaxLength(7))
+      .addStringOption((option) => option.setName('kep').setDescription('Nagy kép HTTPS-linkje.').setMaxLength(500))
+      .addStringOption((option) => option.setName('minikep').setDescription('Kis bélyegkép HTTPS-linkje.').setMaxLength(500))
+      .addStringOption((option) => option.setName('szerzo').setDescription('A fejlécben megjelenő szerző.').setMaxLength(256))
+      .addStringOption((option) => option.setName('lablec').setDescription('Az embed alsó szövege.').setMaxLength(2048))
+      .addBooleanOption((option) => option.setName('ido').setDescription('Jelenítse meg az aktuális dátumot és időt?'))
+      .addStringOption((option) => option.setName('mezocim1').setDescription('1. információs blokk címe.').setMaxLength(256))
+      .addStringOption((option) => option.setName('mezotartalom1').setDescription('1. információs blokk szövege.').setMaxLength(1024))
+      .addStringOption((option) => option.setName('mezocim2').setDescription('2. információs blokk címe.').setMaxLength(256))
+      .addStringOption((option) => option.setName('mezotartalom2').setDescription('2. információs blokk szövege.').setMaxLength(1024))
+      .addStringOption((option) => option.setName('mezocim3').setDescription('3. információs blokk címe.').setMaxLength(256))
+      .addStringOption((option) => option.setName('mezotartalom3').setDescription('3. információs blokk szövege.').setMaxLength(1024))
+      .addStringOption((option) => option.setName('mezocim4').setDescription('4. információs blokk címe.').setMaxLength(256))
+      .addStringOption((option) => option.setName('mezotartalom4').setDescription('4. információs blokk szövege.').setMaxLength(1024))
+      .addStringOption((option) => option.setName('mezocim5').setDescription('5. információs blokk címe.').setMaxLength(256))
+      .addStringOption((option) => option.setName('mezotartalom5').setDescription('5. információs blokk szövege.').setMaxLength(1024)),
+    new SlashCommandBuilder()
+      .setName('rangpanel')
+      .setDescription('Kihelyezi az önkiszolgáló rangválasztó panelt.')
+      .setDMPermission(false)
+      .addStringOption((option) => option.setName('tipus').setDescription('A panel vezérlési módja.').addChoices(
+        { name: 'Select Menu', value: 'select' },
+        { name: 'Gombok', value: 'button' },
+        { name: 'Emoji reakciók', value: 'reaction' }
+      ))
+      .addStringOption((option) => option.setName('cim').setDescription('A panel címe.').setMaxLength(256))
+      .addStringOption((option) => option.setName('leiras').setDescription('Rövid bevezető szöveg.').setMaxLength(1200))
+      .addStringOption((option) => option.setName('utmutato').setDescription('Részletes leírás és útmutató.').setMaxLength(3000))
+      .addStringOption((option) => option.setName('zaroszoveg').setDescription('Záró sor a panel alján.').setMaxLength(800))
+      .addStringOption((option) => option.setName('kep').setDescription('Opcionális HTTPS-kép URL-je.').setMaxLength(500))
+      .addRoleOption((option) => option.setName('rang1').setDescription('Az első kiosztható rang.'))
+      .addRoleOption((option) => option.setName('rang2').setDescription('A második kiosztható rang.'))
+      .addRoleOption((option) => option.setName('rang3').setDescription('A harmadik kiosztható rang.'))
+      .addRoleOption((option) => option.setName('rang4').setDescription('A negyedik kiosztható rang.'))
+      .addRoleOption((option) => option.setName('rang5').setDescription('Az ötödik kiosztható rang.'))
+      .addRoleOption((option) => option.setName('rang6').setDescription('A hatodik kiosztható rang.'))
+      .addRoleOption((option) => option.setName('rang7').setDescription('A hetedik kiosztható rang.'))
+      .addRoleOption((option) => option.setName('rang8').setDescription('A nyolcadik kiosztható rang.'))
+      .addRoleOption((option) => option.setName('rang9').setDescription('A kilencedik kiosztható rang.'))
+      .addRoleOption((option) => option.setName('rang10').setDescription('A tizedik kiosztható rang.')),
+    new SlashCommandBuilder()
       .setName('rangpanel')
       .setDescription('Kihelyezi az önkiszolgáló rangválasztó panelt.')
       .setDMPermission(false)
@@ -196,50 +243,90 @@ function assertStaff(interaction) {
   return interaction.reply({ content: '❌ Ezt csak Staff vagy adminisztrátor használhatja.', flags: EPHEMERAL });
 }
 
+function roleEmoji(role) {
+  const name = String(role?.name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const matches = [
+    [/\b(belv|belvedelmi|vedelmi|security|guard)\b/, '🛡️'],
+    [/\b(kio|kozuti|kozlekedesi|rendor|police)\b/, '🚓'],
+    [/\b(ria|riaszt|veszely|emergency|urgent)\b/, '🚨'],
+    [/\b(s z k a|szka|koordin|szervezet)\b/, '🏛️'],
+    [/\b(bomo|muvelet|taktikai|operation)\b/, '⚔️'],
+    [/\b(owner|tulaj|tulajdonos|foigazgato|igazgato|elnok)\b/, '👑'],
+    [/\b(admin|administrator|vezeto|vezetoseg|management|staff)\b/, '🛡️'],
+    [/\b(moderator|moderator|moderacio|mod)\b/, '🔨'],
+    [/\b(vip|premium|booster|donator|tamogato)\b/, '💎'],
+    [/\b(dev|developer|fejleszto|builder|epito)\b/, '💻'],
+    [/\b(bot|robot)\b/, '🤖'],
+    [/\b(music|zene|dj|radio)\b/, '🎵'],
+    [/\b(roblox|gaming|gamer|jatek|player)\b/, '🎮'],
+    [/\b(event|esemeny|ping|notification|ertesites)\b/, '🔔'],
+    [/\b(verified|hiteles|ellenorzott|tag|member)\b/, '✅'],
+    [/\b(guest|vendeg|new|uj)\b/, '👋'],
+    [/\b(artist|design|muvesz|designer)\b/, '🎨'],
+    [/\b(creator|content|video|stream)\b/, '📺']
+  ];
+  return matches.find(([pattern]) => pattern.test(name))?.[1] || null;
+}
+
+function panelRoleEntries(roles) {
+  const fallback = ['🎭', '✨', '🌟', '🎯', '🚀', '🌙', '🔥', '🎨', '🎵', '💠'];
+  const used = new Set();
+  return roles.map((role, index) => {
+    let emoji = roleEmoji(role);
+    if (!emoji || used.has(emoji)) emoji = fallback.find((item) => !used.has(item)) || '🏷️';
+    used.add(emoji);
+    return { role, emoji, index };
+  });
+}
+
 function rolePanel(guild, roleIds, type = 'select', copy = {}) {
   const roles = roleIds.map((id) => guild.roles.cache.get(id)).filter(Boolean).slice(0, 10);
+  const entries = panelRoleEntries(roles);
   const english = getGuildConfig(guild.id).language === 'en';
   const title = copy.title || (english ? '🏷️ Choose your roles' : '🏷️ Rangválasztó');
   const description = copy.description || (english
     ? 'Choose the roles that fit you. You can change your selection at any time.'
     : 'Válaszd ki a hozzád illő rangokat. A választásodat bármikor módosíthatod.');
   const instructions = copy.instructions || (english
-    ? '🎮 Click the matching button or choose roles from the menu.\\n🔄 You can select multiple roles and update them later.'
-    : '🎮 Kattints a megfelelő gombra, vagy válassz a menüből.\\n🔄 Több rangot is kiválaszthatsz, és később módosíthatod őket.');
+    ? '🎮 Click the matching button or choose roles from the menu.\n🔄 You can select multiple roles and update them later.'
+    : '🎮 Kattints a megfelelő gombra, vagy válassz a menüből.\n🔄 Több rangot is kiválaszthatsz, és később módosíthatod őket.');
   const closing = copy.closing || (english ? 'Have fun in the community!' : 'Jó szórakozást a közösségben!');
   const embed = baseEmbed(
     title,
-    [description, instructions, closing].filter(Boolean).join('\\n\\n'),
+    [description, instructions, closing].filter(Boolean).join('\n\n'),
     COLORS.primary
   );
+  if (entries.length) {
+    embed.addFields({
+      name: english ? 'Available roles' : 'Választható rangok',
+      value: entries.map(({ role, emoji }) => `${emoji} **${role.name.slice(0, 78)}**`).join('\n').slice(0, 1024)
+    });
+  }
   if (copy.image) embed.setImage(copy.image);
   if (type === 'button') {
     const rows = [];
-    for (let index = 0; index < roles.length; index += 5) {
-      rows.push(new ActionRowBuilder().addComponents(roles.slice(index, index + 5).map((role) => new ButtonBuilder()
+    for (let index = 0; index < entries.length; index += 5) {
+      rows.push(new ActionRowBuilder().addComponents(entries.slice(index, index + 5).map(({ role, emoji }) => new ButtonBuilder()
         .setCustomId(`community_role_toggle:${role.id}`)
         .setLabel(role.name.slice(0, 80))
+        .setEmoji(emoji)
         .setStyle(ButtonStyle.Secondary))));
     }
     return { embeds: [embed], components: rows };
   }
   if (type === 'reaction') {
-    const emojis = ['1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣', '🔟'];
-    embed.addFields({
-      name: english ? 'Available roles' : 'Választható rangok',
-      value: roles.map((role, index) => `${emojis[index]} ${role.name.slice(0, 75)}`).join('\\n')
-    });
-    return { embeds: [embed], components: [], reactionRoles: roles.map((role, index) => ({ emoji: emojis[index], roleId: role.id })) };
+    return { embeds: [embed], components: [], reactionRoles: entries.map(({ role, emoji }) => ({ emoji, roleId: role.id })) };
   }
   const menu = new StringSelectMenuBuilder()
     .setCustomId('community_self_roles')
     .setPlaceholder(english ? 'Select your roles…' : 'Válaszd ki a rangjaidat…')
     .setMinValues(0)
     .setMaxValues(Math.max(1, roles.length))
-    .addOptions(roles.map((role) => ({
+    .addOptions(entries.map(({ role, emoji }) => ({
       label: role.name.slice(0, 100),
       value: role.id,
-      description: english ? 'Select to enable or disable this role.' : 'Kattints a rang ki- vagy bekapcsolásához.'
+      description: english ? 'Select to enable or disable this role.' : 'Kattints a rang ki- vagy bekapcsolásához.',
+      emoji: { name: emoji }
     })));
   return {
     embeds: [embed],
@@ -393,6 +480,61 @@ async function handleCommunityCommand(interaction) {
     const image = interaction.options.getString('kep');
     const channel = await createAnnouncement(interaction.guild, interaction.channel, interaction.user, interaction.options.getString('cim', true), interaction.options.getString('szoveg', true), image);
     return interaction.reply({ content: `✅ A bejelentés megjelent itt: ${channel}`, flags: EPHEMERAL });
+  }
+
+  if (name === 'embed') {
+    const channel = interaction.options.getChannel('csatorna') || interaction.channel;
+    if (!channel?.isTextBased?.() || channel.guildId !== interaction.guildId) {
+      return interaction.reply({ content: '❌ Válassz egy szöveges csatornát ugyanerről a szerverről.', flags: EPHEMERAL });
+    }
+    const denied = assertStaff(interaction);
+    if (denied) return denied;
+
+    const colorText = interaction.options.getString('szin')?.trim();
+    if (colorText && !/^#[0-9a-fA-F]{6}$/.test(colorText)) {
+      return interaction.reply({ content: '❌ A szín formátuma #RRGGBB legyen, például #57F287.', flags: EPHEMERAL });
+    }
+    const image = interaction.options.getString('kep')?.trim();
+    const thumbnail = interaction.options.getString('minikep')?.trim();
+    for (const [label, url] of [['Nagy kép', image], ['Minikép', thumbnail]]) {
+      if (!url) continue;
+      try {
+        const parsed = new URL(url);
+        if (parsed.protocol !== 'https:' || !parsed.hostname) throw new Error('invalid');
+      } catch {
+        return interaction.reply({ content: `❌ A ${label.toLowerCase()} mezőhöz érvényes HTTPS-képlink kell.`, flags: EPHEMERAL });
+      }
+    }
+
+    const embed = new EmbedBuilder()
+      .setColor(colorText ? Number.parseInt(colorText.slice(1), 16) : COLORS.primary)
+      .setDescription(interaction.options.getString('leiras', true));
+    const title = interaction.options.getString('cim')?.trim();
+    const author = interaction.options.getString('szerzo')?.trim();
+    const footer = interaction.options.getString('lablec')?.trim();
+    if (title) embed.setTitle(title);
+    if (author) embed.setAuthor({ name: author, iconURL: interaction.user.displayAvatarURL() });
+    if (image) embed.setImage(image);
+    if (thumbnail) embed.setThumbnail(thumbnail);
+    if (footer) embed.setFooter({ text: footer, iconURL: interaction.client.user.displayAvatarURL() });
+    if (interaction.options.getBoolean('ido')) embed.setTimestamp();
+
+    const fields = [];
+    for (let index = 1; index <= 5; index += 1) {
+      const nameValue = interaction.options.getString(`mezocim${index}`)?.trim();
+      const fieldValue = interaction.options.getString(`mezotartalom${index}`)?.trim();
+      if (nameValue && fieldValue) fields.push({ name: nameValue, value: fieldValue, inline: false });
+      else if (nameValue || fieldValue) return interaction.reply({ content: `❌ A ${index}. információs blokkhoz a címet és a szöveget is add meg.`, flags: EPHEMERAL });
+    }
+    if (fields.length) embed.addFields(fields);
+
+    const me = interaction.guild.members.me || await interaction.guild.members.fetchMe().catch(() => null);
+    const permissions = me && channel.permissionsFor(me);
+    if (!permissions?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks])) {
+      return interaction.reply({ content: `❌ A NEXA-nak a ${channel} csatornában **Csatorna megtekintése**, **Üzenetek küldése** és **Beágyazott linkek** jogosultság kell.`, flags: EPHEMERAL });
+    }
+    await channel.send({ embeds: [embed], allowedMentions: { parse: [] } });
+    return interaction.reply({ content: `✅ Az embed elkészült: ${channel}.`, flags: EPHEMERAL });
   }
 
   if (name === 'nyeremenyjatek') {
