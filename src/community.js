@@ -74,7 +74,12 @@ function communityCommands() {
         { name: 'Select Menu', value: 'select' },
         { name: 'Gombok', value: 'button' },
         { name: 'Emoji reakciók', value: 'reaction' }
-      )),
+      ))
+      .addRoleOption((option) => option.setName('rang1').setDescription('Az első kiosztható rang.'))
+      .addRoleOption((option) => option.setName('rang2').setDescription('A második kiosztható rang.'))
+      .addRoleOption((option) => option.setName('rang3').setDescription('A harmadik kiosztható rang.'))
+      .addRoleOption((option) => option.setName('rang4').setDescription('A negyedik kiosztható rang.'))
+      .addRoleOption((option) => option.setName('rang5').setDescription('Az ötödik kiosztható rang.')),
     new SlashCommandBuilder()
       .setName('nyeremenyjatek')
       .setDescription('Nyereményjátékot indít.')
@@ -303,8 +308,23 @@ async function handleCommunityCommand(interaction) {
   if (name === 'rangpanel') {
     const denied = assertStaff(interaction);
     if (denied) return denied;
-    const roleIds = getGuildConfig(interaction.guildId).community.selfRoles;
-    if (!roleIds.length) return interaction.reply({ content: '❌ Előbb válassz önkiszolgáló rangokat a webpanelen.', flags: EPHEMERAL });
+    await interaction.guild.roles.fetch();
+    const selectedRoleIds = [...new Set([1, 2, 3, 4, 5]
+      .map((index) => interaction.options.getRole(`rang${index}`)?.id)
+      .filter(Boolean))];
+    const roleIds = selectedRoleIds.length ? selectedRoleIds : getGuildConfig(interaction.guildId).community.selfRoles;
+    if (!roleIds.length) return interaction.reply({ content: '❌ Válassz legalább egy rangot a rang1–rang5 mezőkben.', flags: EPHEMERAL });
+    const roles = roleIds.map((id) => interaction.guild.roles.cache.get(id));
+    const invalidRoles = roles.filter((role) => !role || !role.editable || !safeSelfRole(role));
+    if (invalidRoles.length) {
+      const names = invalidRoles.map((role) => `**${role?.name || 'Ismeretlen rang'}**`).join(', ');
+      return interaction.reply({ content: `❌ Ezeket a rangokat a bot nem oszthatja ki: ${names}. Ellenőrizd a rangsorrendet, és válassz biztonságos rangokat.`, flags: EPHEMERAL });
+    }
+    if (selectedRoleIds.length) {
+      const config = getGuildConfig(interaction.guildId);
+      config.community.selfRoles = roleIds;
+      await require('./config').setGuildConfig(interaction.guildId, config);
+    }
     const type = interaction.options.getString('tipus') || 'select';
     const payload = rolePanel(interaction.guild, roleIds, type);
     const reactionRoles = payload.reactionRoles || [];
@@ -318,7 +338,9 @@ async function handleCommunityCommand(interaction) {
         [interaction.guildId, interaction.channelId, message.id, JSON.stringify(reactionRoles)]
       );
     }
-    return interaction.reply({ content: '✅ A rangválasztó panel elkészült.', flags: EPHEMERAL });
+    const selectedCount = roleIds.length;
+    const mode = type === 'button' ? 'gombbal' : type === 'reaction' ? 'reakcióval' : 'választómenüvel';
+    return interaction.reply({ content: `✅ A rangpanel elkészült: **${selectedCount} rang**, ${mode}.`, flags: EPHEMERAL });
   }
 
   const denied = assertStaff(interaction);

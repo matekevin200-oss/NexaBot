@@ -127,6 +127,26 @@ async function registerCommands(readyClient) {
     }
   }
 
+  // Keep the five role selectors available immediately in every server; global
+  // command-option changes can otherwise take Discord some time to propagate.
+  const rolePanelCommand = localizeCommandJson(communityCommands().find((command) => command.name === 'rangpanel').toJSON());
+  for (const guild of readyClient?.guilds?.cache?.values?.() || []) {
+    try {
+      const route = Routes.applicationGuildCommands(process.env.CLIENT_ID, guild.id);
+      const registered = await rest.get(route);
+      const existing = Array.isArray(registered) ? registered.find((command) => command.name === 'rangpanel') : null;
+      if (existing?.id) {
+        await rest.patch(Routes.applicationGuildCommand(process.env.CLIENT_ID, guild.id, existing.id), { body: rolePanelCommand });
+      } else {
+        await rest.post(route, { body: rolePanelCommand });
+      }
+      console.log(`A /rangpanel azonnali guild-regisztrációja kész: ${guild.id}`);
+    } catch (error) {
+      console.error(`A /rangpanel guild-regisztrációja sikertelen (${guild.id}):`, error);
+      await recordError(error, { command: 'rangpanel_guild_registration', guildId: guild.id });
+    }
+  }
+
   const ownerGuildRegistration = await registerSupportCommandInOwnerGuilds({
     rest,
     guilds: readyClient?.guilds?.cache,
