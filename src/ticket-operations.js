@@ -261,7 +261,6 @@ async function handleTicketCommand(interaction){
    if(!selected?.isTextBased?.()||selected.guildId!==interaction.guildId||![ChannelType.GuildText,ChannelType.GuildAnnouncement].includes(selected.type))throw new Error('Válassz ezen a szerveren lévő szöveges csatornát.');
    const current=getGuildConfig(interaction.guildId), ids=[...new Set((current.tickets.panelChannelIds||[]).filter(id=>interaction.guild.channels.cache.has(id)))];
    if(subcommand==='panel'){
-    if(!ids.includes(selected.id)&&ids.length>=10)throw new Error('Legfeljebb 10 ticketpanel-csatorna állítható be.');
     if(!ids.includes(selected.id))ids.push(selected.id);
    }else{
     if(!ids.includes(selected.id))throw new Error('Ebben a csatornában nincs beállított ticketpanel.');
@@ -271,7 +270,7 @@ async function handleTicketCommand(interaction){
    }
    const updated=await setGuildConfig(interaction.guildId,{...current,tickets:{...current.tickets,panelChannelIds:ids},channels:{...current.channels,ticketPanel:ids[0]||null}});
    if(subcommand==='panel')await require('./dashboard').syncConfiguredPanels(interaction.guild,updated,interaction.client.user);
-   return interaction.editReply(subcommand==='panel'?`✅ Ticketpanel beállítva: ${selected}. Aktív panelcsatornák: **${ids.length}/10**.`:`✅ Eltávolítottam a ticketpanelt innen: ${selected}. Aktív panelcsatornák: **${ids.length}/10**.`);
+   return interaction.editReply(subcommand==='panel'?`✅ Ticketpanel beállítva: ${selected}. Összes panelcsatorna: **${ids.length}**.`:`✅ Eltávolítottam a ticketpanelt innen: ${selected}. Összes panelcsatorna: **${ids.length}**.`);
   }catch(error){return interaction.editReply(`❌ ${String(error.message||error).slice(0,1700)}`);}
  }
  const actions={allapot:'ticket_status',kezeles:'ticket_manage',javitas:'ticket_sync',torles:'ticket_delete'},customId=actions[subcommand];
