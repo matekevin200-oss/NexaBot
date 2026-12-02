@@ -1,6 +1,5 @@
 const NETWORK_SCHEMA=require('./mdt-network-schema');
 const PLATFORM_SCHEMA=require('./platform-schema');
-const ECONOMY_SCHEMA=require('./economy-schema');
 const { Pool } = require('pg');
 const { PermissionFlagsBits } = require('discord.js');
 const { NAMES, SUPPORT_GUILD_ID } = require('./constants');
@@ -68,7 +67,6 @@ const MODULE_KEYS = Object.freeze([
   'verification',
   'starboard',
   'reminders',
-  'economy',
   'automations',
   'bvi'
 ]);
@@ -113,7 +111,6 @@ const MODULE_MINIMUM_PLAN = Object.freeze({
   verification: 'free',
   starboard: 'pro',
   reminders: 'free',
-  economy:'free',
   automations:'free',
   bvi: 'ultimate'
 });
@@ -256,7 +253,6 @@ function defaultConfig(guildId) {
       verification: false,
       starboard: false,
       reminders: false,
-      economy:true,
       automations:true,
       bvi
     },
@@ -403,7 +399,7 @@ function sanitizeConfig(guildId, input = {}) {
     };
   }
 
-  for (const key of MODULE_KEYS) config.modules[key] = ['economy','automations'].includes(key)&&input.modules?.[key]===undefined?true:Boolean(input.modules?.[key]);
+  for (const key of MODULE_KEYS) config.modules[key] = key==='automations'&&input.modules?.[key]===undefined?true:Boolean(input.modules?.[key]);
   config.modules.bvi = false;
   for (const key of CHANNEL_KEYS) config.channels[key] = sanitizeId(input.channels?.[key]);
   for (const key of ROLE_KEYS) config.roles[key] = sanitizeId(input.roles?.[key]);
@@ -855,7 +851,6 @@ async function initializeConfigStore() {
       ALTER TABLE nexabot_web_support_tickets ADD COLUMN IF NOT EXISTS input_hash TEXT;
       CREATE UNIQUE INDEX IF NOT EXISTS nexabot_web_support_request ON nexabot_web_support_tickets(user_id,client_key) WHERE client_key IS NOT NULL;
       ${NETWORK_SCHEMA}
-      ${ECONOMY_SCHEMA}
       CREATE TABLE IF NOT EXISTS nexabot_ticket_open_locks (
         scope_key TEXT PRIMARY KEY, lease_token TEXT NOT NULL, expires_at TIMESTAMPTZ NOT NULL
       );

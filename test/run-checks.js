@@ -294,13 +294,6 @@ assert.ok(shifts.includes('resetShiftData(interaction.guildId, null, interaction
 assert.ok(shifts.includes('WHERE guild_id=$1 AND user_id=$2 AND ended_at IS NOT NULL ORDER BY ended_at DESC,id DESC LIMIT 1'), 'targeted service correction selects that member latest closed shift');
 assert.ok(shifts.includes('String(row.user_id)!==String(targetUserId)'), 'targeted shift correction verifies row owner');
 assert.ok(shifts.includes('Math.abs(minutes)>10080'), 'shift correction is bounded');
-const economy = read('src/economy-schema.js');
-assert.ok(economy.includes('UNIQUE(guild_id,request_id)'), 'money operations are idempotent by interaction request ID');
-assert.ok(economy.includes("IF op='debit' AND"), 'debit requires sufficient target balance');
-assert.ok(economy.includes('user_id=target'), 'debit updates the selected target account');
-assert.ok(read('src/economy-discord.js').includes('eco.apply(i.guild,i.user.id,i.id,b)'), 'Discord command uses its unique interaction ID for idempotency');
-
-
 const bomo = read('src/bomo.js');
 const bomoDocs = read('src/documents.js');
 const bomoMdt = read('src/belv-mdt.js');
@@ -386,4 +379,4 @@ assert.ok(musicControls.some(component => component.custom_id === 'nexa_music:se
 assert.ok(musicControls.some(component => component.custom_id === 'nexa_music:url:hu'), 'music panel accepts a pasted link');
 assert.ok(musicControls.some(component => component.custom_id === 'nexa_music:volume_down:hu') && musicControls.some(component => component.custom_id === 'nexa_music:volume_up:hu'), 'music panel can adjust volume');
 
-console.log('NEXA checks passed: ' + order.length + ' source modules, reproducible bundle, BELV permissions, mentions, shifts, economy invariants, and music panel controls.');
+console.log('NEXA checks passed: ' + order.length + ' source modules, reproducible bundle, BELV permissions, mentions, shifts, and music panel controls.');

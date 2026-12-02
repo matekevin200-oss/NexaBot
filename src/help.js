@@ -9,7 +9,6 @@ const { COLORS } = require('./constants');
 const { localeFor } = require('./i18n');
 
 const CATEGORIES = Object.freeze({
-  economy: {emoji:'💳',title:'Pénzrendszer',text:'`/penz panel` – saját központ\n`/penz napi|munka|egyenleg|befizetes|felvetel|utalas`\n`/penz bolt|vasarlas|leltar|felhasznalas|ranglista|elozmenyek`\n`/gazdasag` – kezelői beállítások, termékek és pénzügyi napló',en:'`/penz panel` – personal finance center\nWallet, bank, work, daily rewards, transfers, shop, inventory and history.\n`/gazdasag` – manager settings, products and audit log.'},
   moderation: {
     emoji: '🛡️',
     title: 'Moderáció',
@@ -68,7 +67,7 @@ const CATEGORIES = Object.freeze({
 });
 
 function helpMenu(selected = null, language = 'hu') {
-  const englishTitles = { economy:'Economy', moderation: 'Moderation', utility: 'Utility', security: 'Security', tickets: 'Tickets', tasks:'Staff Tasks', levels: 'Levels', giveaway: 'Giveaway', ai: 'AI', admin: 'Admin' };
+  const englishTitles = { moderation: 'Moderation', utility: 'Utility', security: 'Security', tickets: 'Tickets', tasks:'Staff Tasks', levels: 'Levels', giveaway: 'Giveaway', ai: 'AI', admin: 'Admin' };
   return new ActionRowBuilder().addComponents(
     new StringSelectMenuBuilder()
       .setCustomId('nexabot_help_category')

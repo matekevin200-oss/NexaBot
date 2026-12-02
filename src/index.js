@@ -1,5 +1,4 @@
 const {FACTIONS}=require('./mdt-factions');
-const {economyCommands}=require('./economy-discord');
 require('dotenv').config();
 const { buildTicketCommand }=require('./ticket-operations');
 const {
@@ -101,7 +100,6 @@ async function registerCommands(readyClient) {
         buildSupportSetupCommand(),
         require('./update-announcements').buildCommand(),
         ...engagementCommands(),
-        ...economyCommands(),
         require('./platform-moderation').command(),
         ...require('./music').buildMusicCommands(),
         require('./btk').buildCommand(),

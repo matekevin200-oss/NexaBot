@@ -61,10 +61,6 @@ src/web-support.js
 src/owner-diagnostics.js
 src/mdt-member-directory.js
 src/ticket-recovery.js
-src/economy-schema.js
-src/economy.js
-src/economy-discord.js
-src/economy-web.js
 src/platform-client.js
 src/platform-core.js
 src/platform-data.js
@@ -80,7 +76,6 @@ src/release-manifest.js
 src/platform-helpdesk.js
 src/platform-owner.js
 src/platform-panels.js
-src/economy-localization.js
 src/next-analytics.js
 src/next-config.js
 src/next-diagnostics.js

@@ -1,4 +1,3 @@
-const {handleEconomyCommand,handleEconomyInteraction}=require('./economy-discord');
 const crypto = require('node:crypto');
 const {
   ChannelType,
@@ -281,7 +280,6 @@ async function handleCommand(interaction) {
   }
   if(interaction.commandName==='moderacio')return require('./platform-moderation').panel(interaction);
   if (['zene', 'music'].includes(interaction.commandName)) return require('./music').handleMusicCommand(interaction);
-  if (['penz','gazdasag'].includes(interaction.commandName)) return handleEconomyCommand(interaction);
   if (interaction.commandName === 'help') return handleHelpCommand(interaction);
   if (interaction.commandName === 'chronoguard') return handleChronoGuardCommand(interaction);
   if (interaction.commandName === 'aegis') return handleAegisCommand(interaction);
@@ -1327,7 +1325,7 @@ async function handleInteraction(interaction) {
     if ((interaction.isButton() || interaction.isModalSubmit() || interaction.isStringSelectMenu()) && String(interaction.customId || '').startsWith('nexa_music:')) return await require('./music').handleMusicComponent(interaction);
     if ((interaction.isStringSelectMenu() || interaction.isModalSubmit()) && String(interaction.customId || '').startsWith('nexa_update:')) return await require('./update-announcements').handleComponent(interaction);
     if (interaction.isChatInputCommand()) { await require('./platform-moderation').commandAccess(interaction);if(await require('./next-commands').handle(interaction))return;return await handleCommand(interaction); }
-    if ((interaction.isButton() || interaction.isModalSubmit() || interaction.isStringSelectMenu()) && String(interaction.customId || '').startsWith('eco:')) return await handleEconomyInteraction(interaction);
+    if ((interaction.isButton() || interaction.isModalSubmit() || interaction.isStringSelectMenu()) && String(interaction.customId || '').startsWith('eco:')) return await interaction.reply({ content: 'Ez a funkció már nem érhető el.', flags: require('discord.js').MessageFlags.Ephemeral });
     if(interaction.isButton()&&['platform_mod_pause','platform_mod_resume'].includes(interaction.customId))return require('./platform-moderation').panel(interaction);
     if (interaction.isButton() && String(interaction.customId || '').startsWith('support_moderation_')) return await handleSupportModerationButton(interaction);
     if ((interaction.isButton() || interaction.isModalSubmit()) && String(interaction.customId || '').startsWith('websupport_')) return await handleDiscordSupportInteraction(interaction);
