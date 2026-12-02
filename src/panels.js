@@ -107,8 +107,10 @@ function ticketPanel(customDescription = null, language = 'hu', enabledTypes = n
       { label: label('partnership', 'Partnerség', 'Partnership'), value: 'partnership', emoji: '🤝' },
       { label: label('other', 'Egyéb ügy', 'Other case'), value: 'other', emoji: '📨' }
     ].concat(customTypes.map(item=>({label:String(item.label).slice(0,60),value:item.key,emoji:'📨'}))).filter((option) => allowedTypes.has(option.value))));
-  if(guildId&&/^\d{16,22}$/.test(guildId))buttons.addComponents(new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel(l(language,'Webes ügyfélkapu','Web helpdesk')).setURL(new URL('/helpdesk/'+guildId,require('./config').dashboardUrl()).toString()));
-  const payload={embeds:[embed],components:[categories,...(supportShortcut?[supportShortcut]:[])]};return guildId&&require('./next-design').get(guildId).componentsV2?require('./next-design').legacyV2(payload,guildId):payload;
+  const components=[categories];
+  if(supportShortcut)components.push(supportShortcut);
+  if(guildId&&/^\d{16,22}$/.test(guildId))components.push(row(new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel(l(language,'Webes ügyfélkapu','Web helpdesk')).setURL(new URL('/helpdesk/'+guildId,require('./config').dashboardUrl()).toString())));
+  const payload={embeds:[embed],components};return guildId&&require('./next-design').get(guildId).componentsV2?require('./next-design').legacyV2(payload,guildId):payload;
 }
 
 function supportTicketPanel(language = 'en') {
