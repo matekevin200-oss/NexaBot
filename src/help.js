@@ -91,7 +91,7 @@ function helpEmbed(category = null, language = 'hu') {
     .setFooter({ text: 'NEXA Bot 20.1.1 • AEGIS Platform' });
   }
   const item = CATEGORIES[category];
-  const englishTitles = { economy:'Economy', moderation: 'Moderation', utility: 'Utility', security: 'Security', tickets: 'Tickets', tasks:'Staff Tasks', levels: 'Levels', giveaway: 'Giveaway', ai: 'AI', admin: 'Admin' };
+  const englishTitles = { moderation: 'Moderation', utility: 'Utility', security: 'Security', tickets: 'Tickets', tasks:'Staff Tasks', levels: 'Levels', giveaway: 'Giveaway', ai: 'AI', admin: 'Admin' };
   return new EmbedBuilder()
     .setColor(COLORS.primary)
     .setTitle(`${item.emoji} ${language === 'en' ? englishTitles[category] : item.title}`)

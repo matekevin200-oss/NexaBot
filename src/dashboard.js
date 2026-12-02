@@ -2444,7 +2444,7 @@ ${ticketSection}<section id="channels" class="card section"><div class="section-
 <section id="bot-guard" class="card section"><div class="section-kicker">NEXA BOT-GUARD</div><h2 class="section-title">🤖 Engedélyezett botok</h2><div class="notice warn">Minden új botot azonnal kirúg a NEXA, ha az ID-je nincs ezen a listán — akkor is, ha ismert vagy biztonságos botnak tűnik. A bot ID-jét még a meghívás előtt add hozzá. A Discord ranglistában a NEXA Bot rangja legyen minden más bot rangja fölött, különben a Discord nem engedi kirúgni a támadó botot.</div><div><label for="protection_trustedBots">Megbízható botok Discord ID-je</label><textarea id="protection_trustedBots" name="protection_trustedBots" placeholder="Egy bot ID soronként">${escapeHtml(config.protection.trustedBots.join('\n'))}</textarea></div></section>
 
 <div class="savebar"><span class="muted">Changes are applied to Discord immediately after a successful save.</span><span class="draft-state" data-draft-state>Saved configuration</span><button class="btn green" type="submit">✓ Save changes</button></div></div></form></div>`;
-  return layout(`${viewMeta[0]} • ${guild.name}`, localizeControlCenterHtml(`<div class="notice"><a href="/dashboard/guild/${guild.id}/economy">💳 ${en?'Economy Center':'Pénzügyi központ'}</a></div>`+content, language), session, config.branding, language);
+  return layout(`${viewMeta[0]} • ${guild.name}`, localizeControlCenterHtml(content, language), session, config.branding, language);
 }
 
 async function customCommandsPage(guild, session, saved = false) {
@@ -3985,7 +3985,7 @@ function buildSettingsCommand() {
         { name: 'Szolgálat', value: 'shift' }, { name: 'AI', value: 'ai' },
         { name: 'Ideiglenes hangcsatornák', value: 'tempVoice' }, { name: 'Ellenőrzés', value: 'verification' },
         { name: 'Kiemelt üzenetek', value: 'starboard' }, { name: 'Emlékeztetők', value: 'reminders' },
-        { name: 'Gazdaság', value: 'economy' }, { name: 'Automatizálások', value: 'automations' }
+        { name: 'Automatizálások', value: 'automations' }
       ))
       .addBooleanOption((option) => option.setName('aktiv').setDescription('Bekapcsolás: igen, kikapcsolás: nem').setRequired(true)))
     .addSubcommand((subcommand) => subcommand
