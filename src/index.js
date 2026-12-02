@@ -247,6 +247,10 @@ client.once(Events.ClientReady, async (readyClient) => {
       if (result?.completed) console.log(`AMSZ teljes mentőszolgálati szerverbeállítása kész: ${JSON.stringify(result.report)}`);
       else if (result?.skipped) console.log(`AMSZ beállítás kihagyva: ${result.reason}`);
     }).catch((error) => recordError(error, { command: 'amsz_full_server_rebuild', guildId: require('./amsz-setup').GUILD_ID }));
+    await require('./amsz-rank-info').ensure(readyClient).then((result) => {
+      if (result?.channels?.length) console.log(`AMSZ rangtájékoztató csatornák ellenőrizve: ${result.channels.map((item) => `${item.key}=${item.channelId} ${item.created ? 'létrehozva' : 'már létezett'}`).join(', ')}`);
+      else if (result?.skipped) console.log(`AMSZ rangtájékoztató kihagyva: ${result.reason}`);
+    }).catch((error) => recordError(error, { command: 'amsz_rank_info', guildId: require('./amsz-rank-info').GUILD_ID }));
     await restoreGiveaways(readyClient);
     console.log('A NEXA Bot 25.0.3 MDT Network • öt frakció és közös RP-nyilvántartás használatra kész.');
   } catch (error) {
