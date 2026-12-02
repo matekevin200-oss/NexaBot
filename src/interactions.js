@@ -716,7 +716,6 @@ async function handleButton(interaction) {
     });
   }
   if (id === 'center_roles') {
-    if (!moduleEnabled(interaction.guildId, 'reactionRoles')) return ephemeralError(interaction, 'A rangpanel ezen a szerveren ki van kapcsolva.');
     const roleIds = getGuildConfig(interaction.guildId).community.selfRoles;
     if (!roleIds.length) return ephemeralError(interaction, 'Ezen a szerveren még nincsenek választható rangok beállítva.');
     return interaction.reply({ ...rolePanel(interaction.guild, roleIds), flags: EPHEMERAL });
