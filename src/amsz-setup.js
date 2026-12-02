@@ -6,10 +6,10 @@ const {
 const { dbQuery, getGuildConfig, setGuildConfig } = require('./config');
 
 const GUILD_ID = '1538593417334890509';
-const KEY = 'amsz-full-rebuild-v2';
+const KEY = 'amsz-full-rebuild-v3';
 const COLORS = { navy: 0x17365d, blue: 0x2457a7, light: 0x73a5dc, red: 0x9d2933, gold: 0xc5a34a, green: 0x2d7d64, gray: 0x7d8790 };
 
-const ROLE_DEFS = [
+const SERVICE_ROLE_DEFS = [
   { key: 'director', name: '🚑 Főigazgató', color: COLORS.gold, hoist: true, permissions: [PermissionFlagsBits.ManageChannels, PermissionFlagsBits.ManageMessages, PermissionFlagsBits.KickMembers, PermissionFlagsBits.ModerateMembers] },
   { key: 'deputy', name: '🩺 Főigazgató-helyettes', color: COLORS.gold, hoist: true, permissions: [] },
   { key: 'medical', name: '⚕️ Orvosigazgató', color: COLORS.navy, hoist: true, permissions: [] },
@@ -23,6 +23,20 @@ const ROLE_DEFS = [
   { key: 'member', name: '🚑 Mentőszolgálati állomány', color: COLORS.blue, hoist: false, permissions: [] },
   { key: 'public', name: '👤 Lakosság', color: COLORS.gray, hoist: false, permissions: [] }
 ];
+const RANK_LABELS = {
+  director:'FŐIGAZGATÓ', deputy:'FŐIGAZGATÓ-HELYETTES', medical:'ORVOSIGAZGATÓ', dispatch:'MENTÉSIRÁNYÍTÓ',
+  paramedic:'MENTŐTISZT', nurse:'MENTŐÁPOLÓ', technician:'MENTŐTECHNIKUS', driver:'GÉPKOCSIVEZETŐ',
+  trainee:'TANULÓ', candidate:'TGF-JELÖLT', member:'ÁLLOMÁNY', public:'LAKOSSÁG'
+};
+const ROLE_DEFS = SERVICE_ROLE_DEFS.flatMap((role, index) => {
+  if (index === SERVICE_ROLE_DEFS.length - 1) return [role];
+  const next = SERVICE_ROLE_DEFS[index + 1];
+  return [role, {
+    key: `divider_${role.key}`,
+    name: `──── ${RANK_LABELS[role.key]} / ${RANK_LABELS[next.key]} ────`,
+    color: COLORS.gray, hoist: false, permissions: [], mentionable: false, divider: true
+  }];
+});
 
 const CATEGORY_DEFS = [
   { key: 'public', name: '🚑 00 • NYILVÁNOS INFORMÁCIÓK', access: 'public', channels: [
