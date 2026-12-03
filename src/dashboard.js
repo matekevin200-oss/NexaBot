@@ -1533,7 +1533,7 @@ function landing(client, session, language = 'hu') {
   const online = client.isReady?.() !== false;
   const dashboardHref = session ? '/dashboard' : '/login';
   const copy = en ? {
-    eyebrow: 'ALL YOUR SERVER OPERATIONS, IN ONE PLACE', subhead: 'Your community. Running in sync.', lead: 'Moderation, support and server insights — connected in one dependable workspace.',
+    eyebrow: 'ALL YOUR SERVER OPERATIONS, IN ONE PLACE', subhead: 'Your community, running smoothly.', lead: 'Moderation, support and server insights — connected in one dependable workspace.',
     primary: session ? 'Open dashboard' : 'Get started', secondary: 'See how NEXA works',
     overview: 'Server overview', connected: 'Connected', servers: 'Servers', members: 'Members', modules: 'Active modules', uptime: 'Uptime',
     features: [['◆', 'Advanced moderation', 'Automation, protection and a complete action history.'], ['♙', 'Community tools', 'Tickets, roles and welcome flows for your members.'], ['▥', 'Clear reporting', 'Useful server activity and operational status in one view.'], ['⚙', 'Flexible controls', 'Configure each server separately, with permissions kept in view.']],
@@ -1545,7 +1545,7 @@ function landing(client, session, language = 'hu') {
     workflowSteps: [['01', 'Connect', 'Choose a server and grant only the permissions the bot needs.'], ['02', 'Configure', 'Select modules, channels, roles and language for that server.'], ['03', 'Operate', 'Your team handles tickets and moderation in Discord; you follow system activity on the web.']],
     footer: 'NEXA Bot · Community operations, in one place'
   } : {
-    eyebrow: 'MINDEN SZERVERFOLYAMAT EGY HELYEN', subhead: 'A közösséged. Minden fontos eszközzel.', lead: 'Moderáció, ügyintézés és átlátható szerveradatok — egy megbízható felületen.',
+    eyebrow: 'MINDEN SZERVERFOLYAMAT EGY HELYEN', subhead: 'A közösséged működése, egyetlen helyen.', lead: 'Moderáció, ügyintézés és átlátható szerveradatok — egy megbízható felületen.',
     primary: session ? 'Vezérlőpult megnyitása' : 'Kezdés ingyen', secondary: 'Tudj meg többet',
     overview: 'Szerver áttekintése', connected: 'Csatlakoztatva', servers: 'Kezelt szerver', members: 'Összes tag', modules: 'Aktív modul', uptime: 'Futási idő',
     features: [['◆', 'Fejlett moderáció', 'Automatikus védelem és részletes intézkedési naplók.'], ['♙', 'Közösségi eszközök', 'Ticketek, rangok és üdvözlési folyamatok a tagoknak.'], ['▥', 'Átlátható kimutatások', 'Hasznos szerveradatok és működési állapot egy nézetben.'], ['⚙', 'Rugalmas beállítások', 'Szerverenként külön konfiguráció, követhető jogosultságokkal.']],
