@@ -209,6 +209,7 @@ function sanitizeOwnerSettings(input = {}) {
     rpGuilds: ids(input.rpGuilds, 250),
     blacklistedUsers: ids(input.blacklistedUsers, 5000),
     blacklistedGuilds: ids(input.blacklistedGuilds, 5000),
+    pinnedGuilds: ids(input.pinnedGuilds, 5000),
     maintenance: Boolean(input.maintenance),
     maintenanceMessage: String(input.maintenanceMessage || 'A NexaBot jelenleg karbantartás alatt áll. Kérlek, próbáld újra később.').trim().slice(0, 500),
     remoteDisabledModules: [...new Set((Array.isArray(input.remoteDisabledModules) ? input.remoteDisabledModules : [])
