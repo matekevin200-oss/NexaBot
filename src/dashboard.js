@@ -1250,6 +1250,9 @@ html body.nexa-v153.page-platform .platform-final{background:radial-gradient(500
 html body.nexa-v153 .topbar .btn:not(.secondary):not(.green):not(.danger){background:linear-gradient(120deg,#a596ff,#7488f7 58%,#67cce6)!important;background-image:linear-gradient(120deg,#a596ff,#7488f7 58%,#67cce6)!important;border-color:#a99bff!important;color:#0c1020!important}
 html body.nexa-v153 .topbar .btn.secondary,html body.nexa-v153 .topbar [data-n5-theme-toggle]{background:#141c31!important;background-image:none!important;border-color:#38476a!important;color:#e1e7ff!important}
 html body.nexa-v153 .topbar .locale-switch a.active{background:#27345a!important;color:#e3e5ff!important;box-shadow:inset 0 0 0 1px #59689b!important}
+
+html body.nexa-v153:not(:has(.nexa-home)) .brand-mark{background:linear-gradient(145deg,#78dff0,#8c77ff 64%,#df8ee2)!important;color:#0b1020!important;border-color:#c1b6ff78!important;box-shadow:0 8px 26px #7f74ff30!important}
+html body.nexa-v153.page-platform .platform-core small,html body.nexa-v153.page-platform .platform-core strong,html body.nexa-v153.page-platform .platform-core span{color:#fff!important;-webkit-text-fill-color:#fff!important;text-shadow:0 1px 5px #34228d}
 </style></body></html>`;
 }
 
