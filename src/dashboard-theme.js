@@ -496,5 +496,40 @@ body.nexa-v153.app-redesign-v26:not(.nexa-settings-page) .server-card-subscripti
  html body.nexa-v153.app-redesign-v26 *{transition:none!important;animation:none!important}
 }
 
+
+/* Distinct but restrained menu accents, with motion kept accessible. */
+html body.nexa-v153.app-redesign-v26 .v2-sidebar-nav>a.side-link{position:relative;overflow:hidden;transition:color .2s ease,background .2s ease,border-color .2s ease,transform .2s ease,box-shadow .2s ease}
+html body.nexa-v153.app-redesign-v26 .v2-sidebar-nav>a.side-link::after{content:"";position:absolute;inset:0 auto 0 0;width:2px;background:var(--menu-accent,#82d5aa);opacity:0;transition:opacity .2s ease}
+html body.nexa-v153.app-redesign-v26 .v2-sidebar-nav>a.side-link:hover{transform:translateX(3px);border-color:color-mix(in srgb,var(--menu-accent,#82d5aa) 45%,transparent);background:color-mix(in srgb,var(--menu-accent,#82d5aa) 11%,#111b2c);color:#f5f7ff}
+html body.nexa-v153.app-redesign-v26 .v2-sidebar-nav>a.side-link.active{border-color:color-mix(in srgb,var(--menu-accent,#82d5aa) 46%,#283650);background:linear-gradient(100deg,color-mix(in srgb,var(--menu-accent,#82d5aa) 18%,#101a2d),#121d31 75%);box-shadow:inset 0 1px #ffffff0b,0 8px 20px #0002}
+html body.nexa-v153.app-redesign-v26 .v2-sidebar-nav>a.side-link.active::after{opacity:1}
+html body.nexa-v153.app-redesign-v26 .v2-sidebar-nav>a.side-link .side-icon{color:var(--menu-accent,#82d5aa);transition:filter .2s ease}
+html body.nexa-v153.app-redesign-v26 .v2-sidebar-nav>a.side-link:hover .side-icon{filter:drop-shadow(0 0 5px color-mix(in srgb,var(--menu-accent,#82d5aa) 55%,transparent))}
+html body.nexa-v153.app-redesign-v26 .v2-sidebar-nav>a.side-link[href*="/dashboard"]{--menu-accent:#7dd8ac}
+html body.nexa-v153.app-redesign-v26 .v2-sidebar-nav>a.side-link[href*="/billing"]{--menu-accent:#8eb8ff}
+html body.nexa-v153.app-redesign-v26 .v2-sidebar-nav>a.side-link[href*="/owner?view=overview"]{--menu-accent:#77d6b1}
+html body.nexa-v153.app-redesign-v26 .v2-sidebar-nav>a.side-link[href*="/owner/btk"]{--menu-accent:#c2a0ff}
+html body.nexa-v153.app-redesign-v26 .v2-sidebar-nav>a.side-link[href*="/owner/operators"]{--menu-accent:#ed9fc4}
+html body.nexa-v153.app-redesign-v26 .v2-sidebar-nav>a.side-link[href*="/owner/releases"]{--menu-accent:#f6b978}
+html body.nexa-v153.app-redesign-v26 .v2-sidebar-nav>a.side-link[href*="/owner/templates"]{--menu-accent:#7bd4e4}
+html body.nexa-v153.app-redesign-v26 .v2-sidebar-nav>a.side-link[href*="/owner/support"]{--menu-accent:#f1d27e}
+html body.nexa-v153.app-redesign-v26 .v2-sidebar-nav>a.side-link[href*="/owner/diagnostics"]{--menu-accent:#f08b91}
+html body.nexa-v153.app-redesign-v26 .v2-sidebar-nav>a.side-link[href*="/control"]{--menu-accent:#9697ff}
+html body.nexa-v153.app-redesign-v26 .owner-workspace-nav a{transition:transform .18s ease,filter .18s ease,border-color .18s ease}
+html body.nexa-v153.app-redesign-v26 .owner-workspace-nav a:hover{transform:translateY(-2px);filter:brightness(1.13)}
+html body.nexa-v153.app-redesign-v26 .owner-workspace-nav a:nth-child(7n+1){--menu-accent:#85d5aa}
+html body.nexa-v153.app-redesign-v26 .owner-workspace-nav a:nth-child(7n+2){--menu-accent:#8db7ff}
+html body.nexa-v153.app-redesign-v26 .owner-workspace-nav a:nth-child(7n+3){--menu-accent:#c29aff}
+html body.nexa-v153.app-redesign-v26 .owner-workspace-nav a:nth-child(7n+4){--menu-accent:#ed9fbc}
+html body.nexa-v153.app-redesign-v26 .owner-workspace-nav a:nth-child(7n+5){--menu-accent:#80d2df}
+html body.nexa-v153.app-redesign-v26 .owner-workspace-nav a:nth-child(7n+6){--menu-accent:#edc879}
+html body.nexa-v153.app-redesign-v26 .owner-workspace-nav a:nth-child(7n){--menu-accent:#e79b78}
+html body.nexa-v153.app-redesign-v26 .owner-workspace-nav a.active{background:color-mix(in srgb,var(--menu-accent,#8996ff) 17%,#10172a)!important;border-color:color-mix(in srgb,var(--menu-accent,#8996ff) 50%,#26334f)!important}
+html body.nexa-v153.app-redesign-v26 .owner-workspace-nav a span{color:var(--menu-accent,#8996ff)!important}
+html body.nexa-v153.app-redesign-v26 .owner-center-panel{animation:nexaWorkspaceIn .28s cubic-bezier(.2,.7,.2,1) both}
+html body.nexa-v153.app-redesign-v26 .owner-server{transition:transform .2s ease,border-color .2s ease,box-shadow .2s ease}
+html body.nexa-v153.app-redesign-v26 .owner-server:hover{transform:translateY(-3px);border-color:#6278a6;box-shadow:0 16px 34px #03081675}
+html body.nexa-v153.app-redesign-v26 .nexa-promo-send{background:linear-gradient(135deg,#826df1,#596fe1)!important;border-color:#a6a1ff!important;color:#fff!important;box-shadow:0 8px 20px #4f62d533}
+@media(prefers-reduced-motion:reduce){html body.nexa-v153.app-redesign-v26 .v2-sidebar-nav>a.side-link,html body.nexa-v153.app-redesign-v26 .owner-workspace-nav a,html body.nexa-v153.app-redesign-v26 .owner-server{transition:none!important}}
 `}
 module.exports = { dashboardTheme, controlOsOverride };
