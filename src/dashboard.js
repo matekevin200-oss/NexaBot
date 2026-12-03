@@ -770,11 +770,10 @@ function layout(title, content, session = null, branding = null, language = null
   }
   const currentGuild = activeGuildId ? sidebarGuilds.find((item) => item.id === activeGuildId) : null;
   const serverSwitcher = activeGuildId ? `<div class="server-context"><div class="server-context-label">${pageLanguage === 'en' ? 'Active server' : 'Aktív szerver'}</div><select class="server-select" data-server-switch aria-label="${pageLanguage === 'en' ? 'Switch server' : 'Szerverváltás'}"><option value="${guildBase}">${escapeHtml(currentGuild?.name || title.split('•').pop()?.trim() || activeGuildId)}</option>${sidebarGuilds.filter((item)=>item.id!==activeGuildId).map((item)=>`<option value="/dashboard/guild/${escapeHtml(item.id)}">${escapeHtml(item.name)}</option>`).join('')}<option value="/dashboard">— ${pageLanguage === 'en' ? 'All servers' : 'Összes szerver'} —</option></select><div class="server-context-id">${escapeHtml(activeGuildId)}</div></div>` : '';
-  const serverNav = activeGuildId ? `${serverSwitcher}<div class="side-label">${pageLanguage === 'en' ? 'Server settings' : 'Szerverbeállítások'}</div>${nav('control',`${guildBase}/control`,'◈','All settings','Összes beállítás')}${nav('overview',`${guildBase}/operations/overview`,'▥','Server status','Szerverállapot')}<a class="side-link" data-nav-label="${pageLanguage === 'en' ? 'subscription' : 'előfizetés'}" href="/billing?guild=${escapeHtml(activeGuildId)}"><span class="side-icon">◉</span><span>${pageLanguage === 'en' ? 'Subscription' : 'Előfizetés'}</span></a><div class="side-label">${pageLanguage === 'en' ? 'Navigation' : 'Navigáció'}</div>${nav('dashboard','/dashboard','←','All servers','Összes szerver')}` : '';
+  const serverNav = activeGuildId ? `${serverSwitcher}<div class="side-label">${pageLanguage === 'en' ? 'Server settings' : 'Szerverbeállítások'}</div>${nav('control',`${guildBase}/control`,'◈','All settings','Összes beállítás')}<a class="side-link" data-nav-label="${pageLanguage === 'en' ? 'subscription' : 'előfizetés'}" href="/billing?guild=${escapeHtml(activeGuildId)}"><span class="side-icon">◉</span><span>${pageLanguage === 'en' ? 'Subscription' : 'Előfizetés'}</span></a>` : '';
   const sidebarNavigation = ownerView
     ? `<div class="side-search"><span>⌕</span><input data-nav-search type="search" autocomplete="off" placeholder="${pageLanguage === 'en' ? 'Find owner tools…  Ctrl K' : 'Owner eszköz keresése…  Ctrl K'}"></div><div class="side-label">Owner Operations</div><a class="side-link" href="/owner?view=overview"><span class="side-icon">◈</span><span>${pageLanguage === 'en' ? 'Operations overview' : 'Műveleti áttekintés'}</span></a>${isBotOwner(user.id)?'<a class="side-link" href="/owner/btk"><span class="side-icon">⚖</span><span>BTK-adatbázis</span></a><a class="side-link" href="/owner/operators"><span class="side-icon">◇</span><span>Owner hozzáférések</span></a>':''}<a class="side-link" href="/owner/releases"><span class="side-icon">↗</span><span>Update Engine</span></a><a class="side-link" href="/owner/templates"><span class="side-icon">▧</span><span>Workflow review</span></a>${nav('owner-support','/owner/support','🎫','Support Operations','Support műveletek')}<a class="side-link" data-nav-label="diagnostics system check" href="/owner/diagnostics"><span class="side-icon">⬡</span><span>${pageLanguage === 'en' ? 'System diagnostics' : 'Rendszerellenőrzés'}</span></a><div class="side-label">${pageLanguage === 'en' ? 'Workspace' : 'Munkaterület'}</div>${nav('dashboard','/dashboard','←','Server network','Szerverhálózat')}`
-    : `${serverNav || `<div class="side-search"><span>⌕</span><input data-nav-search type="search" autocomplete="off" placeholder="${pageLanguage === 'en' ? 'Find a section…  Ctrl K' : 'Menü keresése…  Ctrl K'}"></div><div class="side-label">Command Deck</div>${nav('dashboard','/dashboard','◈','Servers','Szerverek')}`}${isOwnerUser(user?.id) ? `<div class="side-label">Owner</div>${nav('owner','/owner?view=overview','⌾','Owner Center','Owner Center')}` : ''}<div class="side-label">${pageLanguage === 'en' ? 'Account' : 'Fiók'}</div>${nav('profile','/profile','◎','Profile','Profil')}${nav('helpdesk','/helpdesk','▤','Server tickets','Szerverticketek')}${nav('support','/support','🎫','NEXA Support','NEXA Support')}${nav('notifications','/notifications','🔔','Notifications','Értesítések')}${nav('billing','/billing','◉','Subscription','Előfizetés')}`;
-  const pageDescription = pageLanguage === 'en'
+    : `${serverNav || `<div class="side-search"><span>⌕</span><input data-nav-search type="search" autocomplete="off" placeholder="${pageLanguage === 'en' ? 'Find a section…  Ctrl K' : 'Menü keresése…  Ctrl K'}"></div><div class="side-label">Command Deck</div>${nav('dashboard','/dashboard','◈','Servers','Szerverek')}`} ${activeGuildId ? '' : nav('billing','/billing','◉','Subscription','Előfizetés')}`;  const pageDescription = pageLanguage === 'en'
     ? 'NEXA Bot is a secure Discord management platform for moderation, support, community automation, AI and server protection.'
     : 'A NEXA Bot biztonságos Discord management platform moderációhoz, supporthoz, közösségi automatizáláshoz, AI-hoz és szervervédelemhez.';
   const avatarUrl = user?.avatar ? `https://cdn.discordapp.com/avatars/${escapeHtml(user.id)}/${escapeHtml(user.avatar)}.png?size=128` : '';
@@ -1495,7 +1494,7 @@ async function manageableGuilds(client, session) {
 }
 
 async function ownerDashboard(client, session, saved = false, options = {}) {
-  const ownerViewKeys = ['overview', 'servers', 'system', 'plans', 'access', 'audit', 'operations'];
+  const ownerViewKeys = ['overview', 'servers', 'system', 'plans', 'access', 'audit', 'operations', 'activity'];
   const ownerView = ownerViewKeys.includes(String(options.view || '')) ? String(options.view) : 'overview';
   const guilds = [...client.guilds.cache.values()]
     .sort((a, b) => Number(b.memberCount || 0) - Number(a.memberCount || 0));
@@ -1514,7 +1513,7 @@ async function ownerDashboard(client, session, saved = false, options = {}) {
     const user = client.users.cache.get(id) || await client.users.fetch(id).catch(() => null);
     return { id, label: user ? (user.globalName || user.username || user.tag) : 'Ismeretlen felhasználó' };
   }));
-  const [allowedUsers, ownerUsers, summary, operations, errors, audit, premiumResult, subscriptionResult, paymentSummaryResult, paymentsResult] = await Promise.all([
+  const [allowedUsers, ownerUsers, summary, operations, errors, audit, premiumResult, subscriptionResult, paymentSummaryResult, paymentsResult, activityResult] = await Promise.all([
     resolveUsers(settings.aiAllowedUsers),
     resolveUsers(settings.ownerUsers),
     usageSummary(),
@@ -1524,10 +1523,24 @@ async function ownerDashboard(client, session, saved = false, options = {}) {
     dbQuery('SELECT guild_id, premium_type, starts_at, expires_at, granted_by, source, note FROM nexabot_premium ORDER BY starts_at DESC LIMIT 250').catch(() => null),
     dbQuery('SELECT guild_id, discord_user_id, plan, billing_cycle, status, current_period_end, cancel_at_period_end, updated_at FROM nexabot_subscriptions ORDER BY updated_at DESC LIMIT 250').catch(() => null),
     dbQuery("SELECT COALESCE(SUM(amount) FILTER (WHERE status = 'paid' AND currency = 'eur'), 0) AS total_paid, COALESCE(SUM(amount) FILTER (WHERE status = 'paid' AND currency = 'eur' AND created_at >= NOW() - INTERVAL '30 days'), 0) AS paid_30d, COUNT(*) FILTER (WHERE status = 'paid') AS successful, COUNT(*) FILTER (WHERE status <> 'paid') AS failed FROM nexabot_payments").catch(() => null),
-    dbQuery('SELECT stripe_invoice_id, guild_id, amount, currency, status, paid_at, created_at FROM nexabot_payments ORDER BY created_at DESC LIMIT 50').catch(() => null)
+    dbQuery('SELECT stripe_invoice_id, guild_id, amount, currency, status, paid_at, created_at FROM nexabot_payments ORDER BY created_at DESC LIMIT 50').catch(() => null),
+    ownerView==='activity'?dbQuery(`SELECT guild_id,
+      COUNT(*) FILTER (WHERE created_at >= NOW() - INTERVAL '24 hours')::int AS events_24h,
+      COUNT(*) FILTER (WHERE created_at >= NOW() - INTERVAL '7 days')::int AS events_7d,
+      COUNT(*) FILTER (WHERE created_at >= NOW() - INTERVAL '30 days')::int AS events_30d,
+      COUNT(DISTINCT user_id) FILTER (WHERE created_at >= NOW() - INTERVAL '30 days' AND user_id IS NOT NULL)::int AS active_users_30d,
+      MAX(created_at) AS last_activity
+      FROM nexabot_usage_events WHERE guild_id IS NOT NULL AND created_at >= NOW() - INTERVAL '30 days'
+      GROUP BY guild_id`).catch(() => null):Promise.resolve(null)
   ]);
   await Promise.all(visibleGuilds.map((guild) => client.users.cache.get(guild.ownerId) || client.users.fetch(guild.ownerId).catch(() => null)));
   const runtime = runtimeStats(client);
+  const activityByGuild=new Map((activityResult?.rows||[]).map(row=>[String(row.guild_id),row]));
+  if(ownerView==='activity'&&!activityResult){for(const event of await recentEvents('usage',100)){const id=String(event.guild_id||event.guildId||'');if(!id)continue;const row=activityByGuild.get(id)||{events_24h:0,events_7d:0,events_30d:0,active_users_30d:0,last_activity:null,_users:new Set()};const at=new Date(event.created_at||event.createdAt||0).getTime(),age=Date.now()-at;if(age<86_400_000)row.events_24h++;if(age<604_800_000)row.events_7d++;if(age<2_592_000_000){row.events_30d++;if(event.user_id||event.userId)row._users.add(String(event.user_id||event.userId));}if(!row.last_activity||at>new Date(row.last_activity).getTime())row.last_activity=new Date(at);row.active_users_30d=row._users.size;activityByGuild.set(id,row);}}
+  const activityRows=guilds.map(guild=>({guild,stats:activityByGuild.get(guild.id)||{}})).sort((a,b)=>Number(b.stats.events_24h||0)-Number(a.stats.events_24h||0)||Number(b.stats.events_30d||0)-Number(a.stats.events_30d||0));
+  const activity24h=activityRows.reduce((sum,row)=>sum+Number(row.stats.events_24h||0),0),activity30d=activityRows.reduce((sum,row)=>sum+Number(row.stats.events_30d||0),0),activeGuildCount=activityRows.filter(row=>Number(row.stats.events_30d||0)>0).length;
+  const activityTableRows=activityRows.length?activityRows.map(({guild,stats})=>{const events24=Number(stats.events_24h||0),events7=Number(stats.events_7d||0),events30=Number(stats.events_30d||0),last=stats.last_activity?new Date(stats.last_activity).toLocaleString('hu-HU',{timeZone:'Europe/Budapest'}):'Nincs rögzített adat';const state=events24?'Aktív az elmúlt 24 órában':events7?'Aktív az elmúlt 7 napban':events30?'Aktív az elmúlt 30 napban':'Nincs aktivitási adat';return `<tr><td><a href="/owner/guild/${escapeHtml(guild.id)}">${escapeHtml(guild.name)}</a><br><span class="muted">${escapeHtml(guild.id)}</span></td><td>${events24.toLocaleString('hu-HU')}</td><td>${events7.toLocaleString('hu-HU')}</td><td>${events30.toLocaleString('hu-HU')}</td><td>${Number(stats.active_users_30d||0).toLocaleString('hu-HU')}</td><td>${escapeHtml(last)}</td><td class="${events30?'status-ok':'muted'}">${state}</td></tr>`;}).join(''):'<tr><td colspan="7" class="muted">A bot még nem csatlakozott szerverhez.</td></tr>';
+  const activityPanel=`<section class="card section"><div class="section-kicker">ÖSSZES SZERVER</div><h2 class="section-title">NEXA-aktivitás</h2><p class="muted">Rögzített NEXA-parancsok és műveletek szerverenként. A Discord-chatüzenetek tartalmát ez az áttekintés nem számolja.</p><div class="stats"><div class="stat"><div class="stat-value">${activityRows.length}</div><div class="stat-label">Szerver</div></div><div class="stat"><div class="stat-value">${activeGuildCount}</div><div class="stat-label">Aktív • 30 nap</div></div><div class="stat"><div class="stat-value">${activity24h.toLocaleString('hu-HU')}</div><div class="stat-label">Esemény • 24 óra</div></div><div class="stat"><div class="stat-value">${activity30d.toLocaleString('hu-HU')}</div><div class="stat-label">Esemény • 30 nap</div></div></div><div style="overflow:auto;margin-top:18px"><table><thead><tr><th>Szerver</th><th>24 óra</th><th>7 nap</th><th>30 nap</th><th>Aktív felhasználó • 30 nap</th><th>Utolsó aktivitás</th><th>Állapot</th></tr></thead><tbody>${activityTableRows}</tbody></table></div><p class="help">Az aktivitás a bot által naplózott parancsokból és műveletekből készül. Régebbi, mint 30 napos események itt nem jelennek meg.</p></section>`;
   const environment = environmentReadiness();
   const stripeReadiness = await validateStripeConfiguration();
   const stripeChecks = {
@@ -1604,6 +1617,7 @@ ${isBotOwner(session.user.id) ? `<section id="architect" class="card section"><d
   };
   const pageTitles = {
     overview: ['Vezérlőpult', 'Hálózati áttekintés és fontos rövidutak.'],
+    activity: ['NEXA-aktivitás', 'A bot naplózott aktivitása az összes szerveren egy helyen.'],
     servers: ['Szerverhálózat', 'Keresés, állapot és szerverenkénti eszközök.'],
     system: ['Rendszerfelügyelet', 'Élő állapot és környezeti készenlét.'],
     plans: ['Csomagok és számlázás', 'Előfizetések, ajándékcsomagok és fizetési események.'],
@@ -1614,7 +1628,7 @@ ${isBotOwner(session.user.id) ? `<section id="architect" class="card section"><d
   const view = pageTitles[ownerView] ? ownerView : 'overview';
   const navItems = [
     ['overview', 'Áttekintés', '01'], ['servers', 'Szerverek', '02'], ['system', 'Rendszer', '03'],
-    ['plans', 'Csomagok', '04'], ['access', 'Hozzáférések', '05'], ['audit', 'Események', '06'], ['operations', 'Műveletek', '07']
+    ['plans', 'Csomagok', '04'], ['access', 'Hozzáférések', '05'], ['audit', 'Események', '06'], ['operations', 'Műveletek', '07'], ['activity', 'NEXA-aktivitás', '08']
   ];
   const nav = `<nav class="owner-workspace-nav" aria-label="Owner Center">${navItems.map(([key, label, number]) => `<a class="${view === key ? 'active' : ''}" href="/owner?view=${key}"><span>${number}</span>${label}</a>`).join('')}</nav>`;
   const notice = saved ? '<div class="notice">A tulajdonosi beállítás mentve.</div>' : '';
@@ -1629,9 +1643,10 @@ ${isBotOwner(session.user.id) ? `<section id="architect" class="card section"><d
   let serversPanel = content.slice(content.indexOf('<div id="servers"'));
   serversPanel = serversPanel.replace('<form class="owner-search" method="get" action="/owner">', '<form class="owner-search" method="get" action="/owner"><input type="hidden" name="view" value="servers">');
   serversPanel = serversPanel.replace(/href="\/owner"/g, 'href="/owner?view=servers"');
-  const quickActions = `<section class="owner-overview-grid"><div class="owner-overview-lead"><span class="section-kicker">HÁLÓZATI KÉP</span><strong>${guilds.length} szerver · ${members.toLocaleString('hu-HU')} tag</strong><p>${proCount} Pro és ${ultimateCount} Ultimate csomag aktív.</p><a class="btn" href="/owner?view=servers">Szerverhálózat megnyitása →</a></div><div class="owner-shortcut-list"><a href="/owner?view=system"><span>01 / Üzemeltetés</span><b>Élő rendszerállapot →</b></a><a href="/owner?view=plans"><span>02 / Előfizetés</span><b>Csomagok és számlák →</b></a><a href="/owner?view=audit"><span>03 / Biztonság</span><b>Hibák és audit →</b></a></div></section>`;
+  const quickActions = `<section class="owner-overview-grid"><div class="owner-overview-lead"><span class="section-kicker">HÁLÓZATI KÉP</span><strong>${guilds.length} szerver · ${members.toLocaleString('hu-HU')} tag</strong><p>${proCount} Pro és ${ultimateCount} Ultimate csomag aktív.</p><a class="btn" href="/owner?view=servers">Szerverhálózat megnyitása →</a></div><div class="owner-shortcut-list"><a href="/owner?view=system"><span>01 / Üzemeltetés</span><b>Élő rendszerállapot →</b></a><a href="/owner?view=plans"><span>02 / Előfizetés</span><b>Csomagok és számlák →</b></a><a href="/owner?view=audit"><span>03 / Biztonság</span><b>Hibák és audit →</b></a><a href="/owner?view=activity"><span>04 / Aktivitás</span><b>Szerverenkénti NEXA-használat →</b></a></div></section>`;
   const panels = {
     overview: `${overviewStats}${quickActions}`,
+    activity: activityPanel,
     servers: serversPanel,
     system: systemPanel,
     plans: `${financialSection}${packagePanel}`,
