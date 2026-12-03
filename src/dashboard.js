@@ -4648,8 +4648,8 @@ async function handleRequest(client, request, response, healthProvider = null) {
       if (operation === 'owner_guild_visibility_toggle') {
         const targetGuildId=String(form.get('access_guild')||'').trim();
         const targetOwnerId=String(form.get('access_owner_id')||'').trim();
-        if(!/^\\d{16,22}$/.test(targetGuildId)||!client.guilds.cache.has(targetGuildId))return sendHtml(response,404,errorPage('A szerver nem található','A NEXA Bot nincs ezen a szerveren.',session));
-        if(!/^\\d{16,22}$/.test(targetOwnerId)||!settings.ownerUsers.includes(targetOwnerId))return sendHtml(response,400,errorPage('Owner nem található','Válassz egy delegált Owner-kezelőt.',session));
+        if(!/^\d{16,22}$/.test(targetGuildId)||!client.guilds.cache.has(targetGuildId))return sendHtml(response,404,errorPage('A szerver nem található','A NEXA Bot nincs ezen a szerveren.',session));
+        if(!/^\d{16,22}$/.test(targetOwnerId)||!settings.ownerUsers.includes(targetOwnerId))return sendHtml(response,400,errorPage('Owner nem található','Válassz egy delegált Owner-kezelőt.',session));
         const ownerGuildAccess={...(settings.ownerGuildAccess||{})};
         const allowed=Array.isArray(ownerGuildAccess[targetOwnerId])?new Set(ownerGuildAccess[targetOwnerId]):new Set(client.guilds.cache.keys());
         const visible=allowed.has(targetGuildId);
