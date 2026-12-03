@@ -94,28 +94,14 @@ function ticketPanel(customDescription = null, language = 'hu', enabledTypes = n
     'Choose the case type with the button below. The bot will open a private ticket.'
   )).slice(0, 4000);
   const embed = new EmbedBuilder().setColor(0x5865f2).setDescription(description);
-  let components;
-  if (allowedTypes.size === 1) {
-    const type = [...allowedTypes][0];
-    components = [row(new ButtonBuilder()
+  const types = [...allowedTypes];
+  const components = Array.from({ length: Math.ceil(types.length / 5) }, (_, index) =>
+    row(...types.slice(index * 5, index * 5 + 5).map(type => new ButtonBuilder()
       .setCustomId('ticket_type:' + type)
       .setLabel(typeLabel(type))
       .setEmoji(typeEmoji(type))
-      .setStyle(ButtonStyle.Primary))];
-  } else {
-    components = [row(new StringSelectMenuBuilder()
-      .setCustomId('ticket_category_select')
-      .setPlaceholder(l(language, 'Válassz ticket kategóriát…', 'Choose a ticket category…'))
-      .addOptions([
-        { label: typeLabel('support'), value: 'support', emoji: '💡' },
-        { label: typeLabel('application'), value: 'application', emoji: '📝' },
-        { label: typeLabel('report'), value: 'report', emoji: '🚨' },
-        { label: typeLabel('purchase'), value: 'purchase', emoji: '🛒' },
-        { label: typeLabel('partnership'), value: 'partnership', emoji: '🤝' },
-        { label: typeLabel('other'), value: 'other', emoji: '📨' },
-        ...customTypes.map(item => ({ label: typeLabel(item.key), value: item.key, emoji: '📨' }))
-      ].filter(option => allowedTypes.has(option.value))))];
-  }
+      .setStyle(ButtonStyle.Primary)))
+  );
   const payload = { embeds: [embed], components };
   return guildId && require('./next-design').get(guildId).componentsV2
     ? require('./next-design').legacyV2(payload, guildId)
