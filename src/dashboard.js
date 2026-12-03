@@ -1144,6 +1144,66 @@ function landing(client, session, language = 'hu') {
   .home-features{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;padding:0 0 22px}.home-feature{min-height:120px;padding:16px;border:1px solid #2a4538;border-radius:10px;background:linear-gradient(145deg,#12241b,#0e1c16)}.home-feature-icon{display:grid;place-items:center;width:29px;height:29px;margin-bottom:12px;border:1px solid #3a684f;border-radius:8px;background:#193729;color:#8bd7aa;font-size:13px}.home-feature h3{margin:0 0 6px;color:#e7f1e9;font-size:12px;font-weight:780}.home-feature p{margin:0;color:#9fb2a5;font-size:10px;line-height:1.5}.home-footer{display:flex;justify-content:space-between;gap:14px;padding:15px 3px;border-top:1px solid #263e33;color:#84988c;font-size:9px}.home-footer nav{display:flex;gap:16px}.home-footer a{color:#a9c0b2;text-decoration:none}
   @media(max-width:1000px){.home-hero{grid-template-columns:1fr;gap:26px}.home-copy{padding-left:0}.home-preview{max-width:720px;width:100%}}
   @media(max-width:700px){.home-support{grid-template-columns:auto minmax(0,1fr);padding:16px;gap:12px}.home-support-button{grid-column:1/-1;width:100%}body.nexa-v153:has(.nexa-home) .public-main{padding:16px}.nexa-home{padding-top:4px}.home-hero{padding-top:24px}.home-copy h1{font-size:clamp(42px,12vw,62px)}.home-copy>p{font-size:13px}.home-preview-body{grid-template-columns:94px minmax(0,1fr);min-height:220px}.home-preview-body>nav{padding:10px 6px;font-size:8px}.home-preview-body>nav b,.home-preview-body>nav span{padding:8px 5px}.home-preview-main{padding:11px}.home-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.home-metrics>div{padding:8px}.home-metrics strong{font-size:14px}.home-live-dot{max-width:135px;font-size:7px}.home-features{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.home-feature{padding:12px;min-height:130px}.home-footer{flex-direction:column}.home-footer nav{justify-content:space-between}}
+  </style><style>
+  /* NIGHTSHIFT public home: deep indigo, violet and blue */
+  html body.nexa-v153:has(.nexa-home){--bg:#090c19!important;--panel:#11182c!important;--card:#151e35!important;--line:#354267!important;--text:#f4f4ff!important;--muted:#a9b5d1!important;--primary:#9b8bff!important;--accent:#70c8ff!important;background:radial-gradient(850px 500px at 15% 6%,#6a55df26,transparent 65%),radial-gradient(780px 500px at 90% 82%,#257bc122,transparent 68%),linear-gradient(145deg,#090c19,#0c1022 56%,#10152a)!important;color:#f3f5ff!important}
+  html body.nexa-v153:has(.nexa-home) .topbar{background:#090c19e8!important;border-bottom:1px solid #303b61!important;box-shadow:0 12px 35px #0305108c!important;backdrop-filter:blur(18px)}
+  html body.nexa-v153:has(.nexa-home) .brand-mark{background:linear-gradient(145deg,#8fe0ff,#9184ff 62%,#d18bff)!important;color:#0d1222!important;border-color:#c0bcff68!important;box-shadow:0 0 25px #8877ff38!important}
+  html body.nexa-v153:has(.nexa-home) .brand-text span{color:#a397ff!important}
+  html body.nexa-v153:has(.nexa-home) .live-pill{background:#121c35!important;border-color:#394a76!important;color:#b9c9ff!important}
+  html body.nexa-v153:has(.nexa-home) .navlinks{background:#10182b!important;border-color:#303d60!important}
+  html body.nexa-v153:has(.nexa-home) .navlinks a:nth-child(1){--public-menu:#7acfff}
+  html body.nexa-v153:has(.nexa-home) .navlinks a:nth-child(2){--public-menu:#a99aff}
+  html body.nexa-v153:has(.nexa-home) .navlinks a:nth-child(3){--public-menu:#e89ed2}
+  html body.nexa-v153:has(.nexa-home) .navlinks a:nth-child(4){--public-menu:#6ed4df}
+  html body.nexa-v153:has(.nexa-home) .navlinks a:nth-child(5){--public-menu:#f0c77e}
+  html body.nexa-v153:has(.nexa-home) .navlinks a:hover,html body.nexa-v153:has(.nexa-home) .navlinks a.active{color:var(--public-menu)!important;background:color-mix(in srgb,var(--public-menu) 12%,#11192d)!important}
+  html body.nexa-v153:has(.nexa-home) .nexa-home{--home-border:#354267!important;--home-panel:#121a30!important;--home-muted:#aab7d2!important;color:#f2f4ff!important}
+  html body.nexa-v153:has(.nexa-home) .nexa-home::before{background:radial-gradient(ellipse at 18% 44%,#8069ff2b,transparent 44%),radial-gradient(ellipse at 82% 18%,#51b7ff20,transparent 40%)!important}
+  html body.nexa-v153:has(.nexa-home) .home-eyebrow,html body.nexa-v153:has(.nexa-home) .home-preview-title small{color:#b4a8ff!important}
+  html body.nexa-v153:has(.nexa-home) .home-eyebrow i{background:#8c7dff!important;box-shadow:0 0 0 4px #8c7dff24!important}
+  html body.nexa-v153:has(.nexa-home) .home-copy h1 span{color:#9e91ff!important}
+  html body.nexa-v153:has(.nexa-home) .home-copy>p{color:#aab6d0!important}
+  html body.nexa-v153:has(.nexa-home) .home-primary{background:linear-gradient(130deg,#a795ff,#6f81f5)!important;border-color:#a59bff!important;color:#0b1021!important;box-shadow:0 10px 28px #756ef144!important}
+  html body.nexa-v153:has(.nexa-home) .home-secondary{border-color:#46567e!important;background:linear-gradient(135deg,#151e34,#121a2d)!important;color:#e3eaff!important}
+  html body.nexa-v153:has(.nexa-home) .home-preview{border-color:#3a4b73!important;background:radial-gradient(550px 240px at 90% -8%,#6658d928,transparent 72%),linear-gradient(145deg,#141e35,#0f1729)!important;box-shadow:0 28px 75px #030611a8,0 0 0 1px #8b8cff12!important}
+  html body.nexa-v153:has(.nexa-home) .home-preview>header{border-color:#303f61!important;background:#121b30!important}
+  html body.nexa-v153:has(.nexa-home) .home-brand-mark{border-color:#7180bd!important;background:linear-gradient(145deg,#263a60,#3b3269)!important;color:#c5c6ff!important}
+  html body.nexa-v153:has(.nexa-home) .home-online,html body.nexa-v153:has(.nexa-home) .home-live-dot{color:#8ad9e8!important}
+  html body.nexa-v153:has(.nexa-home) .home-online i,html body.nexa-v153:has(.nexa-home) .home-live-dot i,html body.nexa-v153:has(.nexa-home) .home-service i{background:#6dd5dc!important;box-shadow:0 0 11px #6dd5dc8c!important}
+  html body.nexa-v153:has(.nexa-home) .home-preview-body>nav{border-color:#2e3e61!important;background:#0d1629!important;color:#9eaccb!important}
+  html body.nexa-v153:has(.nexa-home) .home-preview-body>nav b{background:#1b2750!important;color:#cbc7ff!important}
+  html body.nexa-v153:has(.nexa-home) .home-metrics>div{border-color:#303f62!important;background:linear-gradient(145deg,#1a2741,#141f35)!important}
+  html body.nexa-v153:has(.nexa-home) .home-metrics>div:nth-child(4n+1){border-top-color:#88cfff!important}
+  html body.nexa-v153:has(.nexa-home) .home-metrics>div:nth-child(4n+2){border-top-color:#aa9aff!important}
+  html body.nexa-v153:has(.nexa-home) .home-metrics>div:nth-child(4n+3){border-top-color:#e49ed0!important}
+  html body.nexa-v153:has(.nexa-home) .home-metrics>div:nth-child(4n){border-top-color:#f0c77e!important}
+  html body.nexa-v153:has(.nexa-home) .home-metrics small{color:#a6b3cd!important}
+  html body.nexa-v153:has(.nexa-home) .home-metrics strong{color:#f1f3ff!important}
+  html body.nexa-v153:has(.nexa-home) .home-service{border-color:#2c3b5d!important;color:#a6b5d0!important}
+  html body.nexa-v153:has(.nexa-home) .home-service b{color:#c7d5f3!important}
+  html body.nexa-v153:has(.nexa-home) .home-feature{border-color:#354267!important;background:linear-gradient(145deg,#141d33,#10182b)!important;box-shadow:0 12px 33px #03061465!important}
+  html body.nexa-v153:has(.nexa-home) .home-feature:nth-child(4n+1){border-top-color:#a092ff!important}
+  html body.nexa-v153:has(.nexa-home) .home-feature:nth-child(4n+2){border-top-color:#75cfff!important}
+  html body.nexa-v153:has(.nexa-home) .home-feature:nth-child(4n+3){border-top-color:#df97ca!important}
+  html body.nexa-v153:has(.nexa-home) .home-feature:nth-child(4n){border-top-color:#edc477!important}
+  html body.nexa-v153:has(.nexa-home) .home-feature-icon{background:#242952!important;border-color:#565b9d!important;color:#b6adff!important}
+  html body.nexa-v153:has(.nexa-home) .home-feature:nth-child(4n+2) .home-feature-icon{background:#163045!important;border-color:#36738a!important;color:#8ce0f0!important}
+  html body.nexa-v153:has(.nexa-home) .home-feature:nth-child(4n+3) .home-feature-icon{background:#32213b!important;border-color:#714c83!important;color:#edaae0!important}
+  html body.nexa-v153:has(.nexa-home) .home-feature:nth-child(4n) .home-feature-icon{background:#332b20!important;border-color:#705c37!important;color:#f2d394!important}
+  html body.nexa-v153:has(.nexa-home) .home-feature h3{color:#f0f3ff!important}
+  html body.nexa-v153:has(.nexa-home) .home-feature p{color:#a7b5cf!important}
+  html body.nexa-v153:has(.nexa-home) .home-support{border-color:#465487!important;background:radial-gradient(540px 170px at 88% 0,#6475e533,transparent 70%),linear-gradient(112deg,#151e36,#13203b 72%)!important;box-shadow:0 19px 50px #03061180!important}
+  html body.nexa-v153:has(.nexa-home) .home-support-mark{border-color:#5c69a8!important;background:linear-gradient(145deg,#343b78,#243c65)!important;color:#d4d2ff!important}
+  html body.nexa-v153:has(.nexa-home) .home-support-kicker{color:#a9a4ff!important}
+  html body.nexa-v153:has(.nexa-home) .home-support h2{color:#f0f2ff!important}
+  html body.nexa-v153:has(.nexa-home) .home-support p{color:#aab8d2!important}
+  html body.nexa-v153:has(.nexa-home) .home-support-button{border-color:#7c94ff!important;background:linear-gradient(130deg,#879cff,#5f74ed)!important;color:#090f21!important;box-shadow:0 9px 28px #6576ee55!important}
+  html body.nexa-v153:has(.nexa-home) .home-footer{border-color:#303f61!important;color:#8f9db8!important}
+  html body.nexa-v153:has(.nexa-home) .home-footer a{color:#b7c7e7!important}
+  html body.nexa-v153:has(.nexa-home) .home-feature:hover{transform:translateY(-4px)!important}
+  @media(max-width:700px){html body.nexa-v153:has(.nexa-home) .home-support{grid-template-columns:auto minmax(0,1fr)!important}html body.nexa-v153:has(.nexa-home) .home-support-button{grid-column:1/-1!important;width:100%!important}}
+  @media(prefers-reduced-motion:reduce){html body.nexa-v153:has(.nexa-home) .nexa-home::before,html body.nexa-v153:has(.nexa-home) .home-copy,html body.nexa-v153:has(.nexa-home) .home-preview,html body.nexa-v153:has(.nexa-home) .home-support{animation:none!important}}
   </style>`;
   return layout(en ? 'Home' : 'Kezdőlap', content, session, null, language);
 }
