@@ -2003,7 +2003,9 @@ function ownerCanSeeGuild(userId, guildId, settings = getOwnerSettings()) {
   if(isBotOwner(id))return true;
   if(!settings.ownerUsers?.includes(id))return false;
   const allowed=settings.ownerGuildAccess?.[id];
-  return !Array.isArray(allowed)||allowed.includes(serverId);
+  if(Array.isArray(allowed)&&!allowed.includes(serverId))return false;
+  if(settings.ownerSelfVisibility?.[id]===true&&Array.isArray(settings.ownerSelfGuildAccess?.[id]))return settings.ownerSelfGuildAccess[id].includes(serverId);
+  return true;
 }
 
 async function manageableGuilds(client, session) {
@@ -2120,6 +2122,14 @@ async function ownerDashboard(client, session, saved = false, options = {}) {
     const visible=!Array.isArray(allowed)||allowed.includes(guildId);
     return `<option value="${escapeHtml(id)}">${escapeHtml(label)} · ${visible?'látja':'rejtve'}</option>`;
   }).join('')||'<option value="" selected>Nincs még delegált Owner</option>';
+  const selfVisibilityPanel = !isBotOwner(session.user.id) && settings.ownerSelfVisibility?.[session.user.id] === true ? (() => {
+    const allowedIds=settings.ownerGuildAccess?.[session.user.id];
+    const candidates=[...client.guilds.cache.values()].filter((guild)=>!Array.isArray(allowedIds)||allowedIds.includes(guild.id));
+    const selectedIds=settings.ownerSelfGuildAccess?.[session.user.id];
+    const selected=new Set(Array.isArray(selectedIds)?selectedIds:candidates.map((guild)=>guild.id));
+    const choices=candidates.map((guild)=>`<label class="owner-access-server"><input type="checkbox" name="guild_ids" value="${escapeHtml(guild.id)}"${selected.has(guild.id)?' checked':''}><span>${escapeHtml(guild.name)}<small>${escapeHtml(guild.id)}</small></span></label>`).join('');
+    return `<details class="card section owner-self-visibility"><summary><strong>Saját szerverlista beállítása</strong><span class="muted">Válaszd ki, mely engedélyezett szervereket szeretnéd látni.</span></summary><form method="post" action="/owner/self-visibility"><input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}"><div class="owner-access-server-list" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px;max-height:300px;overflow:auto;padding:8px;border:1px solid var(--line);border-radius:12px;margin:12px 0">${choices||'<p class="muted">A fő Owner még nem engedélyezett szervert.</p>'}</div><button class="btn" type="submit">Saját szerverlista mentése</button></form></details>`;
+  })() : '';
   let serverCards = visibleGuilds.length ? visibleGuilds.map((guild) => {
     const activeModules = Object.entries(getGuildConfig(guild.id).modules)
       .filter(([key, enabled]) => key !== 'bvi' && enabled)
@@ -2171,7 +2181,7 @@ async function ownerDashboard(client, session, saved = false, options = {}) {
     const savedGuildIds=settings.ownerGuildAccess?.[user.id];
     const visibleGuildIds=new Set(Array.isArray(savedGuildIds)?savedGuildIds:guilds.map((guild)=>guild.id));
     const guildChecks=guilds.map((guild)=>`<label class="owner-access-server"><input type="checkbox" name="guild_ids" value="${escapeHtml(guild.id)}"${visibleGuildIds.has(guild.id)?' checked':''}><span>${escapeHtml(guild.name)}<small>${escapeHtml(guild.id)}</small></span></label>`).join('');
-    return `<article class="card"><h3>${escapeHtml(user.label)}</h3><p class="muted">Owner-kezelő • ${escapeHtml(user.id)}</p><form method="post" action="/owner/access/servers"><input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}"><input type="hidden" name="owner_id" value="${escapeHtml(user.id)}"><div class="owner-access-server-list" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px;max-height:300px;overflow:auto;padding:8px;border:1px solid var(--line);border-radius:12px">${guildChecks||'<p class="muted">A bot jelenleg nincs szerveren.</p>'}</div><button class="btn green" type="submit">Látható szerverek mentése</button></form><form method="post" action="/owner/access/remove" style="margin-top:10px"><input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}"><input type="hidden" name="owner_id" value="${escapeHtml(user.id)}"><button class="btn secondary" type="submit">Owner-hozzáférés elvétele</button></form></article>`;
+    return `<article class="card"><h3>${escapeHtml(user.label)}</h3><p class="muted">Owner-kezelő • ${escapeHtml(user.id)}</p><form method="post" action="/owner/access/servers"><input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}"><input type="hidden" name="owner_id" value="${escapeHtml(user.id)}"><label class="owner-self-visibility-option" style="display:flex;align-items:flex-start;gap:10px;margin:12px 0;padding:12px;border:1px solid var(--line);border-radius:10px"><input type="checkbox" name="self_visibility_enabled" value="1"${settings.ownerSelfVisibility?.[user.id]===true?' checked':''}><span><strong>Engedélyezem, hogy ez az Owner maga állítsa a saját szerverlistáját</strong><small style="display:block;color:var(--muted);margin-top:4px">Csak a lent kijelölt szerverek közül választhat.</small></span></label><div class="owner-access-server-list" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px;max-height:300px;overflow:auto;padding:8px;border:1px solid var(--line);border-radius:12px">${guildChecks||'<p class="muted">A bot jelenleg nincs szerveren.</p>'}</div><button class="btn green" type="submit">Látható szerverek mentése</button></form><form method="post" action="/owner/access/remove" style="margin-top:10px"><input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}"><input type="hidden" name="owner_id" value="${escapeHtml(user.id)}"><button class="btn secondary" type="submit">Owner-hozzáférés elvétele</button></form></article>`;
   }).join('') : '<p class="muted">Nincs további owner-kezelő.</p>';
   const ownerManagement=isBotOwner(session.user.id)?`<section class="card section"><div class="section-kicker">Owner-hozzáférések</div><h2 class="section-title">Szerverenkénti láthatóság</h2><p class="muted">Válaszd ki, mely NEXA-szervereket láthatja az adott Owner-kezelő az Owner Centerben. Az új kezelő csak a kijelölt szervereket kapja meg.</p><form method="post" action="/owner/access"><input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}"><div class="field-grid"><div><label for="owner_id">Owner Discord felhasználói azonosító</label><input id="owner_id" name="owner_id" type="text" inputmode="numeric" maxlength="22" placeholder="Például: 123456789012345678" required></div></div><div class="owner-access-server-list" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px;max-height:300px;overflow:auto;padding:8px;border:1px solid var(--line);border-radius:12px">${guilds.map((guild)=>`<label class="owner-access-server"><input type="checkbox" name="guild_ids" value="${escapeHtml(guild.id)}"><span>${escapeHtml(guild.name)}<small>${escapeHtml(guild.id)}</small></span></label>`).join('')||'<p class="muted">A bot jelenleg nincs szerveren.</p>'}</div><button class="btn green" type="submit">Owner hozzáadása a kijelölt szerverekhez</button></form><div class="grid" style="margin-top:18px">${ownerCards}</div></section>`:'';
 
@@ -2283,6 +2293,7 @@ ${ownerManagement}
   const accessPanel = section('<section class="card section"><div class="section-kicker">SAJÁT OWNER CENTER', '<div id="audit"');
   const auditPanel = section('<div id="audit"', '<div id="servers"');
   let serversPanel = content.slice(content.indexOf('<div id="servers"'));
+  serversPanel = selfVisibilityPanel + serversPanel;
   serversPanel = serversPanel.replace('<form class="owner-search" method="get" action="/owner">', '<form class="owner-search" method="get" action="/owner"><input type="hidden" name="view" value="servers">');
   serversPanel = serversPanel.replace(/href="\/owner"/g, 'href="/owner?view=servers"');
   const quickActions = `<section class="owner-overview-grid"><div class="owner-overview-lead"><span class="section-kicker">HÁLÓZATI KÉP</span><strong>${guilds.length} szerver · ${members.toLocaleString('hu-HU')} tag</strong><p>${proCount} Pro és ${ultimateCount} Ultimate csomag aktív.</p><a class="btn" href="/owner?view=servers">Szerverhálózat megnyitása →</a></div><div class="owner-shortcut-list"><a href="/owner?view=system"><span>01 / Üzemeltetés</span><b>Élő rendszerállapot →</b></a><a href="/owner?view=plans"><span>02 / Előfizetés</span><b>Csomagok és számlák →</b></a><a href="/owner?view=audit"><span>03 / Biztonság</span><b>Hibák és audit →</b></a><a href="/owner?view=activity"><span>04 / Aktivitás</span><b>Szerverenkénti NEXA-használat →</b></a></div></section>`;
@@ -4528,18 +4539,36 @@ async function handleRequest(client, request, response, healthProvider = null) {
         if(!ownerUsers.has(ownerId))return sendHtml(response,404,errorPage('Owner nem található','Ez a felhasználó nem delegált Owner-kezelő.',session));
         ownerUsers.delete(ownerId);
         const ownerGuildAccess={...(settings.ownerGuildAccess||{})};delete ownerGuildAccess[ownerId];
-        await setOwnerSettings({...settings,ownerAclEnabled:ownerUsers.size>0,ownerUsers:[...ownerUsers],ownerGuildAccess});
+        const ownerSelfVisibility={...(settings.ownerSelfVisibility||{})};delete ownerSelfVisibility[ownerId];
+        const ownerSelfGuildAccess={...(settings.ownerSelfGuildAccess||{})};delete ownerSelfGuildAccess[ownerId];
+        await setOwnerSettings({...settings,ownerAclEnabled:ownerUsers.size>0,ownerUsers:[...ownerUsers],ownerGuildAccess,ownerSelfVisibility,ownerSelfGuildAccess});
         await recordAudit('owner_access_remove',{actorId:session.user.id,targetId:ownerId});
       }else{
         const selectedGuildIds=[...new Set(form.getAll('guild_ids').map((value)=>String(value||'').trim()).filter(Boolean))];
         if(selectedGuildIds.some((id)=>!/^\d{16,22}$/.test(id)||!client.guilds.cache.has(id)))return sendHtml(response,400,errorPage('Érvénytelen szerver','Csak olyan szervert választhatsz, amelyen a NEXA jelenleg jelen van.',session));
         if(url.pathname==='/owner/access/servers'&&!ownerUsers.has(ownerId))return sendHtml(response,404,errorPage('Owner nem található','Előbb add hozzá a felhasználót Owner-kezelőként.',session));
         const ownerGuildAccess={...(settings.ownerGuildAccess||{}),[ownerId]:selectedGuildIds};
+        const ownerSelfVisibility={...(settings.ownerSelfVisibility||{}),[ownerId]:form.get('self_visibility_enabled')==='1'};
         if(url.pathname==='/owner/access')ownerUsers.add(ownerId);
-        await setOwnerSettings({...settings,ownerAclEnabled:true,ownerUsers:[...ownerUsers],ownerGuildAccess});
+        await setOwnerSettings({...settings,ownerAclEnabled:true,ownerUsers:[...ownerUsers],ownerGuildAccess,ownerSelfVisibility});
         await recordAudit(url.pathname==='/owner/access'?'owner_access_add':'owner_server_visibility_update',{actorId:session.user.id,targetId:ownerId,metadata:{guildCount:selectedGuildIds.length}});
       }
       return redirect(response,'/owner?view=access&saved=1');
+    }
+    if(request.method==='POST'&&url.pathname==='/owner/self-visibility'){
+      const form=await readBody(request);
+      if(form.get('csrf')!==session.csrf)return sendHtml(response,403,errorPage('Lejárt munkamenet','Frissítsd az oldalt.',session));
+      const settings=getOwnerSettings();
+      const ownerId=String(session.user.id||'');
+      if(!settings.ownerUsers?.includes(ownerId)||settings.ownerSelfVisibility?.[ownerId]!==true)return sendHtml(response,403,errorPage('Nincs jogosultság','A fő Owner nem engedélyezte a saját szerverlista beállítását.',session));
+      const selectedGuildIds=[...new Set(form.getAll('guild_ids').map((value)=>String(value||'').trim()).filter(Boolean))];
+      const allowedIds=settings.ownerGuildAccess?.[ownerId];
+      const allowedGuildIds=new Set(Array.isArray(allowedIds)?allowedIds:[...client.guilds.cache.keys()]);
+      if(selectedGuildIds.some((id)=>!/^d{16,22}$/.test(id)||!client.guilds.cache.has(id)||!allowedGuildIds.has(id)))return sendHtml(response,400,errorPage('Érvénytelen szerver','Csak a fő Owner által engedélyezett szervereket választhatod.',session));
+      const ownerSelfGuildAccess={...(settings.ownerSelfGuildAccess||{}),[ownerId]:selectedGuildIds};
+      await setOwnerSettings({...settings,ownerSelfGuildAccess});
+      await recordAudit('owner_self_server_visibility_update',{actorId:session.user.id,targetId:ownerId,metadata:{guildCount:selectedGuildIds.length}});
+      return redirect(response,'/owner?view=servers&saved=1');
     }
     if (request.method === 'POST' && url.pathname === '/owner/global') {
       if(!isBotOwner(session.user.id))return sendHtml(response,403,errorPage('Fő owner jogosultság szükséges','A globális beállításokat csak a fő owner módosíthatja.',session));

@@ -12,6 +12,9 @@ const subscriptionCache = new Map();
 let ownerSettings = {
   aiAllowedUsers: [],
   ownerUsers: [],
+  ownerGuildAccess: {},
+  ownerSelfVisibility: {},
+  ownerSelfGuildAccess: {},
   rpGuilds: [],
   blacklistedUsers: [],
   blacklistedGuilds: [],
@@ -211,11 +214,27 @@ function sanitizeOwnerSettings(input = {}) {
       if(id&&ownerUsers.includes(id))ownerGuildAccess[id]=ids(guildIds,5000);
     }
   }
+  const ownerSelfVisibility={};
+  if(input.ownerSelfVisibility&&typeof input.ownerSelfVisibility==='object'&&!Array.isArray(input.ownerSelfVisibility)){
+    for(const [ownerId,enabled] of Object.entries(input.ownerSelfVisibility).slice(0,25)){
+      const id=sanitizeId(ownerId);
+      if(id&&ownerUsers.includes(id))ownerSelfVisibility[id]=enabled===true;
+    }
+  }
+  const ownerSelfGuildAccess={};
+  if(input.ownerSelfGuildAccess&&typeof input.ownerSelfGuildAccess==='object'&&!Array.isArray(input.ownerSelfGuildAccess)){
+    for(const [ownerId,guildIds] of Object.entries(input.ownerSelfGuildAccess).slice(0,25)){
+      const id=sanitizeId(ownerId);
+      if(id&&ownerUsers.includes(id))ownerSelfGuildAccess[id]=ids(guildIds,5000);
+    }
+  }
   return {
     aiAllowedUsers: ids(input.aiAllowedUsers),
     ownerAclEnabled,
     ownerUsers,
     ownerGuildAccess,
+    ownerSelfVisibility,
+    ownerSelfGuildAccess,
     rpGuilds: ids(input.rpGuilds, 250),
     blacklistedUsers: ids(input.blacklistedUsers, 5000),
     blacklistedGuilds: ids(input.blacklistedGuilds, 5000),
