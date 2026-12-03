@@ -446,7 +446,19 @@ async function submitBillingForm(form,event){
     form.dataset.submitting='0';button.disabled=false;button.classList.remove('is-loading');button.textContent=original;billingError(form,message);toast(message,'warn',8000);
   }finally{clearTimeout(timeout);}
 }
-document.addEventListener('DOMContentLoaded',()=>{markNavigation();focusRequestedField();wireSidebar();wireModuleStates();wireBtkSearch();qsa('form[data-smart-settings]').forEach((form)=>{wireDraft(form);form.addEventListener('submit',(event)=>{if(!validateSettings(form)){event.preventDefault();return;}const state=qs('[data-draft-state]',form);if(state){state.textContent=document.documentElement.lang==='hu'?'Mentés…':'Saving…';state.classList.remove('unsaved');}});});wireTicketPanelTypes();wireTicketDefaults();qsa('form[data-billing-form]').forEach((form)=>form.addEventListener('submit',(event)=>submitBillingForm(form,event)));if(new URLSearchParams(location.search).get('saved')==='1')toast(document.documentElement.lang==='hu'?'A beállítások sikeresen mentve.':'Settings saved successfully.','success');qsa('[data-live-support]').forEach((root)=>{refreshSupport(root);setInterval(()=>refreshSupport(root),1800);});});
+function wireHomeDemo(){
+  const demo=qs('[data-home-demo]');
+  if(!demo)return;
+  const buttons=qsa('[data-demo-index]',demo);
+  const panels=qsa('[data-demo-panel]',demo);
+  for(const [index,button] of buttons.entries()){
+    button.addEventListener('click',()=>{
+      buttons.forEach((item,position)=>item.setAttribute('aria-pressed',String(position===index)));
+      panels.forEach((panel,position)=>{panel.hidden=position!==index;});
+    });
+  }
+}
+document.addEventListener('DOMContentLoaded',()=>{markNavigation();focusRequestedField();wireSidebar();wireHomeDemo();wireModuleStates();wireBtkSearch();qsa('form[data-smart-settings]').forEach((form)=>{wireDraft(form);form.addEventListener('submit',(event)=>{if(!validateSettings(form)){event.preventDefault();return;}const state=qs('[data-draft-state]',form);if(state){state.textContent=document.documentElement.lang==='hu'?'Mentés…':'Saving…';state.classList.remove('unsaved');}});});wireTicketPanelTypes();wireTicketDefaults();qsa('form[data-billing-form]').forEach((form)=>form.addEventListener('submit',(event)=>submitBillingForm(form,event)));if(new URLSearchParams(location.search).get('saved')==='1')toast(document.documentElement.lang==='hu'?'A beállítások sikeresen mentve.':'Settings saved successfully.','success');qsa('[data-live-support]').forEach((root)=>{refreshSupport(root);setInterval(()=>refreshSupport(root),1800);});});
 window.addEventListener('hashchange',markNavigation);
 })();`;
 }
@@ -776,15 +788,16 @@ function layout(title, content, session = null, branding = null, language = null
   ));
   const pageLanguage = (language || session?.language || 'en') === 'hu' ? 'hu' : 'en';
   const isGuildSettingsPage = content.includes('class="guild-settings');
-  const redesignShell = Boolean(user);
+  const publicPaths = { home: '/', platform: '/platform', commands: '/commands', subscriptions: '/subscriptions', guide: '/tudaskozpont', privacy: '/privacy', terms: '/terms' };
+  const publicPath = publicPaths[activePage];
+  const redesignShell = Boolean(user && !publicPath);
   const homeUrl = pageLanguage === 'en' ? '/?lang=en' : '/';
   const platformUrl = pageLanguage === 'en' ? '/platform?lang=en' : '/platform';
   const commandsUrl = pageLanguage === 'en' ? '/commands?lang=en' : '/commands';
   const pricingUrl = pageLanguage === 'en' ? '/subscriptions?lang=en' : '/subscriptions';
   const guideUrl = pageLanguage === 'en' ? '/tudaskozpont?lang=en' : '/tudaskozpont';
   const privacyUrl = pageLanguage === 'en' ? '/privacy?lang=en' : '/privacy';
-  const publicLocalizedPath = activePage === 'platform' ? '/platform' : activePage === 'commands' ? '/commands' : activePage === 'subscriptions' ? '/subscriptions' : activePage === 'guide' ? '/tudaskozpont' : activePage === 'privacy' ? '/privacy' : activePage === 'terms' ? '/terms' : '/';
-  const localizedPath = user && session?.currentPath ? session.currentPath : publicLocalizedPath;
+  const localizedPath = publicPath || session?.currentPath || '/';
   const huUrl = `/language?lang=hu&return=${encodeURIComponent(localizedPath)}`;
   const enUrl = `/language?lang=en&return=${encodeURIComponent(localizedPath)}`;
   const navClass = (key) => activePage === key ? ' class="active" aria-current="page"' : '';
@@ -794,7 +807,6 @@ function layout(title, content, session = null, branding = null, language = null
   const guideLabel = pageLanguage === 'en' ? 'Knowledge Base' : 'Tudásközpont';
   const privacyLabel = pageLanguage === 'en' ? 'Privacy' : 'Adatvédelem';
   const loginLabel = pageLanguage === 'en' ? 'Sign in' : 'Belépés';
-  const scrollRestoreScript = `<script>(()=>{try{const key='nexa-scroll:'+location.pathname;if('scrollRestoration'in history)history.scrollRestoration='manual';const restore=()=>{const saved=sessionStorage.getItem(key);if(saved===null)return;const y=Number(saved);if(Number.isFinite(y))window.scrollTo(0,y)};window.addEventListener('pageshow',event=>{if(!event.persisted)requestAnimationFrame(restore)},{once:true});let timer;window.addEventListener('scroll',()=>{clearTimeout(timer);timer=setTimeout(()=>sessionStorage.setItem(key,String(window.scrollY)),80)},{passive:true});window.addEventListener('pagehide',()=>sessionStorage.setItem(key,String(window.scrollY)));document.addEventListener('submit',()=>sessionStorage.setItem(key,String(window.scrollY)),true)}catch(_){}})();</script>`;
   const currentPath = String(session?.currentPath || '');
   const currentGuildMatch = currentPath.match(/^\/dashboard\/guild\/(\d{16,22})(?:\/([a-z0-9-]+))?/i);
   const activeGuildId = currentGuildMatch?.[1] || null;
@@ -1135,7 +1147,13 @@ html body.nexa-v153 .home-feature:nth-child(3n+1){border-top:2px solid #6382e6}
 html body.nexa-v153 .home-feature:nth-child(3n+2){border-top:2px solid #9c79e4}
 html body.nexa-v153 .home-feature:nth-child(3n){border-top:2px solid #54aecf}
 @media(min-width:1050px){html body.nexa-v153 .home-features .home-feature:first-child{grid-column:span 2}}
-</style></head><body data-session-user="${escapeHtml(user?.id||'')}" class="nexa-v153 ${ownerView ? 'owner-mode' : ''}${isGuildSettingsPage ? ' nexa-settings-page' : ''}${redesignShell ? ' app-redesign-v26' : ''}${activePage ? ` page-${escapeHtml(activePage)}` : ''}"><header class="topbar${redesignShell ? ' v2-topbar' : ''}"><div class="topbar-inner">${user ? `<button class="sidebar-toggle" type="button" data-sidebar-toggle aria-controls="workspace-navigation" aria-expanded="false" aria-label="${pageLanguage === 'en' ? 'Menu' : 'Menü'}">☰</button>` : ``}<a class="brand" href="${homeUrl}"><span class="brand-mark">N</span><span class="brand-text">Nexa<span>Bot</span></span></a>${redesignShell ? `<div class="v2-top-context"><span>${ownerView ? 'NEXA / OWNER OPERATIONS' : activeGuildId ? 'NEXA / SERVER CONTROL' : 'NEXA / WORKSPACE'}</span><strong>${escapeHtml(currentGuild?.name || (ownerView ? 'Owner Center' : title))}</strong></div>` : ''}<a class="live-pill" href="/health">NEXA · SYSTEM STATUS</a><nav class="navlinks" aria-label="${pageLanguage === 'en' ? 'Main navigation' : 'Fő navigáció'}"><a${navClass('platform')} href="${platformUrl}">${platformLabel}</a><a${navClass('commands')} href="${commandsUrl}">${commandsLabel}</a><a${navClass('subscriptions')} href="${pricingUrl}">${pricingLabel}</a><a${navClass('guide')} href="${guideUrl}">${guideLabel}</a><a${navClass('privacy')} href="${privacyUrl}">${privacyLabel}</a></nav><div class="spacer"></div>${localeSwitcher}${userMenu}</div></header>${user ? (redesignShell ? `<div class="v2-app"><aside class="sidebar v2-sidebar" id="workspace-navigation"><div class="v2-sidebar-head"><span class="v2-sidebar-mark">N</span><div><strong>${ownerView ? 'Owner Operations' : currentGuild?.name || (pageLanguage === 'en' ? 'Workspace' : 'Munkaterület')}</strong><small>${ownerView ? 'SYSTEM CONTROL' : activeGuildId || 'NEXA COMMAND DECK'}</small></div></div><div class="v2-sidebar-nav">${sidebarNavigation}</div><div class="v2-sidebar-foot"><span class="v2-online-indicator"></span><span>${pageLanguage === 'en' ? 'NEXA services operational' : 'NEXA szolgáltatások működnek'}</span></div></aside><main class="workspace-main">${activePage === 'server-picker' || activePage === 'owner-workspace' || isGuildSettingsPage ? '' : `<header class="workspace-heading"><div><div class="workspace-overline">${ownerView ? 'OWNER CENTER' : activeGuildId ? 'SERVER WORKSPACE' : 'NEXA DASHBOARD'}</div><h1>${escapeHtml(title)}</h1><p>${ownerView ? (pageLanguage === 'en' ? 'System overview, service health and administration.' : 'Rendszeráttekintés, szolgáltatásállapot és adminisztráció.') : activeGuildId ? (pageLanguage === 'en' ? 'Manage this Discord server from one workspace.' : 'A Discord-szerver kezelése egyetlen munkafelületről.') : (pageLanguage === 'en' ? 'Your servers, account and NEXA tools.' : 'Szervereid, fiókod és NEXA eszközeid.')}</p></div><a class="workspace-status" href="/health"><i></i>${pageLanguage === 'en' ? 'Systems online' : 'Rendszerek online'} <span>></span></a></header>`}<div class="workspace-content">${content}</div></main></div>` : `<div class="app"><aside class="sidebar">${sidebarNavigation}<div class="footer-note">${escapeHtml(productName)}<br><span class="footer-release">NEXA 5.0 Next Generation • build 25.8.4</span></div></aside><main><div class="contextbar"><span>NEXA</span><b>›</b><span>${ownerView ? 'OWNER' : 'CONTROL'}</span><b>›</b><strong data-current-location>${escapeHtml(title)}</strong></div>${content}</main></div>`) : `<main class="public-main">${content}</main>`}<dialog id="n5-palette"><div class="n5-tools"><h2>${pageLanguage==='en'?'Find anything':'Keresés'}</h2><button type="button" class="btn secondary" data-n5-search-close>×</button></div><input type="search" aria-label="Search"><div class="n5-search-results" data-search-results></div></dialog><script src="/assets/nexa-dashboard.js" defer></script><script src="/assets/nexa-next.js" defer></script>${scrollRestoreScript}<style id="nexa-final-design">
+</style></head><body data-session-user="${escapeHtml(user?.id||'')}" class="nexa-v153 ${publicPath ? 'public-site' : ''} ${ownerView ? 'owner-mode' : ''}${isGuildSettingsPage ? ' nexa-settings-page' : ''}${redesignShell ? ' app-redesign-v26' : ''}${activePage ? ` page-${escapeHtml(activePage)}` : ''}"><header class="topbar${redesignShell ? ' v2-topbar' : ''}"><div class="topbar-inner">${redesignShell ? `<button class="sidebar-toggle" type="button" data-sidebar-toggle aria-controls="workspace-navigation" aria-expanded="false" aria-label="${pageLanguage === 'en' ? 'Menu' : 'Menü'}">☰</button>` : ``}<a class="brand" href="${homeUrl}"><span class="brand-mark">N</span><span class="brand-text">Nexa<span>Bot</span></span></a>${redesignShell ? `<div class="v2-top-context"><span>${ownerView ? 'NEXA / OWNER OPERATIONS' : activeGuildId ? 'NEXA / SERVER CONTROL' : 'NEXA / WORKSPACE'}</span><strong>${escapeHtml(currentGuild?.name || (ownerView ? 'Owner Center' : title))}</strong></div>` : ''}<a class="live-pill" href="/health">NEXA · SYSTEM STATUS</a><nav class="navlinks" aria-label="${pageLanguage === 'en' ? 'Main navigation' : 'Fő navigáció'}"><a${navClass('platform')} href="${platformUrl}">${platformLabel}</a><a${navClass('commands')} href="${commandsUrl}">${commandsLabel}</a><a${navClass('subscriptions')} href="${pricingUrl}">${pricingLabel}</a><a${navClass('guide')} href="${guideUrl}">${guideLabel}</a><a${navClass('privacy')} href="${privacyUrl}">${privacyLabel}</a></nav><div class="spacer"></div>${localeSwitcher}${userMenu}</div></header>${redesignShell ? `<div class="v2-app"><aside class="sidebar v2-sidebar" id="workspace-navigation"><div class="v2-sidebar-head"><span class="v2-sidebar-mark">N</span><div><strong>${ownerView ? 'Owner Operations' : currentGuild?.name || (pageLanguage === 'en' ? 'Workspace' : 'Munkaterület')}</strong><small>${ownerView ? 'SYSTEM CONTROL' : activeGuildId || 'NEXA COMMAND DECK'}</small></div></div><div class="v2-sidebar-nav">${sidebarNavigation}</div><div class="v2-sidebar-foot"><span class="v2-online-indicator"></span><span>${pageLanguage === 'en' ? 'NEXA services operational' : 'NEXA szolgáltatások működnek'}</span></div></aside><main class="workspace-main">${activePage === 'server-picker' || activePage === 'owner-workspace' || isGuildSettingsPage ? '' : `<header class="workspace-heading"><div><div class="workspace-overline">${ownerView ? 'OWNER CENTER' : activeGuildId ? 'SERVER WORKSPACE' : 'NEXA DASHBOARD'}</div><h1>${escapeHtml(title)}</h1><p>${ownerView ? (pageLanguage === 'en' ? 'System overview, service health and administration.' : 'Rendszeráttekintés, szolgáltatásállapot és adminisztráció.') : activeGuildId ? (pageLanguage === 'en' ? 'Manage this Discord server from one workspace.' : 'A Discord-szerver kezelése egyetlen munkafelületről.') : (pageLanguage === 'en' ? 'Your servers, account and NEXA tools.' : 'Szervereid, fiókod és NEXA eszközeid.')}</p></div><a class="workspace-status" href="/health"><i></i>${pageLanguage === 'en' ? 'Systems online' : 'Rendszerek online'} <span>></span></a></header>`}<div class="workspace-content">${content}</div></main></div>` : `<main class="public-main">${content}</main>${publicPath ? `<footer class="public-site-foot">
+<span>NEXA Bot</span>
+<nav aria-label="${pageLanguage === 'en' ? 'Footer navigation' : 'Lábléc navigáció'}">
+<a href="${privacyUrl}">${privacyLabel}</a>
+<a href="/terms?lang=${pageLanguage}">${pageLanguage === 'en' ? 'Terms' : 'Feltételek'}</a>
+<a href="https://discord.gg/6fjQFAVqNz" target="_blank" rel="noopener noreferrer">NEXA Support</a>
+</nav></footer>` : ''}`}<dialog id="n5-palette"><div class="n5-tools"><h2>${pageLanguage==='en'?'Find anything':'Keresés'}</h2><button type="button" class="btn secondary" data-n5-search-close>×</button></div><input type="search" aria-label="Search"><div class="n5-search-results" data-search-results></div></dialog><script src="/assets/nexa-dashboard.js?v=public-start" defer></script><script src="/assets/nexa-next.js" defer></script><style id="nexa-final-design">
 /* NEXA NIGHTSHIFT — full product redesign */
 :root{--bg:#080b18;--panel:#0d1325;--card:#111a30;--card2:#17223b;--line:#293754;--text:#f4f6ff;--muted:#a3afca;--primary:#927cff;--accent:#70d5e8;--shadow:0 24px 70px #02040db3;color-scheme:dark}
 html{scroll-behavior:smooth;scrollbar-color:#58648a #090d1b}
@@ -1588,6 +1606,163 @@ body.nexa-v153.app-redesign-v26 .v2-sidebar-foot{font-size:11px;line-height:1.35
 html body.nexa-v153.page-owner-workspace .owner-command-hero{min-height:0;padding:clamp(16px,2.4vw,27px)}
 html body.nexa-v153.page-owner-workspace .owner-command-hero h1{font-size:clamp(27px,3vw,39px);line-height:1.13;margin:6px 0}
 html body.nexa-v153.page-owner-workspace .owner-workspace-nav a{min-height:44px;padding:7px 8px!important;white-space:normal;overflow-wrap:anywhere}
+html body.nexa-v153.public-site{
+  --site-ink:#eff3ff;--site-muted:#afbbd5;--site-edge:#303f62;--site-violet:#ae9cff;--site-cyan:#85d5f3;
+  color:var(--site-ink)!important;
+  background:radial-gradient(ellipse at 87% 2%,#20244c,transparent 37%),#0a0f20!important
+}
+html body.nexa-v153.public-site .topbar{
+  background:#0d1528f7!important;border-bottom:1px solid #293958!important
+}
+html body.nexa-v153.public-site .topbar-inner{max-width:1450px;margin:0 auto}
+html body.nexa-v153.public-site .topbar .navlinks{
+  background:#121d34!important;border-color:#2d3e60!important
+}
+html body.nexa-v153.public-site .topbar .navlinks a:is(:hover,.active){
+  background:#222d52!important;color:#d9d3ff!important
+}
+.public-site :is(.public-main,.public-site-foot){min-width:0}
+.public-site-foot{
+  display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px 24px;
+  max-width:1340px;margin:0 auto;padding:20px clamp(16px,4vw,48px) 25px;border-top:1px solid var(--site-edge);
+  color:var(--site-muted);font-size:14px
+}
+.public-site-foot nav{display:flex;flex-wrap:wrap;gap:8px 18px}
+.public-site-foot a{display:inline-flex;align-items:center;min-height:36px;color:#c3d1f6}
+.public-site-foot a:hover,.public-site-foot a:focus-visible{color:#fff}
+html body.nexa-v153.public-site.page-home .public-main{
+  max-width:1450px;padding:clamp(16px,3vw,42px) clamp(13px,4vw,56px) 40px!important;
+  animation:none
+}
+.nexa-start{display:grid;min-width:0;gap:clamp(32px,5vw,68px);color:var(--site-ink)}
+.nexa-start :is(h1,h2,h3,p,dl,dd){margin:0}
+.nexa-start h1,.nexa-start h2,.nexa-start h3{line-height:1.13;letter-spacing:-.03em;color:var(--site-ink);overflow-wrap:anywhere}
+.nexa-start h2{font-size:clamp(29px,3.8vw,42px)}
+.nexa-start h3{font-size:clamp(19px,2.4vw,25px)}
+.nexa-start p{color:var(--site-muted);line-height:1.7}
+.start-hero{
+  position:relative;display:grid;grid-template-columns:minmax(0,1.08fr) minmax(0,.92fr);isolation:isolate;
+  overflow:hidden;min-height:466px;border:1px solid #35456b;border-radius:22px;
+  background:radial-gradient(ellipse at 90% 82%,#2d2850,transparent 57%),linear-gradient(145deg,#17233e,#10192f 58%,#131a36);
+  box-shadow:0 22px 56px #05091966
+}
+.start-intro{
+  z-index:1;align-self:center;display:grid;justify-items:start;gap:15px;min-width:0;
+  padding:clamp(24px,4.7vw,65px) 0 clamp(26px,4.7vw,65px) clamp(24px,4.7vw,65px)
+}
+.start-intro .start-kicker{color:#b4adff;font-size:12px;font-weight:750;letter-spacing:.13em}
+.nexa-start h1{max-width:13ch;font-size:clamp(37px,5.25vw,78px);line-height:1.02;letter-spacing:-.065em;hyphens:auto}
+.start-intro .start-lead{max-width:52ch;font-size:clamp(15px,1.5vw,18px)}
+.start-actions{display:flex;flex-wrap:wrap;gap:9px}
+html body.nexa-v153.public-site .start-button{
+  display:inline-flex;align-items:center;justify-content:center;min-height:46px;padding:9px 15px;
+  border:1px solid #455783;border-radius:9px;color:#e8edff!important;background:#202e51;
+  font-size:14px;font-weight:750;text-decoration:none;text-align:center
+}
+html body.nexa-v153.public-site .start-button.start-primary{
+  color:#141939!important;border-color:#b9aeff;background:linear-gradient(110deg,#b6a8ff,#869df8 76%,#80cee8)
+}
+html body.nexa-v153.public-site .start-button.start-secondary:is(:hover,:focus-visible){background:#314370;border-color:#7893cc}
+html body.nexa-v153.public-site .start-button.start-primary:is(:hover,:focus-visible){background:#c0bbff}
+html body.nexa-v153.public-site .start-support-link{color:#a7dafa!important;font-size:14px;font-weight:650}
+.start-visual{position:relative;min-width:0;min-height:100%;margin-inline-start:-16%;z-index:-1;mask-image:linear-gradient(90deg,transparent,#000 22%)}
+.start-visual img{display:block;width:100%;height:100%;position:absolute;object-fit:cover;object-position:58% center}
+.start-visual::after{
+  position:absolute;content:"";inset:0;pointer-events:none;
+  background:linear-gradient(90deg,#121c34 0%,#121c3490 16%,transparent 38%),linear-gradient(0deg,#131b34b0,transparent 32%)
+}
+.start-metrics{
+  margin-top:calc(clamp(32px,5vw,68px) * -.66);display:grid;grid-template-columns:minmax(0,1fr) auto;
+  align-items:center;gap:10px 24px;padding:13px 18px;border:1px solid var(--site-edge);border-radius:13px;background:#111b32
+}
+.start-metrics dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.start-metrics dl>div{display:grid;gap:3px;min-width:0;padding:2px 8px 2px 12px;border-inline-start:1px solid #3e4c75}
+.start-metrics dt,.start-demo dt{color:var(--site-muted);font-size:13px}
+.start-metrics dd{grid-row:1;font-size:clamp(18px,2.1vw,25px);font-weight:780;color:#f2f0ff;overflow-wrap:anywhere}
+html body.nexa-v153.public-site .start-state{display:inline-flex;align-items:center;justify-self:start;gap:7px;color:var(--site-cyan)!important;font-size:13px;text-decoration:none}
+.start-state i{width:7px;height:7px;border-radius:50%;background:#79ceed;box-shadow:0 0 10px #79ceed75}
+html body.nexa-v153.public-site .start-state.is-starting{color:#f3ca96!important}
+.start-state.is-starting i{background:#eeb77b;box-shadow:none}
+.start-section{min-width:0;scroll-margin-top:135px}
+.start-section-head{display:flex;align-items:end;justify-content:space-between;flex-wrap:wrap;gap:9px 20px;margin-bottom:17px}
+.start-section-head a{font-size:14px}
+.start-feature-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px}
+.start-feature{
+  --feature-accent:#a99aff;grid-column:span 2;display:grid;align-content:start;gap:8px;
+  min-width:0;min-height:147px;padding:20px;border:1px solid var(--site-edge);border-top:2px solid var(--feature-accent);
+  border-radius:14px;background:linear-gradient(132deg,color-mix(in srgb,var(--feature-accent) 11%,#141e36),#11192e)
+}
+.start-feature p{font-size:15px}
+.start-feature-security,.start-feature-tickets{grid-column:span 3;min-height:172px;padding:clamp(18px,2.7vw,33px)}
+.start-feature-security{--feature-accent:#8caffc}
+.start-feature-tickets{--feature-accent:#9c85f5}
+.start-feature-community{--feature-accent:#78d0e7}
+.start-feature-documents{--feature-accent:#e9a6d2}
+.start-feature-ai{--feature-accent:#d9ad84}
+.start-feature ul{display:flex;flex-wrap:wrap;gap:6px;list-style:none;padding:0;margin:6px 0 0}
+.start-feature li{font-size:12px;color:#cad7f6;border:1px solid #43537c;border-radius:6px;background:#1d2947;padding:3px 7px}
+.start-demo{
+  display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);gap:clamp(14px,3vw,34px);
+  align-items:center;border:1px solid var(--site-edge);border-radius:17px;background:#111b31;padding:clamp(16px,3vw,34px)
+}
+.start-demo-nav{display:grid;gap:11px;min-width:0}
+.start-demo-switches{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-top:3px}
+.nexa-start .start-demo-button{display:block;min-height:44px;padding:7px 9px;border:1px solid #43547c;border-radius:7px;background:#182542;color:#d6dff7;font-size:13px;font-weight:700;overflow-wrap:anywhere}
+.nexa-start .start-demo-button[aria-pressed=true]{background:#302e5d;color:#ebe6ff;border-color:#9784e5}
+.start-demo-window{min-width:0;overflow:hidden;background:#0d162a;border:1px solid #46567e;border-radius:13px;min-height:246px}
+.start-demo-panel[hidden]{display:none}
+.start-demo-panel header{display:flex;align-items:center;justify-content:space-between;gap:7px;flex-wrap:wrap;padding:11px 16px;background:#1b2948;border-bottom:1px solid #3a4b74;font-size:13px;font-weight:700}
+.start-demo-panel header small{color:#a7b9dd;font-size:11px;font-weight:650}
+.start-demo-body{display:grid;gap:9px;padding:clamp(13px,2.5vw,23px)}
+.start-demo-body p{font-size:14px}
+.start-demo-body dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin-top:4px}
+.start-demo-body dl>div{padding:9px;border:1px solid #324266;border-radius:7px;background:#16233e;overflow-wrap:anywhere}
+.start-demo-body dd{font-size:13px;font-weight:700;margin-top:2px;color:#e6eeff}
+.start-bottom{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,.8fr);gap:clamp(18px,4vw,45px);align-items:start}
+.start-steps{display:grid;gap:9px;margin:15px 0 0;padding-inline-start:23px}
+.start-steps li{padding:6px 0 6px 5px}
+.start-steps li::marker{font-weight:750;color:#ad9bf5}
+.start-steps p{margin-top:4px}
+.start-support{display:grid;gap:11px;justify-items:start;padding:clamp(17px,3.2vw,33px);border:1px solid #485b8b;border-radius:14px;background:linear-gradient(138deg,#233961,#191c39)}
+.nexa-start :is(a,button):focus-visible,.public-site-foot a:focus-visible{outline:2px solid #a9ddff;outline-offset:3px}
+@media(min-width:861px) and (prefers-reduced-motion:no-preference){
+  .nexa-start :is(.start-button,.start-demo-button){transition:background .16s ease,border-color .16s ease}
+}
+@media(max-width:860px){
+  html body.nexa-v153.public-site .topbar .navlinks{order:6;width:100%;max-width:none;overflow-x:auto;justify-content:flex-start;flex-wrap:nowrap!important;scrollbar-width:thin;scrollbar-color:#50628b transparent}
+  html body.nexa-v153.public-site .topbar .navlinks a{flex:none;min-height:40px}
+  html body.nexa-v153.public-site .topbar-inner{flex-wrap:wrap;gap:8px}
+  html body.nexa-v153.public-site .topbar .live-pill{display:none!important}
+  .start-hero{min-height:0;grid-template-columns:minmax(0,1fr)}
+  .start-intro{padding:clamp(18px,4.5vw,31px);padding-bottom:10px;gap:12px}
+  .nexa-start h1{max-width:16ch}
+  .start-visual{margin:0;min-height:clamp(174px,48vw,300px);mask-image:linear-gradient(180deg,transparent,#000 20%)}
+  .start-visual img{object-position:center 37%}
+  .start-visual::after{background:linear-gradient(180deg,#121c34,transparent 39%,#151c38aa 100%)}
+  .start-demo,.start-bottom{grid-template-columns:minmax(0,1fr)}
+  .start-section{scroll-margin-top:130px}
+}
+@media(max-width:540px){
+  .start-hero{border-radius:14px}
+  .nexa-start h1{font-size:clamp(30px,8.5vw,44px)}
+  .start-metrics{grid-template-columns:minmax(0,1fr);gap:10px;padding:11px}
+  .start-metrics dl{gap:4px}
+  .start-metrics dl>div{padding:2px 4px 2px 7px}
+  .start-metrics dt{font-size:11px}
+  .start-feature-grid{grid-template-columns:minmax(0,1fr);gap:9px}
+  .start-feature{grid-column:auto;min-height:0;padding:16px}
+  .start-demo-body dl{grid-template-columns:minmax(0,1fr)}
+  .start-demo-body dl>div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:8px}
+  .start-demo-body dd{margin:0}
+}
+html body.nexa-v153.public-site:is(.page-privacy,.page-terms) .public-main{max-width:980px}
+html body.nexa-v153.public-site:is(.page-privacy,.page-terms) .public-main .hero{
+  display:block;min-height:0;padding:clamp(18px,4vw,48px);border:1px solid #37466d;border-radius:16px;
+  background:linear-gradient(145deg,#1b2849,#111a31)!important
+}
+html body.nexa-v153.public-site:is(.page-privacy,.page-terms) .public-main .hero h1{margin-top:0;font-size:clamp(30px,5vw,54px);overflow-wrap:anywhere}
+html body.nexa-v153.public-site:is(.page-privacy,.page-terms) .public-main .hero .lead{max-width:69ch;font-size:16px;line-height:1.8}
+
 </style></body></html>`;
 }
 
@@ -1615,150 +1790,102 @@ function compactNumber(value, language) {
   }).format(Number(value) || 0);
 }
 
-function uptimeLabel(seconds, language) {
-  const hours = Math.floor((Number(seconds) || 0) / 3600);
-  if (hours >= 24) return `${Math.floor(hours / 24)} ${language === 'en' ? 'days' : 'nap'}`;
-  if (hours >= 1) return `${hours} ${language === 'en' ? 'hours' : 'óra'}`;
-  return `${Math.max(1, Math.floor((Number(seconds) || 0) / 60))} ${language === 'en' ? 'min' : 'perc'}`;
-}
-
 function landing(client, session, language = 'hu') {
   const en = language === 'en';
-  const guilds = [...client.guilds.cache.values()].filter(guild => !guildHiddenFromUser(getOwnerSettings(), guild.id, session?.user?.id, guild.ownerId));
-  const guildCount = guilds.length;
-  const memberCount = guilds.reduce((sum, guild) => sum + Number(guild.memberCount || 0), 0);
-  const activeModules = guilds.reduce((sum, guild) => sum + Object.values(getGuildConfig(guild.id).modules || {}).filter(Boolean).length, 0);
-  const runtime = runtimeStats(client);
+  const t = (english, hungarian) => en ? english : hungarian;
+  const settings = getOwnerSettings();
+  const guilds = [...client.guilds.cache.values()].filter(guild =>
+    !guildHiddenFromUser(settings, guild.id, session?.user?.id, guild.ownerId));
+  const members = guilds.reduce((sum, guild) => sum + Number(guild.memberCount || 0), 0);
   const online = client.isReady?.() !== false;
   const dashboardHref = session ? '/dashboard' : '/login';
-  const copy = en ? {
-    eyebrow: 'DISCORD SERVER MANAGEMENT', subhead: 'Tools for running a Discord community', lead: 'Moderation, support and server insights — connected in one dependable workspace.',
-    primary: session ? 'Open dashboard' : 'Get started', secondary: 'See how NEXA works',
-    overview: 'Server overview', connected: 'Connected', servers: 'Servers', members: 'Members', modules: 'Active modules', uptime: 'Uptime',
-    features: [['◆', 'Advanced moderation', 'Automation, protection and a complete action history.'], ['♙', 'Community tools', 'Tickets, roles and welcome flows for your members.'], ['▥', 'Clear reporting', 'Useful server activity and operational status in one view.'], ['⚙', 'Flexible controls', 'Configure each server separately, with permissions kept in view.']],
-    status: online ? 'All core systems operational' : 'NEXA is starting',
-    workflowEyebrow: 'SERVER WORKFLOW',
-    workflowTitle: 'From setup to daily operations',
-    workflowLead: 'Set up each server to fit, give your team clear tools, and keep every important detail within reach.',
-    workflowCta: 'Explore the platform',
-    workflowSteps: [['01', 'Connect', 'Choose a server and grant only the permissions the bot needs.'], ['02', 'Configure', 'Select modules, channels, roles and language for that server.'], ['03', 'Operate', 'Your team handles tickets and moderation in Discord; you follow system activity on the web.']],
-    demos: [["Ticket workflow","Members choose a category, the bot opens a private case, and staff can claim and resolve it.","New partnership case · Open","Partnership request"],["Moderation","Actions follow your permissions and leave an auditable record for staff.","Warning · Logged","Rule violation"],["Automation","Welcome messages, role assignment and recurring community flows can be configured per server.","New member · Workflow started","Welcome message + starter role"],["Server insights","Track modules, activity and system status from one place.","NEXA Core · Operational","Modules and activity"]],
-    demoTitle: 'See NEXA in action',
-    demoLead: 'A quick product walkthrough using sample activity. No Discord server is changed.',
-    footer: 'NEXA Bot · Discord server management'
-  } : {
-    eyebrow: 'DISCORD-SZERVERKEZELÉS', subhead: 'Eszközök a Discord-közösséged működtetéséhez', lead: 'Moderáció, ügyintézés és átlátható szerveradatok — egy megbízható felületen.',
-    primary: session ? 'Vezérlőpult megnyitása' : 'Belépés Discorddal', secondary: 'Tudj meg többet',
-    overview: 'Szerver áttekintése', connected: 'Csatlakoztatva', servers: 'Kezelt szerver', members: 'Összes tag', modules: 'Aktív modul', uptime: 'Futási idő',
-    features: [['◆', 'Fejlett moderáció', 'Automatikus védelem és részletes intézkedési naplók.'], ['♙', 'Közösségi eszközök', 'Ticketek, rangok és üdvözlési folyamatok a tagoknak.'], ['▥', 'Átlátható kimutatások', 'Hasznos szerveradatok és működési állapot egy nézetben.'], ['⚙', 'Rugalmas beállítások', 'Szerverenként külön konfiguráció, követhető jogosultságokkal.']],
-    status: online ? 'Minden alapfunkció működik' : 'A NEXA indul',
-    workflowEyebrow: 'SZERVER MUNKAFOLYAMAT',
-    workflowTitle: 'A beállítástól a napi működésig',
-    workflowLead: 'Állítsd be szerverenként a működést, adj csapatodnak átlátható eszközöket, és kövesd a fontos adatokat egy helyen.',
-    workflowCta: 'A platform bemutatása',
-    workflowSteps: [['01', 'Kapcsold hozzá', 'Válaszd ki a szervert, és add meg a bot működéséhez szükséges jogosultságokat.'], ['02', 'Állítsd be', 'Válaszd ki a modulokat, csatornákat, rangokat és a szerver nyelvét.'], ['03', 'Kezeld', 'A csapat Discordon intézi a ticketeket és moderációt, te pedig a weben követed a működést.']],
-    demos: [["Ticketkezelés","A tagok kategóriát választanak, a bot privát ügyet nyit, az ügyintéző pedig átveheti.","Új partneri ügy · Nyitva","Partneri megkeresés"],["Moderáció","A műveletek jogosultság alapján futnak, és visszakereshető naplóbejegyzés készül.","Figyelmeztetés · Naplózva","Szabályzat megsértése"],["Automatizálás","Üdvözlés, rangadás és ismétlődő közösségi folyamatok szerverenként állíthatók be.","Új tag · Folyamat elindult","Üdvözlő üzenet + kezdőrang"],["Szerveradatok","Egy helyen követhetők a modulok, aktivitási adatok és a rendszer állapota.","NEXA Core · Működik","Modulok és aktivitás"]],
-    demoTitle: 'Nézd meg, mit tud a NEXA',
-    demoLead: 'Rövid bemutató mintaadatokkal. A kattintás nem módosít Discord-szervert.',
-    footer: 'NEXA Bot · Discord-szerverkezelés'
-  };
-  const metrics = [[copy.servers, compactNumber(guildCount, language)], [copy.members, compactNumber(memberCount, language)], [copy.modules, compactNumber(activeModules, language)], [copy.uptime, uptimeLabel(runtime.uptimeSeconds, language)]];
-  const featureCards = copy.features.map(([icon, title, body]) => `<article class="home-feature"><span class="home-feature-icon" aria-hidden="true">${icon}</span><h3>${escapeHtml(title)}</h3><p>${escapeHtml(body)}</p></article>`).join('');
-  const demoTabs = copy.demos.map(([title], index) => `<button type="button" class="home-demo-tab${index===0?' active':''}" data-demo-index="${index}" aria-pressed="${index===0?'true':'false'}">${escapeHtml(title)}</button>`).join('');
-  const firstDemo=copy.demos[0];
-  const content = `<div class="nexa-home">
-    <section class="home-hero">
-      <div class="home-copy"><div class="home-eyebrow"><i></i>${escapeHtml(copy.eyebrow)}</div><h1><span>NexaBot</span><br>${escapeHtml(copy.subhead)}</h1><p>${escapeHtml(copy.lead)}</p><div class="home-actions"><a class="home-primary" href="${dashboardHref}">${escapeHtml(copy.primary)} <b aria-hidden="true">→</b></a><a class="home-secondary" href="/platform?lang=${language}">${escapeHtml(copy.secondary)}</a><a class="home-secondary" href="https://discord.gg/6fjQFAVqNz" target="_blank" rel="noopener noreferrer">NEXA Support</a></div></div>
-      <aside class="home-preview" aria-label="${escapeHtml(copy.overview)}"><header><div class="home-brand"><span class="home-brand-mark">N</span><strong>NexaBot</strong></div><span class="home-online"><i></i>${escapeHtml(copy.connected)}</span></header><div class="home-preview-body"><nav aria-label="Preview"><b>◈ ${escapeHtml(copy.overview)}</b><span>♙ ${en?'Servers':'Szerverek'}</span><span>◆ ${en?'Moderation':'Moderáció'}</span><span>▤ ${en?'Tickets':'Jegyek'}</span><span>▥ ${en?'Statistics':'Statisztikák'}</span></nav><div class="home-preview-main"><div class="home-preview-title"><div><small>NEXA CORE</small><h2>${escapeHtml(copy.overview)}</h2></div><span class="home-live-dot"><i></i>${escapeHtml(copy.status)}</span></div><div class="home-metrics">${metrics.map(([label,value])=>`<div><small>${escapeHtml(label)}</small><strong>${escapeHtml(value)}</strong></div>`).join('')}</div><div class="home-service"><span><i></i>${en?'Discord API':'Discord API'}</span><b>${online?(en?'Connected':'Kapcsolódva'):(en?'Starting':'Indul')}</b></div><div class="home-service"><span><i></i>${en?'Database':'Adatbázis'}</span><b>${isPersistentStore()?(en?'Persistent':'Tartós'):(en?'Memory mode':'Memóriamód')}</b></div></div></div></aside>
+  const supportUrl = 'https://discord.gg/6fjQFAVqNz';
+  const invite = escapeHtml(inviteUrl());
+  const features = [
+    ['security', t('Protection and moderation', 'Védelem és moderáció'), t('Automod, anti-raid and permission-based moderation. Review actions and security alerts in the logs.', 'Automod, anti-raid és jogosultsághoz kötött moderáció. A naplókban követheted az intézkedéseket és a biztonsági riasztásokat.'), ['Automod', 'Anti-Raid', t('Audit logs', 'Eseménynapló')]],
+    ['tickets', t('Support tickets', 'Ticketek és ügyintézés'), t('Set up separate ticket panels and choose which case types each channel offers.', 'Több csatornához állíthatsz be külön ticketpanelt, és panelenként választhatod ki az elérhető ügytípusokat.'), [t('Private cases', 'Privát ügyek'), t('Staff assignment', 'Ügy átvétele')]],
+    ['community', t('Community', 'Közösség'), t('Welcome messages, automatic roles, levels, polls and giveaways.', 'Üdvözlőüzenetek, automatikus rangok, szintek, szavazások és nyereményjátékok.'), []],
+    ['documents', t('Documents', 'Dokumentumok'), t('Create forms and manage document workflows with role-based access.', 'Saját adatlapokat és dokumentumfolyamatokat állíthatsz össze ranghoz kötött hozzáféréssel.'), []],
+    ['ai', 'NEXA AI', t('A configurable assistant for authorized channels. NEXA supports Hungarian and English.', 'Beállítható asszisztens a kijelölt csatornákhoz. A NEXA magyarul és angolul is használható.'), []],
+  ];
+  const demos = [
+    [t('Ticket workflow', 'Ticketkezelés'), t('Partnership request', 'Partneri megkeresés'), t('A member chooses a category. Staff can claim the new case in a private channel.', 'A tag ügytípust választ. Az ügyintéző egy privát csatornában veheti át az új ticketet.'), [[t('Panel', 'Panel'), '#support'], [t('Category', 'Ügytípus'), t('Partnership', 'Partnerség')], [t('Status', 'Állapot'), t('Open', 'Nyitva')]]],
+    [t('Moderation', 'Moderáció'), t('Repeated links flagged', 'Ismétlődő linkek észlelve'), t('The protection module flags the rule match and writes an event for the team to review.', 'A védelem jelzi a szabálytalálatot, és naplózza az eseményt, hogy a csapat visszanézhesse.'), [[t('Source', 'Forrás'), 'Automod'], [t('Channel', 'Csatorna'), '#general'], [t('Event', 'Esemény'), t('Repeated links', 'Ismétlődő linkek')]]],
+    [t('Automation', 'Automatizálás'), t('A new member joins', 'Új tag érkezik'), t('The bot sends a welcome message and grants the configured role when the member joins.', 'Belépéskor a bot üdvözlőüzenetet küld, és kiosztja az előre beállított rangot.'), [[t('Trigger', 'Indítás'), t('Member joins', 'Tag belép')], [t('Destination', 'Célcsatorna'), '#welcome'], [t('Role', 'Rang'), t('Member', 'Tag')]]],
+    [t('Server overview', 'Szerveráttekintés'), t('Settings for one server', 'Egy szerver beállításai'), t('Review the active modules, languages and roles for the selected Discord server.', 'A kiválasztott Discord-szerveren ellenőrizheted az aktív modulokat, a nyelvet és a rangokat.'), [[t('Modules', 'Modulok'), t('Protection, tickets', 'Védelem, ticketek')], [t('Language', 'Nyelv'), t('English', 'Magyar')], [t('Plan', 'Csomag'), 'PRO']]],
+  ];
+  const steps = [
+    [t('Invite NEXA', 'Hívd meg a NEXA-t'), t('Choose a Discord server you manage.', 'Válassz egy Discord-szervert, amelyet kezelsz.')],
+    [t('Configure the server', 'Állítsd be a szervert'), t('Choose the modules, channels, roles and language in the dashboard.', 'Válaszd ki a modulokat, csatornákat, rangokat és a szerver nyelvét a vezérlőpulton.')],
+    [t('Set up your team', 'Add meg a csapat jogosultságait'), t('Assign access to the settings, tickets and moderation tools your team uses.', 'Adj hozzáférést azokhoz a beállításokhoz, ticketekhez és moderációs eszközökhöz, amelyeket a csapat használ.')],
+  ];
+  const metrics = [
+    [compactNumber(guilds.length, language), t('Connected servers', 'Csatlakoztatott szerver')],
+    [compactNumber(members, language), t('Community members', 'Közösségi tag')],
+    ['HU / EN', t('Supported languages', 'Támogatott nyelvek')],
+  ];
+  const content = `<div class="nexa-start">
+  <section class="start-hero" aria-labelledby="start-hero-title">
+    <div class="start-intro">
+      <p class="start-kicker">NEXA / DISCORD</p>
+      <h1 id="start-hero-title">${t('Run your Discord community with NEXA', 'Discord-szerverkezelés NEXA-val')}</h1>
+      <p class="start-lead">${t('Set up protection, moderation and member support from the web dashboard. Manage each server’s modules, roles and channels separately.', 'Állítsd be a védelmet, a moderációt és a ticketeket a webes vezérlőpulton. Szerverenként kezelheted a modulokat, rangokat és csatornákat.')}</p>
+      <div class="start-actions">
+        <a class="start-button start-primary" href="${dashboardHref}">${session ? t('Open dashboard', 'Vezérlőpult megnyitása') : t('Sign in with Discord', 'Belépés Discorddal')}</a>
+        <a class="start-button start-secondary" href="${invite}">${t('Invite NEXA', 'NEXA meghívása')}</a>
+      </div>
+      <a class="start-support-link" href="${supportUrl}" target="_blank" rel="noopener noreferrer">NEXA Support <span aria-hidden="true">→</span></a>
+    </div>
+    <div class="start-visual" aria-hidden="true">
+      <img src="/assets/nexa-start-shield.webp" width="1140" height="760" alt="" fetchpriority="high" decoding="async">
+    </div>
+  </section>
+  <div class="start-metrics">
+    <dl>${metrics.map(([value, name]) => `<div><dt>${name}</dt><dd>${value}</dd></div>`).join('')}</dl>
+    <a class="start-state${online ? '' : ' is-starting'}" href="/health"><i aria-hidden="true"></i>${online ? t('NEXA online', 'A NEXA működik') : t('NEXA starting', 'A NEXA indul')}</a>
+  </div>
+  <section class="start-section" id="features" aria-labelledby="start-features-title">
+    <header class="start-section-head">
+      <h2 id="start-features-title">${t('What you can manage', 'Mit kezelhetsz a NEXA-val?')}</h2>
+      <a href="/platform?lang=${language}">${t('Explore all features', 'Minden funkció')} →</a>
+    </header>
+    <div class="start-feature-grid">${features.map(([key, title, description, tags]) => `
+      <article class="start-feature start-feature-${key}">
+        <h3>${title}</h3><p>${description}</p>
+        ${tags.length ? `<ul aria-label="${t('Included tools', 'Elérhető eszközök')}">${tags.map(tag => `<li>${tag}</li>`).join('')}</ul>` : ''}
+      </article>`).join('')}
+    </div>
+  </section>
+  <section class="start-section start-demo" id="demo" aria-labelledby="start-demo-title" data-home-demo>
+    <div class="start-demo-nav">
+      <h2 id="start-demo-title">${t('Try the walkthrough', 'Próbáld ki a bemutatót')}</h2>
+      <p>${t('Explore typical workflows using sample data.', 'Nézd meg a leggyakoribb műveleteket mintaadatokkal.')}</p>
+      <div class="start-demo-switches" role="group" aria-label="${t('Choose a workflow', 'Válassz műveletet')}">
+        ${demos.map(([label], index) => `<button type="button" class="start-demo-button" data-demo-index="${index}" aria-controls="start-demo-${index}" aria-pressed="${index === 0}">${label}</button>`).join('')}
+      </div>
+    </div>
+    <div class="start-demo-window">
+      ${demos.map(([label, title, description, values], index) => `<article id="start-demo-${index}" class="start-demo-panel" data-demo-panel${index === 0 ? '' : ' hidden'}>
+        <header><span>${label}</span><small>${t('Sample data', 'Mintaadatok')}</small></header>
+        <div class="start-demo-body"><h3 data-demo-title>${title}</h3><p>${description}</p>
+          <dl>${values.map(([key, value]) => `<div><dt>${key}</dt><dd>${value}</dd></div>`).join('')}</dl>
+        </div>
+      </article>`).join('')}
+    </div>
+  </section>
+  <div class="start-bottom">
+    <section aria-labelledby="start-setup-title">
+      <h2 id="start-setup-title">${t('Set up your server', 'Így állíthatod be a szervert')}</h2>
+      <ol class="start-steps">${steps.map(([title, description]) => `<li><strong>${title}</strong><p>${description}</p></li>`).join('')}</ol>
     </section>
-    <section class="home-features" aria-label="${en?'NEXA features':'NEXA-funkciók'}">${featureCards}</section>
-    <section class="home-demo" aria-labelledby="home-demo-title"><div class="home-demo-heading"><span class="home-workflow-kicker">${en?'PRODUCT WALKTHROUGH':'TERMÉKBEMUTATÓ'}</span><h2 id="home-demo-title">${escapeHtml(copy.demoTitle)}</h2><p>${escapeHtml(copy.demoLead)}</p></div><div class="home-demo-shell"><div class="home-demo-tabs" role="group" aria-label="${en?'Choose a feature':'Funkció kiválasztása'}">${demoTabs}</div><article class="home-demo-preview" aria-live="polite"><div class="home-demo-window"><div class="home-demo-window-top"><span><i></i><i></i><i></i></span><b>NexaBot <small>• ${en?'sample workspace':'bemutató munkaterület'}</small></b><span class="home-demo-status">${en?'EXAMPLE':'PÉLDA'}</span></div><div class="home-demo-window-body"><aside><b>◈ ${en?'Overview':'Áttekintés'}</b><span>▤ ${en?'Workflows':'Folyamatok'}</span><span>▥ ${en?'Activity':'Aktivitás'}</span></aside><div class="home-demo-case"><small class="home-demo-kicker">${escapeHtml(firstDemo[0])}</small><h3 data-demo-title>${escapeHtml(firstDemo[2])}</h3><p data-demo-description>${escapeHtml(firstDemo[3])}</p><div class="home-demo-timeline"><span></span><div><b>${en?'NEXA event':'NEXA-esemény'}</b><small data-demo-detail>${escapeHtml(firstDemo[1])}</small></div></div><div class="home-demo-pills"><span>${en?'Permission-aware':'Jogosultságkezelt'}</span><span>${en?'Server-specific':'Szerverenkénti'}</span><span>${en?'HU / EN':'HU / EN'}</span></div></div></div></div><p class="home-demo-note">${en?'Illustrative interface preview. Exact features depend on server configuration and permissions.':'Szemléltető felületbemutató. Az elérhető funkciók a szerver beállításaitól és jogosultságaitól függenek.'}</p></article></div></section>
-    <script>(()=>{const demos=${JSON.stringify(copy.demos)};const tabs=[...document.querySelectorAll('[data-demo-index]')];const title=document.querySelector('[data-demo-title]');const description=document.querySelector('[data-demo-description]');const detail=document.querySelector('[data-demo-detail]');const kicker=document.querySelector('.home-demo-kicker');tabs.forEach(tab=>tab.addEventListener('click',()=>{const item=demos[Number(tab.dataset.demoIndex)];if(!item)return;tabs.forEach(button=>{const active=button===tab;button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active))});kicker.textContent=item[0];title.textContent=item[2];description.textContent=item[3];detail.textContent=item[1]}))})();</script>
-    <section class="home-workflow">
-      <div class="home-workflow-intro"><span class="home-workflow-kicker">${escapeHtml(copy.workflowEyebrow)}</span><h2>${escapeHtml(copy.workflowTitle)}</h2><p>${escapeHtml(copy.workflowLead)}</p><a href="/platform?lang=${language}" class="home-workflow-link">${escapeHtml(copy.workflowCta)} <span aria-hidden="true">></span></a><div class="home-workflow-orbit" aria-hidden="true"><i></i><i></i><i></i><b>N</b></div></div>
-      <div class="home-workflow-steps">${copy.workflowSteps.map(([number,title,body])=>`<article><span>${escapeHtml(number)}</span><div><h3>${escapeHtml(title)}</h3><p>${escapeHtml(body)}</p></div><i aria-hidden="true">></i></article>`).join('')}</div>
-    </section>
-    <section class="home-support" aria-label="NEXA Support">
-      <div class="home-support-mark" aria-hidden="true">N</div>
-      <div class="home-support-copy"><span class="home-support-kicker">${en?'OFFICIAL NEXA COMMUNITY':'HIVATALOS NEXA KÖZÖSSÉG'}</span><h2>${en?'Need a hand? Join NEXA Support.':'Kérdésed van? Csatlakozz a NEXA Supporthoz.'}</h2><p>${en?'Get help, follow updates and talk with the NEXA community in one place.':'Kérj segítséget, kövesd a frissítéseket, és beszélgess a NEXA közösségével egy helyen.'}</p></div>
-      <a class="home-support-button" href="https://discord.gg/6fjQFAVqNz" target="_blank" rel="noopener noreferrer">${en?'Join the Support server':'Belépés a Support szerverre'} <b aria-hidden="true">></b></a>
-    </section>
-    <footer class="home-footer"><span>${escapeHtml(copy.footer)}</span><nav><a href="/privacy?lang=${language}">${en?'Privacy':'Adatvédelem'}</a><a href="/terms?lang=${language}">${en?'Terms':'Feltételek'}</a><a href="/commands?lang=${language}">${en?'Commands':'Parancsok'}</a></nav></footer>
-  </div><style>
-  body.nexa-v153:has(.nexa-home) .public-main{max-width:1520px;padding:26px clamp(18px,3.1vw,48px) 18px}
-  .nexa-home{--home-border:#312943;--home-panel:#151020;--home-muted:#a7a5b8;color:#edeef5;padding:10px 0 0}
-  .home-hero{display:grid;grid-template-columns:minmax(0,.92fr) minmax(490px,1.08fr);align-items:center;gap:clamp(28px,4vw,62px);padding:clamp(24px,4vw,54px) 0 35px}
-  .home-copy{padding:0 0 0 clamp(5px,1.8vw,28px)}.home-eyebrow{display:flex;align-items:center;gap:8px;color:#a09acb;font-size:10px;font-weight:850;letter-spacing:1.35px}.home-eyebrow i{width:7px;height:7px;border-radius:50%;background:#7b64d3;box-shadow:0 0 0 4px #7b64d31a}
-  .home-copy h1{margin:17px 0 15px;color:#f3f4f6;font-size:clamp(44px,5.3vw,74px);font-weight:790;letter-spacing:-.065em;line-height:.98}.home-copy h1 span{color:#8f85d3}.home-copy>p{max-width:455px;margin:0;color:var(--home-muted);font-size:15px;line-height:1.7}.home-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:25px}.home-primary,.home-secondary{display:inline-flex;min-height:43px;align-items:center;justify-content:center;gap:16px;padding:0 16px;border:1px solid #8578cd;border-radius:8px;background:#7569c7;color:#090714!important;font-size:11px;font-weight:850;text-decoration:none;transition:transform .16s,filter .16s}.home-primary:hover,.home-secondary:hover{transform:translateY(-1px);filter:brightness(1.06)}.home-primary b{font-size:16px}.home-secondary{border-color:#454161;background:#141020;color:#dddcec!important}
-  .nexa-home{position:relative;isolation:isolate}.nexa-home::before{content:"";position:fixed;z-index:-1;inset:-28vh -12vw auto;height:72vh;pointer-events:none;background:radial-gradient(ellipse at 18% 44%,rgba(113,87,198,.13),transparent 42%),radial-gradient(ellipse at 82% 18%,rgba(83,131,232,.12),transparent 38%);filter:blur(16px);animation:homeAtmosphere 18s ease-in-out infinite alternate}@keyframes homeAtmosphere{from{transform:translate3d(-1.5%,0,0) scale(.98);opacity:.62}to{transform:translate3d(1.5%,2%,0) scale(1.04);opacity:1}}.home-copy{animation:homeRise .62s cubic-bezier(.2,.7,.2,1) both}.home-preview{animation:homeRise .8s cubic-bezier(.2,.7,.2,1) .08s both,homeDrift 9s ease-in-out 1s infinite alternate;transform-origin:center}@keyframes homeRise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:translateY(0)}}@keyframes homeDrift{from{translate:0 0}to{translate:0 -5px}}.home-feature{transition:transform .22s ease,border-color .22s ease,background .22s ease,box-shadow .22s ease}.home-feature:nth-child(4n+1):hover{border-color:#645b9e;box-shadow:0 14px 36px #0c071a80}.home-feature:nth-child(4n+2) .home-feature-icon{color:#a7b3ff;background:#202646;border-color:#485c9a}.home-feature:nth-child(4n+3) .home-feature-icon{color:#84d8e8;background:#16323a;border-color:#376c79}.home-feature:nth-child(4n+4) .home-feature-icon{color:#eacb8a;background:#342b1a;border-color:#705a33}.home-support{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:18px;margin:20px 0 25px;padding:20px 22px;border:1px solid #344d68;border-radius:14px;background:radial-gradient(560px 180px at 85% 0,rgba(100,136,224,.19),transparent 70%),linear-gradient(112deg,#191527,#111c2c 72%);box-shadow:0 18px 48px #02070a50;animation:homeRise .65s ease-out .14s both}.home-support-mark{display:grid;place-items:center;width:45px;height:45px;border:1px solid #62547f;border-radius:12px;background:linear-gradient(145deg,#2d244b,#203354);color:#b7aff0;font-size:20px;font-weight:900}.home-support-copy{min-width:0}.home-support-kicker{color:#9baee8;font-size:9px;font-weight:900;letter-spacing:1.55px}.home-support h2{margin:5px 0;font-size:clamp(16px,2vw,22px);letter-spacing:-.4px}.home-support p{margin:0;color:#a8b8c8;font-size:11px;line-height:1.6}.home-support-button{display:inline-flex;align-items:center;justify-content:center;gap:12px;min-height:42px;padding:0 15px;border:1px solid #7c6fae;border-radius:9px;background:linear-gradient(135deg,#8e82d5,#6457b9);color:#090716!important;font-size:11px;font-weight:900;text-decoration:none;box-shadow:0 8px 26px #5b45bd50;transition:transform .2s,box-shadow .2s}.home-support-button:hover{transform:translateY(-2px);box-shadow:0 13px 32px #5b45bd66}.home-support-button b{font-size:15px}
-  .home-preview{overflow:hidden;border:1px solid #393151;border-radius:14px;background:linear-gradient(145deg,#181325,#0f0b17);box-shadow:0 24px 58px #0005}.home-preview>header{display:flex;align-items:center;justify-content:space-between;gap:15px;padding:13px 16px;border-bottom:1px solid #2e2842}.home-brand{display:flex;align-items:center;gap:9px;font-size:12px}.home-brand-mark{display:grid;place-items:center;width:27px;height:27px;border:1px solid #5a5182;border-radius:7px;background:#272043;color:#b8b5f0;font-weight:900}.home-online,.home-live-dot{display:flex;align-items:center;gap:6px;color:#aba9c6;font-size:9px;font-weight:750}.home-online i,.home-live-dot i{width:6px;height:6px;border-radius:50%;background:#7a63d3;box-shadow:0 0 9px #7a63d388}.home-preview-body{display:grid;grid-template-columns:132px minmax(0,1fr);min-height:254px}.home-preview-body>nav{display:flex;flex-direction:column;gap:6px;padding:15px 10px;border-right:1px solid #2e2842;color:#9998ad;font-size:9px}.home-preview-body>nav b,.home-preview-body>nav span{padding:9px 8px;border-radius:7px}.home-preview-body>nav b{background:#1f1a37;color:#d3d3ee}.home-preview-main{min-width:0;padding:15px}.home-preview-title{display:flex;align-items:center;justify-content:space-between;gap:12px}.home-preview-title small{color:#8984b3;font-size:8px;font-weight:850;letter-spacing:1px}.home-preview-title h2{margin:4px 0 0;font-size:15px}.home-live-dot{padding:6px 8px;border:1px solid #353055;border-radius:999px;background:#171427;font-size:8px}.home-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;margin:14px 0 11px}.home-metrics>div{display:grid;gap:7px;min-width:0;padding:10px 8px;border:1px solid #302b45;border-radius:8px;background:#141020}.home-metrics small{overflow:hidden;color:#9291aa;font-size:8px;text-overflow:ellipsis;white-space:nowrap}.home-metrics strong{color:#edeef5;font-size:16px;line-height:1.1}.home-service{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 3px;border-top:1px solid #28233b;color:#999aad;font-size:9px}.home-service span{display:flex;align-items:center;gap:7px}.home-service span i{width:6px;height:6px;border-radius:50%;background:#7360cf}.home-service b{color:#d4d3e5;font-weight:650}
-  .home-features{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;padding:0 0 22px}.home-feature{min-height:120px;padding:16px;border:1px solid #2f2a45;border-radius:10px;background:linear-gradient(145deg,#151224,#110e1c)}.home-feature-icon{display:grid;place-items:center;width:29px;height:29px;margin-bottom:12px;border:1px solid #403a68;border-radius:8px;background:#1f1937;color:#918bd7;font-size:13px}.home-feature h3{margin:0 0 6px;color:#e7e8f1;font-size:12px;font-weight:780}.home-feature p{margin:0;color:#9f9fb2;font-size:10px;line-height:1.5}.home-footer{display:flex;justify-content:space-between;gap:14px;padding:15px 3px;border-top:1px solid #2b263e;color:#858498;font-size:9px}.home-footer nav{display:flex;gap:16px}.home-footer a{color:#aaa9c0;text-decoration:none}
-  @media(max-width:1000px){.home-hero{grid-template-columns:1fr;gap:26px}.home-copy{padding-left:0}.home-preview{max-width:720px;width:100%}}
-  @media(max-width:700px){.home-support{grid-template-columns:auto minmax(0,1fr);padding:16px;gap:12px}.home-support-button{grid-column:1/-1;width:100%}body.nexa-v153:has(.nexa-home) .public-main{padding:16px}.nexa-home{padding-top:4px}.home-hero{padding-top:24px}.home-copy h1{font-size:clamp(42px,12vw,62px)}.home-copy>p{font-size:13px}.home-preview-body{grid-template-columns:94px minmax(0,1fr);min-height:220px}.home-preview-body>nav{padding:10px 6px;font-size:8px}.home-preview-body>nav b,.home-preview-body>nav span{padding:8px 5px}.home-preview-main{padding:11px}.home-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.home-metrics>div{padding:8px}.home-metrics strong{font-size:14px}.home-live-dot{max-width:135px;font-size:7px}.home-features{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.home-feature{padding:12px;min-height:130px}.home-footer{flex-direction:column}.home-footer nav{justify-content:space-between}}
-  </style><style>
-  /* NIGHTSHIFT public home: deep indigo, violet and blue */
-  html body.nexa-v153:has(.nexa-home){--bg:#090c19!important;--panel:#11182c!important;--card:#151e35!important;--line:#354267!important;--text:#f4f4ff!important;--muted:#a9b5d1!important;--primary:#9b8bff!important;--accent:#70c8ff!important;background:radial-gradient(850px 500px at 15% 6%,#6a55df26,transparent 65%),radial-gradient(780px 500px at 90% 82%,#257bc122,transparent 68%),linear-gradient(145deg,#090c19,#0c1022 56%,#10152a)!important;color:#f3f5ff!important}
-  html body.nexa-v153:has(.nexa-home) .topbar{background:#090c19e8!important;border-bottom:1px solid #303b61!important;box-shadow:0 12px 35px #0305108c!important;backdrop-filter:blur(18px)}
-  html body.nexa-v153:has(.nexa-home) .brand-mark{background:linear-gradient(145deg,#8fe0ff,#9184ff 62%,#d18bff)!important;color:#0d1222!important;border-color:#c0bcff68!important;box-shadow:0 0 25px #8877ff38!important}
-  html body.nexa-v153:has(.nexa-home) .brand-text span{color:#a397ff!important}
-  html body.nexa-v153:has(.nexa-home) .live-pill{background:#121c35!important;border-color:#394a76!important;color:#b9c9ff!important}
-  html body.nexa-v153:has(.nexa-home) .navlinks{background:#10182b!important;border-color:#303d60!important}
-  html body.nexa-v153:has(.nexa-home) .navlinks a:nth-child(1){--public-menu:#7acfff}
-  html body.nexa-v153:has(.nexa-home) .navlinks a:nth-child(2){--public-menu:#a99aff}
-  html body.nexa-v153:has(.nexa-home) .navlinks a:nth-child(3){--public-menu:#e89ed2}
-  html body.nexa-v153:has(.nexa-home) .navlinks a:nth-child(4){--public-menu:#6ed4df}
-  html body.nexa-v153:has(.nexa-home) .navlinks a:nth-child(5){--public-menu:#f0c77e}
-  html body.nexa-v153:has(.nexa-home) .navlinks a:hover,html body.nexa-v153:has(.nexa-home) .navlinks a.active{color:var(--public-menu)!important;background:color-mix(in srgb,var(--public-menu) 12%,#11192d)!important}
-  html body.nexa-v153:has(.nexa-home) .nexa-home{--home-border:#354267!important;--home-panel:#121a30!important;--home-muted:#aab7d2!important;color:#f2f4ff!important}
-  html body.nexa-v153:has(.nexa-home) .nexa-home::before{background:radial-gradient(ellipse at 18% 44%,#8069ff2b,transparent 44%),radial-gradient(ellipse at 82% 18%,#51b7ff20,transparent 40%)!important}
-  html body.nexa-v153:has(.nexa-home) .home-eyebrow,html body.nexa-v153:has(.nexa-home) .home-preview-title small{color:#b4a8ff!important}
-  html body.nexa-v153:has(.nexa-home) .home-eyebrow i{background:#8c7dff!important;box-shadow:0 0 0 4px #8c7dff24!important}
-  html body.nexa-v153:has(.nexa-home) .home-copy h1 span{color:#9e91ff!important}
-  html body.nexa-v153:has(.nexa-home) .home-copy>p{color:#aab6d0!important}
-  html body.nexa-v153:has(.nexa-home) .home-primary{background:linear-gradient(130deg,#a795ff,#6f81f5)!important;border-color:#a59bff!important;color:#0b1021!important;box-shadow:0 10px 28px #756ef144!important}
-  html body.nexa-v153:has(.nexa-home) .home-secondary{border-color:#46567e!important;background:linear-gradient(135deg,#151e34,#121a2d)!important;color:#e3eaff!important}
-  html body.nexa-v153:has(.nexa-home) .home-preview{border-color:#3a4b73!important;background:radial-gradient(550px 240px at 90% -8%,#6658d928,transparent 72%),linear-gradient(145deg,#141e35,#0f1729)!important;box-shadow:0 28px 75px #030611a8,0 0 0 1px #8b8cff12!important}
-  html body.nexa-v153:has(.nexa-home) .home-preview>header{border-color:#303f61!important;background:#121b30!important}
-  html body.nexa-v153:has(.nexa-home) .home-brand-mark{border-color:#7180bd!important;background:linear-gradient(145deg,#263a60,#3b3269)!important;color:#c5c6ff!important}
-  html body.nexa-v153:has(.nexa-home) .home-online,html body.nexa-v153:has(.nexa-home) .home-live-dot{color:#8ad9e8!important}
-  html body.nexa-v153:has(.nexa-home) .home-online i,html body.nexa-v153:has(.nexa-home) .home-live-dot i,html body.nexa-v153:has(.nexa-home) .home-service i{background:#6dd5dc!important;box-shadow:0 0 11px #6dd5dc8c!important}
-  html body.nexa-v153:has(.nexa-home) .home-preview-body>nav{border-color:#2e3e61!important;background:#0d1629!important;color:#9eaccb!important}
-  html body.nexa-v153:has(.nexa-home) .home-preview-body>nav b{background:#1b2750!important;color:#cbc7ff!important}
-  html body.nexa-v153:has(.nexa-home) .home-metrics>div{border-color:#303f62!important;background:linear-gradient(145deg,#1a2741,#141f35)!important}
-  html body.nexa-v153:has(.nexa-home) .home-metrics>div:nth-child(4n+1){border-top-color:#88cfff!important}
-  html body.nexa-v153:has(.nexa-home) .home-metrics>div:nth-child(4n+2){border-top-color:#aa9aff!important}
-  html body.nexa-v153:has(.nexa-home) .home-metrics>div:nth-child(4n+3){border-top-color:#e49ed0!important}
-  html body.nexa-v153:has(.nexa-home) .home-metrics>div:nth-child(4n){border-top-color:#f0c77e!important}
-  html body.nexa-v153:has(.nexa-home) .home-metrics small{color:#a6b3cd!important}
-  html body.nexa-v153:has(.nexa-home) .home-metrics strong{color:#f1f3ff!important}
-  html body.nexa-v153:has(.nexa-home) .home-service{border-color:#2c3b5d!important;color:#a6b5d0!important}
-  html body.nexa-v153:has(.nexa-home) .home-service b{color:#c7d5f3!important}
-  html body.nexa-v153:has(.nexa-home) .home-feature{border-color:#354267!important;background:linear-gradient(145deg,#141d33,#10182b)!important;box-shadow:0 12px 33px #03061465!important}
-  html body.nexa-v153:has(.nexa-home) .home-feature:nth-child(4n+1){border-top-color:#a092ff!important}
-  html body.nexa-v153:has(.nexa-home) .home-feature:nth-child(4n+2){border-top-color:#75cfff!important}
-  html body.nexa-v153:has(.nexa-home) .home-feature:nth-child(4n+3){border-top-color:#df97ca!important}
-  html body.nexa-v153:has(.nexa-home) .home-feature:nth-child(4n){border-top-color:#edc477!important}
-  html body.nexa-v153:has(.nexa-home) .home-feature-icon{background:#242952!important;border-color:#565b9d!important;color:#b6adff!important}
-  html body.nexa-v153:has(.nexa-home) .home-feature:nth-child(4n+2) .home-feature-icon{background:#163045!important;border-color:#36738a!important;color:#8ce0f0!important}
-  html body.nexa-v153:has(.nexa-home) .home-feature:nth-child(4n+3) .home-feature-icon{background:#32213b!important;border-color:#714c83!important;color:#edaae0!important}
-  html body.nexa-v153:has(.nexa-home) .home-feature:nth-child(4n) .home-feature-icon{background:#332b20!important;border-color:#705c37!important;color:#f2d394!important}
-  html body.nexa-v153:has(.nexa-home) .home-feature h3{color:#f0f3ff!important}
-  html body.nexa-v153:has(.nexa-home) .home-feature p{color:#a7b5cf!important}
-  html body.nexa-v153:has(.nexa-home) .home-support{border-color:#465487!important;background:radial-gradient(540px 170px at 88% 0,#6475e533,transparent 70%),linear-gradient(112deg,#151e36,#13203b 72%)!important;box-shadow:0 19px 50px #03061180!important}
-  html body.nexa-v153:has(.nexa-home) .home-support-mark{border-color:#5c69a8!important;background:linear-gradient(145deg,#343b78,#243c65)!important;color:#d4d2ff!important}
-  html body.nexa-v153:has(.nexa-home) .home-support-kicker{color:#a9a4ff!important}
-  html body.nexa-v153:has(.nexa-home) .home-support h2{color:#f0f2ff!important}
-  html body.nexa-v153:has(.nexa-home) .home-support p{color:#aab8d2!important}
-  html body.nexa-v153:has(.nexa-home) .home-support-button{border-color:#7c94ff!important;background:linear-gradient(130deg,#879cff,#5f74ed)!important;color:#090f21!important;box-shadow:0 9px 28px #6576ee55!important}
-  html body.nexa-v153:has(.nexa-home) .home-footer{border-color:#303f61!important;color:#8f9db8!important}
-  html body.nexa-v153:has(.nexa-home) .home-footer a{color:#b7c7e7!important}
-  html body.nexa-v153:has(.nexa-home) .home-feature:hover{transform:translateY(-4px)!important}
-  @media(max-width:700px){html body.nexa-v153:has(.nexa-home) .home-support{grid-template-columns:auto minmax(0,1fr)!important}html body.nexa-v153:has(.nexa-home) .home-support-button{grid-column:1/-1!important;width:100%!important}}
-  .home-demo{display:grid;grid-template-columns:minmax(210px,.7fr) minmax(0,1.3fr);gap:clamp(20px,4vw,56px);align-items:start;padding:36px 0 42px;border-top:1px solid #29263a}.home-demo-heading h2{margin:8px 0 8px;font-size:clamp(24px,3vw,36px);letter-spacing:-1.3px}.home-demo-heading p{max-width:330px;color:#a7a5b8;font-size:12px;line-height:1.7}.home-demo-shell{min-width:0}.home-demo-tabs{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:12px}.home-demo-tab{border:1px solid #37334e;border-radius:8px;background:#151323;color:#b5b4c7;padding:8px 11px;font:700 10px/1.3 Inter,system-ui,sans-serif;cursor:pointer;transition:background .18s,border-color .18s,color .18s}.home-demo-tab:hover{border-color:#6f69aa;color:#f5f4ff}.home-demo-tab.active{border-color:#776bd0;background:#292345;color:#eeecff}.home-demo-preview{border:1px solid #39334e;border-radius:12px;background:linear-gradient(145deg,#191626,#100d18);overflow:hidden}.home-demo-window-top{display:flex;align-items:center;gap:12px;padding:12px 14px;border-bottom:1px solid #302b42;font-size:10px}.home-demo-window-top>span:first-child{display:flex;gap:4px}.home-demo-window-top i{width:6px;height:6px;border-radius:50%;background:#806ed4}.home-demo-window-top i:nth-child(2){background:#65bdcc}.home-demo-window-top i:nth-child(3){background:#d5b16b}.home-demo-window-top>b{flex:1}.home-demo-window-top small{color:#8f8ca3;font-weight:500}.home-demo-status{border:1px solid #635a8d;border-radius:999px;padding:4px 7px;color:#c5bafa;font-size:8px;font-weight:850;letter-spacing:.6px}.home-demo-window-body{display:grid;grid-template-columns:125px minmax(0,1fr);min-height:188px}.home-demo-window-body>aside{display:flex;flex-direction:column;gap:5px;padding:13px 10px;border-right:1px solid #302b42;color:#8f8ca3;font-size:9px}.home-demo-window-body>aside b,.home-demo-window-body>aside span{padding:7px;border-radius:6px}.home-demo-window-body>aside b{background:#24203a;color:#d9d7ec}.home-demo-case{padding:16px 18px}.home-demo-kicker{color:#9588d8;font-size:8px;font-weight:900;letter-spacing:1px;text-transform:uppercase}.home-demo-case h3{margin:6px 0;font-size:16px}.home-demo-case>p{margin:0;color:#a5a2b7;font-size:10px}.home-demo-timeline{display:flex;gap:10px;align-items:flex-start;margin:15px 0;padding:10px;border:1px solid #302c44;border-radius:8px;background:#151221}.home-demo-timeline>span{width:7px;height:7px;flex:none;margin-top:3px;border-radius:50%;background:#70b5d2;box-shadow:0 0 10px #70b5d266}.home-demo-timeline div{display:grid;gap:4px}.home-demo-timeline b{font-size:9px}.home-demo-timeline small{color:#aaa7bb;font-size:9px}.home-demo-pills{display:flex;flex-wrap:wrap;gap:6px}.home-demo-pills span{padding:4px 7px;border:1px solid #38334e;border-radius:999px;color:#aaa7bd;font-size:8px}.home-demo-note{margin:8px 2px 0;color:#868397;font-size:9px}.home-demo-tab:focus-visible{outline:2px solid #a799ff;outline-offset:2px}
-  @media(max-width:760px){.home-demo{grid-template-columns:1fr;gap:12px}.home-demo-heading p{max-width:520px}.home-demo-window-body{grid-template-columns:92px minmax(0,1fr)}.home-demo-window-body>aside{font-size:8px}.home-demo-case{padding:13px}.home-demo-case h3{font-size:14px}}
-  @media(prefers-reduced-motion:reduce){html body.nexa-v153:has(.nexa-home) .nexa-home::before,html body.nexa-v153:has(.nexa-home) .home-copy,html body.nexa-v153:has(.nexa-home) .home-preview,html body.nexa-v153:has(.nexa-home) .home-support{animation:none!important}}
-  </style>`;
-  return layout(en ? 'Home' : 'Kezdőlap', content, session, null, language);
+    <aside class="start-support" aria-labelledby="start-support-title">
+      <h2 id="start-support-title">NEXA Support</h2>
+      <p>${t('Ask setup questions, report a problem or follow product updates in the official Discord community.', 'Kérdezz a beállításokról, jelezz hibát, vagy kövesd a frissítéseket a hivatalos Discord-közösségben.')}</p>
+      <a class="start-button start-secondary" href="${supportUrl}" target="_blank" rel="noopener noreferrer">${t('Join the Support server', 'Belépés a Support szerverre')} →</a>
+    </aside>
+  </div>
+</div>`;
+  return layout(en ? 'Home' : 'Kezdőlap', content, session, null, language, 'home');
 }
 
 function formatEur(value, language = 'hu') {
@@ -1779,16 +1906,16 @@ function formatMinorCurrency(value, currency = 'eur', language = 'hu') {
 function pricingPage(session, language = 'hu') {
   const en = language === 'en';
   const labels = en ? {
-    eyebrow: 'NEXA SUBSCRIPTIONS', title: 'Choose the subscription that fits your server.',
+    title: 'NEXA subscriptions',
     lead: 'Start free, then upgrade securely through Stripe. Annual plans include two months at no additional cost.',
     month: 'month', yearly: 'or {price} / year', free: 'Forever free', choose: 'Choose plan', open: 'Open dashboard',
-    secure: 'Secure Stripe Checkout · cancel or change the subscription from the customer portal.',
+    secure: 'Payments use Stripe Checkout. Manage or cancel a subscription in the customer portal.',
     manual: 'The NEXA owner can still grant complimentary access independently of paid subscriptions.'
   } : {
-    eyebrow: 'NEXA ELŐFIZETÉS', title: 'Válaszd ki a szerveredhez illő előfizetést.',
+    title: 'NEXA-előfizetések',
     lead: 'Indulj ingyen, majd válts magasabb csomagra biztonságos Stripe-fizetéssel. Az éves díj két hónap kedvezményt tartalmaz.',
     month: 'hó', yearly: 'vagy {price} / év', free: 'Örökre ingyenes', choose: 'Csomag kiválasztása', open: 'Vezérlőpult megnyitása',
-    secure: 'Biztonságos Stripe Checkout · az előfizetés az ügyfélportálon módosítható vagy lemondható.',
+    secure: 'A fizetést a Stripe Checkout kezeli. Az előfizetést az ügyfélportálon módosíthatod vagy mondhatod le.',
     manual: 'A NEXA Owner a fizetős előfizetésektől függetlenül továbbra is adhat ingyenes csomaghozzáférést.'
   };
   const cards = Object.entries(PLAN_CATALOG).map(([key, plan]) => {
@@ -1796,9 +1923,45 @@ function pricingPage(session, language = 'hu') {
     const href = free ? (session ? '/dashboard' : '/login') : (session ? `/billing?plan=${key}` : '/login');
     const button = free ? labels.open : labels.choose;
     const features = en ? plan.featuresEn : plan.features;
-    return `<article class="price-card${key === 'ultimate' ? ' featured' : ''}"><div class="price-plan">NEXA ${escapeHtml(plan.name.toUpperCase())}</div><h2>${escapeHtml(plan.name)}</h2><div class="price-value">${free ? formatEur(0, language) : formatEur(plan.monthly, language)} <small>/ ${labels.month}</small></div><div class="price-year">${free ? labels.free : labels.yearly.replace('{price}', formatEur(plan.yearly, language))}</div><ul>${features.map((feature) => `<li>${escapeHtml(feature)}</li>`).join('')}</ul><div class="actions"><a class="btn${key === 'ultimate' ? '' : ' secondary'}" href="${href}">${button}</a></div></article>`;
+    return `<article class="nexa-tier nexa-tier-${escapeHtml(key)}">
+      <h2>${escapeHtml(plan.name)}</h2>
+      <div class="nexa-tier-price">${formatEur(plan.monthly, language)} <small>/ ${labels.month}</small></div>
+      <p class="nexa-tier-cycle">${free ? labels.free : labels.yearly.replace('{price}', formatEur(plan.yearly, language))}</p>
+      <ul>${features.map(feature => `<li>${escapeHtml(feature)}</li>`).join('')}</ul>
+      <a class="nexa-tier-action" href="${href}">${button} <span aria-hidden="true">→</span></a>
+    </article>`;
   }).join('');
-  const content = `<section class="pricing-hero"><div class="eyebrow">${labels.eyebrow}</div><h1>${labels.title}</h1><p class="lead">${labels.lead}</p></section><div class="secure-checkout"><strong>🔒</strong><span>${labels.secure}</span></div><section class="pricing-grid">${cards}</section><div class="notice" style="margin-top:22px">${labels.manual}</div>`;
+  const content = `<div class="nexa-pricing">
+<style>
+.nexa-pricing{display:grid;gap:17px;width:100%;max-width:1180px;margin:0 auto}
+.nexa-pricing-head{border:1px solid #3c4b74;border-radius:16px;padding:clamp(20px,4.2vw,48px);background:radial-gradient(ellipse at 87% 1%,#42538c8c,transparent 58%),linear-gradient(112deg,#141c34,#202649 85%);color:#f3f5ff}
+.nexa-pricing-head h1{margin:0 0 11px;font-size:clamp(30px,5vw,56px);line-height:1.04;letter-spacing:-.04em}
+.nexa-pricing-head p,.nexa-pricing-checkout{margin:0;color:#bdcae8;font-size:clamp(14px,1.4vw,16px);line-height:1.55}
+.nexa-pricing-head p{max-width:68ch}
+.nexa-tier-list{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px}
+.nexa-tier{--tier-accent:#8cdbed;min-width:0;display:flex;flex-direction:column;align-items:flex-start;padding:clamp(16px,2.4vw,28px);border:1px solid #324369;border-top:3px solid var(--tier-accent);border-radius:13px;background:linear-gradient(155deg,color-mix(in srgb,var(--tier-accent) 9%,#17213e),#11192f 58%);color:#eef2ff}
+.nexa-tier-pro{--tier-accent:#aba0ff}
+.nexa-tier-ultimate{--tier-accent:#edb3df;border-color:#785d94;border-top-color:var(--tier-accent);box-shadow:0 16px 38px #1b153c80}
+.nexa-tier h2{margin:0 0 14px;color:var(--tier-accent);font-size:19px}
+.nexa-tier-price{margin:0;font-size:clamp(25px,3vw,39px);line-height:1.1;font-weight:780;letter-spacing:-.025em}
+.nexa-tier-price small{color:#b4c3e2;font-size:14px;font-weight:550;letter-spacing:0}
+.nexa-tier-cycle{margin:8px 0 15px;color:#b4c3e2;font-size:14px}
+.nexa-tier ul{width:100%;padding:14px 0 0;margin:0 0 19px;border-top:1px solid #384566;list-style:none}
+.nexa-tier li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;margin:0 0 8px;font-size:14px;line-height:1.45;color:#dfe6f8}
+.nexa-tier li::before{content:'✓';color:var(--tier-accent);font-weight:750}
+.nexa-tier-action{display:inline-flex;align-items:center;gap:10px;min-height:43px;max-width:100%;margin-top:auto;padding:8px 12px;border:1px solid var(--tier-accent);border-radius:8px;background:color-mix(in srgb,var(--tier-accent) 13%,#17223a);color:#eff1ff!important;font-size:14px;font-weight:690;text-decoration:none}
+.nexa-tier-ultimate .nexa-tier-action{background:var(--tier-accent);color:#21152c!important}
+.nexa-tier-action:hover{filter:brightness(1.13)}
+.nexa-tier-action:focus-visible{outline:2px solid #a9eaff;outline-offset:3px}
+.nexa-pricing-checkout{display:grid;gap:5px;border:1px solid #334466;border-radius:11px;padding:14px 16px;background:#131d33}
+.nexa-pricing-checkout small{font-size:13px;color:#aab8d5}
+@media(max-width:850px){.nexa-tier-list{grid-template-columns:minmax(0,1fr)}.nexa-tier{padding:18px}}
+@media(prefers-reduced-motion:no-preference){.nexa-tier-action{transition:filter .15s ease}}
+</style>
+<header class="nexa-pricing-head"><h1>${labels.title}</h1><p>${labels.lead}</p></header>
+<section class="nexa-tier-list" aria-label="${en ? 'NEXA plans' : 'NEXA-csomagok'}">${cards}</section>
+<div class="nexa-pricing-checkout"><span>${labels.secure}</span><small>${labels.manual}</small></div>
+</div>`;
   return layout(en ? 'Subscriptions' : 'Előfizetés', content, session, null, language, 'subscriptions');
 }
 
@@ -1911,35 +2074,21 @@ function platformShowcasePage(session, language = 'hu') {
   const en = language === 'en';
   const dashboardHref = session ? '/dashboard' : '/login';
   const copy = en ? {
-    eyebrow: 'NEXA · DISCORD SERVER MANAGEMENT',
-    titleA: 'Manage your server.', titleB: 'From one place.',
-    lead: 'Moderation, tickets, roles and automation in one clear dashboard. Configure each server separately.',
+    title: 'Discord operations with NEXA',
+    lead: 'Configure moderation, tickets, roles and automation for each server. Your team can work from Discord panels and review changes in the dashboard.',
     primary: session ? 'Open dashboard' : 'Sign in with Discord', invite: 'Invite NEXA Bot',
-    proof: ['English and Hungarian', 'Per-server settings', 'Activity history'],
-    map: 'NEXA MODULES', core: 'NEXA', coreState: 'CONTROL PANEL',
-    metricA: 'modules', metricB: 'areas', metricC: 'languages',
-    sectionKicker: 'FEATURES', sectionTitle: 'Tools for your server, in one place.',
-    sectionLead: 'Configure the features you need separately for each server.',
-    flowKicker: 'HOW IT WORKS', flowTitle: 'Set up, review, then use.',
-    flowLead: 'Choose a server, configure its modules, and use them in Discord or in the web dashboard.',
-    ctaKicker: 'GET STARTED', ctaTitle: 'Set up NEXA for your server.',
-    ctaLead: 'Sign in with Discord, select a server, and open its dashboard.',
-    open: 'Open dashboard', learn: 'Explore knowledge base'
+    modules: 'NEXA modules', workflow: 'From setup to recovery',
+    knowledgeTitle: 'Find the right setup for your server',
+    knowledgeLead: 'Look up each module’s permissions, controls and configuration requirements.',
+    knowledge: 'Open knowledge base'
   } : {
-    eyebrow: 'NEXA · DISCORD SZERVERKEZELÉS',
-    titleA: 'Kezeld a szervered.', titleB: 'Egy helyen.',
-    lead: 'Moderáció, ticketek, rangok és automatizálás egy áttekinthető felületen. A beállításokat minden szerverhez külön kezelheted.',
-    primary: session ? 'Kezelőfelület megnyitása' : 'Belépés Discorddal', invite: 'NEXA Bot meghívása',
-    proof: ['Magyar és angol', 'Szerverenkénti beállítások', 'Műveleti előzmények'],
-    map: 'NEXA MODULOK', core: 'NEXA', coreState: 'KEZELŐFELÜLET',
-    metricA: 'modul', metricB: 'terület', metricC: 'nyelv',
-    sectionKicker: 'FUNKCIÓK', sectionTitle: 'Eszközök a szervered napi működéséhez.',
-    sectionLead: 'A fő funkciókat külön állíthatod be minden szerveren.',
-    flowKicker: 'ÍGY MŰKÖDIK', flowTitle: 'Beállítás, ellenőrzés, használat.',
-    flowLead: 'Válaszd ki a szervert, állítsd be a modulokat, majd használd őket Discordon vagy a webes kezelőfelületen.',
-    ctaKicker: 'KEZDÉS', ctaTitle: 'Állítsd be a NEXA-t a szerveredhez.',
-    ctaLead: 'Jelentkezz be Discorddal, válaszd ki a szervert, és nyisd meg a kezelőfelületet.',
-    open: 'Dashboard megnyitása', learn: 'Tudásközpont'
+    title: 'Discord-szerverkezelés a NEXA-val',
+    lead: 'Állítsd be szerverenként a moderációt, a ticketeket, a rangokat és az automatizálást. A csapatod Discord-panelekről dolgozhat, a műveleteket a webes felületen követheted.',
+    primary: session ? 'Vezérlőpult megnyitása' : 'Belépés Discorddal', invite: 'NEXA Bot meghívása',
+    modules: 'NEXA-modulok', workflow: 'A beállítástól a helyreállításig',
+    knowledgeTitle: 'Útmutató a szervered beállításához',
+    knowledgeLead: 'Nézd meg a modulokhoz tartozó jogosultságokat, eszközöket és beállítási feltételeket.',
+    knowledge: 'Tudásközpont megnyitása'
   };
   const systems = en ? [
     ['OS', 'NEXA OS Studio', 'Build signed, repeatable server blueprints with a local engine and a zero-delete Digital Twin preview.', ['Local engine', 'Digital Twin', 'Signed plan'], 'primary'],
@@ -1973,10 +2122,112 @@ function platformShowcasePage(session, language = 'hu') {
     ['03', 'Működtetés', 'A Staff Discord-panelekről dolgozik, a web pedig élő állapotot és előzményt mutat.'],
     ['04', 'Helyreállítás', 'Aláírt pillanatkép és owner jóváhagyás védi a kritikus helyreállítást.']
   ];
-  const cards = systems.map(([code, title, body, tags, tone], index) => `<article class="platform-system system-${escapeHtml(tone)}${index === 0 ? ' system-featured' : ''}"><div class="system-top"><span class="system-code">${escapeHtml(code)}</span><span class="system-state"><i></i>${en ? 'MODULE' : 'MODUL'}</span></div><h3>${escapeHtml(title)}</h3><p>${escapeHtml(body)}</p><div class="system-tags">${tags.map((tag) => `<span>${escapeHtml(tag)}</span>`).join('')}</div></article>`).join('');
-  const flow = steps.map(([number, title, body]) => `<article class="platform-flow-step"><span>${number}</span><div><h3>${escapeHtml(title)}</h3><p>${escapeHtml(body)}</p></div></article>`).join('');
-  const content = `<div class="platform-v20"><section class="platform-hero-v20"><div class="platform-hero-copy"><div class="platform-eyebrow"><i></i>${copy.eyebrow}</div><h1>${copy.titleA}<br><span>${copy.titleB}</span></h1><p>${copy.lead}</p><div class="actions"><a class="btn" href="${dashboardHref}">${copy.primary} →</a><a class="btn secondary" href="${escapeHtml(inviteUrl())}">${copy.invite}</a></div><div class="platform-proof">${copy.proof.map((item) => `<span><b>✓</b>${escapeHtml(item)}</span>`).join('')}</div></div><div class="platform-map"><div class="platform-map-bar"><span>${copy.map}</span><b><i></i>${copy.coreState}</b></div><div class="platform-orbit"><div class="orbit-ring ring-one"></div><div class="orbit-ring ring-two"></div><div class="orbit-node node-shield">SHIELD</div><div class="orbit-node node-ai">AI</div><div class="orbit-node node-data">DATA</div><div class="platform-core"><small>${copy.core}</small><strong>N</strong><span>20.0</span></div></div><div class="platform-map-metrics"><div><strong>9</strong><span>${copy.metricA}</span></div><div><strong>4</strong><span>${copy.metricB}</span></div><div><strong>2</strong><span>${copy.metricC}</span></div></div></div></section><section class="platform-section"><header class="platform-section-head"><div><span>${copy.sectionKicker}</span><h2>${copy.sectionTitle}</h2></div><p>${copy.sectionLead}</p></header><div class="platform-system-grid">${cards}</div></section><section class="platform-section platform-flow"><header class="platform-section-head"><div><span>${copy.flowKicker}</span><h2>${copy.flowTitle}</h2></div><p>${copy.flowLead}</p></header><div class="platform-flow-grid">${flow}</div></section><section class="platform-final"><div><span>${copy.ctaKicker}</span><h2>${copy.ctaTitle}</h2><p>${copy.ctaLead}</p></div><div class="actions"><a class="btn" href="${dashboardHref}">${copy.open} →</a><a class="btn secondary" href="/tudaskozpont${en ? '?lang=en' : ''}">${copy.learn}</a></div></section></div>`;
+  const cards = systems.map(([code, title, body, tags, tone]) => `<article class="nexa-module nexa-module-${escapeHtml(tone)}" id="platform-${code.toLowerCase()}">
+      <span class="nexa-module-code" aria-hidden="true">${code}</span>
+      <h3>${escapeHtml(title)}</h3><p>${escapeHtml(body)}</p>
+      <ul>${tags.map(tag => `<li>${escapeHtml(tag)}</li>`).join('')}</ul>
+    </article>`).join('');
+  const highlights = systems.filter(([code]) => ['SH', 'CD', 'SP'].includes(code));
+  const flow = steps.map(([, title, body]) => `<li><h3>${escapeHtml(title)}</h3><p>${escapeHtml(body)}</p></li>`).join('');
+  const content = `<div class="nexa-platform">
+<style>
+.nexa-platform{display:grid;gap:clamp(23px,4vw,42px);width:100%;max-width:1240px;margin:0 auto;color:#f1f4ff}
+.nexa-platform-hero{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(240px,1fr);align-items:center;gap:clamp(14px,3vw,33px);padding:clamp(18px,4vw,43px);border:1px solid #3b4e79;border-radius:16px;background:radial-gradient(ellipse at 91% 9%,#505ab773,transparent 58%),linear-gradient(120deg,#13203a,#181e3b 77%)}
+.nexa-platform h1{max-width:19ch;margin:0 0 12px;font-size:clamp(31px,5vw,54px);letter-spacing:-.046em;line-height:1.03;overflow-wrap:anywhere}
+.nexa-platform h2{margin:0 0 13px;font-size:clamp(23px,3.2vw,34px);line-height:1.15;letter-spacing:-.027em}
+.nexa-platform p{margin:0;color:#b7c5e0;line-height:1.55}
+.nexa-platform-hero p{max-width:52ch;font-size:16px}
+.nexa-platform-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
+.nexa-platform-action{display:inline-flex;align-items:center;gap:8px;min-height:43px;padding:8px 12px;border:1px solid #697cbc;border-radius:8px;background:#202d52;color:#eef3ff!important;font-size:14px;font-weight:700;text-decoration:none}
+.nexa-platform-action.primary{border-color:#a59bff;background:#a299f5;color:#11152a!important}
+.nexa-platform-action:hover{filter:brightness(1.13)}
+.nexa-platform :is(.nexa-platform-action,.nexa-platform-index a):focus-visible{outline:2px solid #a4e7fc;outline-offset:3px}
+.nexa-platform-index{display:grid;gap:7px;padding:12px;border:1px solid #5a6796;border-radius:13px;background:#101a31d9}
+.nexa-platform-index strong{margin:1px 5px 4px;color:#cedaff;font-size:14px}
+.nexa-platform-index a{--module-accent:#91d7ef;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:11px;min-height:44px;padding:7px 9px;border:1px solid #344565;border-radius:8px;background:#182642;color:#edf2ff;text-decoration:none;font-size:14px;font-weight:650}
+.nexa-platform-index a:nth-of-type(2){--module-accent:#aba3ff}
+.nexa-platform-index a:nth-of-type(3){--module-accent:#e8add5}
+.nexa-platform-index a:hover{background:#243256;border-color:var(--module-accent)}
+.nexa-platform-index a>span:last-child{color:var(--module-accent)}
+.nexa-modules{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px}
+.nexa-module{--module-accent:#a69af9;min-width:0;scroll-margin-top:94px;padding:17px;border:1px solid #334569;border-top:2px solid var(--module-accent);border-radius:11px;background:linear-gradient(145deg,color-mix(in srgb,var(--module-accent) 9%,#16223d),#111a31 75%)}
+.nexa-module:is(.nexa-module-cyan,.nexa-module-shield,.nexa-module-mint){--module-accent:#81d5ed}
+.nexa-module:is(.nexa-module-blue,.nexa-module-slate){--module-accent:#92aff7}
+.nexa-module-rose{--module-accent:#edabd4}
+.nexa-module-gold{--module-accent:#f6cb95}
+.nexa-module-code{display:inline-grid;place-items:center;min-width:30px;min-height:28px;padding:3px 6px;border:1px solid color-mix(in srgb,var(--module-accent) 45%,#202c4c);border-radius:6px;background:color-mix(in srgb,var(--module-accent) 13%,#18213b);color:var(--module-accent);font-size:12px;font-weight:800}
+.nexa-module h3{margin:10px 0 6px;font-size:18px;line-height:1.23}
+.nexa-module p,.nexa-platform-flow p{font-size:14px}
+.nexa-module ul{display:flex;flex-wrap:wrap;gap:5px 12px;margin:12px 0 0;padding:0;list-style:none;color:var(--module-accent);font-size:12px;line-height:1.35}
+.nexa-platform-flow ol{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:11px;margin:0;padding:0;list-style:none;counter-reset:nexa-platform-step}
+.nexa-platform-flow li{position:relative;min-width:0;padding:13px 13px 13px 44px;border:1px solid #34496f;border-radius:9px;background:#131f37;counter-increment:nexa-platform-step}
+.nexa-platform-flow li::before{content:counter(nexa-platform-step);position:absolute;top:13px;left:11px;display:grid;place-items:center;width:22px;height:23px;border:1px solid #7479af;border-radius:6px;color:#c1b6ff;font-size:12px;font-weight:750}
+.nexa-platform-flow h3{margin:0 0 5px;font-size:15px}
+.nexa-platform-knowledge{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:11px;padding:17px;border:1px solid #435888;border-radius:11px;background:linear-gradient(110deg,#1d2c4d,#17213b)}
+.nexa-platform-knowledge h2{margin:0 0 5px;font-size:21px}
+@media(max-width:1030px){.nexa-platform-flow ol,.nexa-modules{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){.nexa-platform-hero{grid-template-columns:minmax(0,1fr)}.nexa-platform h1{max-width:none}}
+@media(max-width:500px){.nexa-modules,.nexa-platform-flow ol{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:no-preference){.nexa-platform :is(.nexa-platform-action,.nexa-platform-index a){transition:background-color .15s ease,filter .15s ease}}
+</style>
+<section class="nexa-platform-hero">
+  <div><h1>${copy.title}</h1><p>${copy.lead}</p><div class="nexa-platform-actions"><a class="nexa-platform-action primary" href="${dashboardHref}">${copy.primary}</a><a class="nexa-platform-action" href="${escapeHtml(inviteUrl())}">${copy.invite}</a></div></div>
+  <nav class="nexa-platform-index" aria-label="${copy.modules}"><strong>${copy.modules}</strong>${highlights.map(([code, title]) => `<a href="#platform-${code.toLowerCase()}"><span class="nexa-module-code" aria-hidden="true">${code}</span>${escapeHtml(title)}<span aria-hidden="true">→</span></a>`).join('')}</nav>
+</section>
+<section aria-labelledby="nexa-modules-title"><h2 id="nexa-modules-title">${copy.modules}</h2><div class="nexa-modules">${cards}</div></section>
+<section class="nexa-platform-flow" aria-labelledby="nexa-workflow-title"><h2 id="nexa-workflow-title">${copy.workflow}</h2><ol>${flow}</ol></section>
+<section class="nexa-platform-knowledge"><div><h2>${copy.knowledgeTitle}</h2><p>${copy.knowledgeLead}</p></div><a class="nexa-platform-action" href="/tudaskozpont${en ? '?lang=en' : ''}">${copy.knowledge}</a></section>
+</div>`;
   return layout(en ? 'Platform' : 'NEXA Platform', content, session, null, language, 'platform');
+}
+
+function publicReferenceStyle() {
+  return `<style>
+.nexa-reference{max-width:1180px;margin:0 auto;min-width:0;color:#f1f3ff}
+.nexa-reference-hero{position:relative;isolation:isolate;overflow:hidden;padding:clamp(22px,4vw,48px);border:1px solid #474d7c;border-radius:20px;background:
+  radial-gradient(ellipse at 88% 0%,#6a55ad66,transparent 58%),
+  radial-gradient(ellipse at 100% 100%,#26577c99,transparent 56%),
+  linear-gradient(125deg,#171b3c,#10152d 62%)}
+.nexa-reference-hero::before{content:"";position:absolute;inset:0;z-index:-1;background:repeating-linear-gradient(128deg,#dae3ff0b 0 1px,transparent 1px 18px);mask-image:linear-gradient(90deg,transparent 28%,#000);pointer-events:none}
+.nexa-reference-hero h1{max-width:26ch;margin:0;font-size:clamp(30px,5.2vw,58px);letter-spacing:-.045em;line-height:1.04;overflow-wrap:anywhere}
+.nexa-reference-hero p{max-width:60ch;margin:13px 0 0;color:#c5cde8;font-size:clamp(14px,1.5vw,17px);line-height:1.6}
+.nexa-reference-hero .actions{margin-top:17px}
+.nexa-reference :is(a,summary):focus-visible{outline:2px solid #aeb8ff;outline-offset:3px}
+.nexa-command-groups{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px;margin-top:14px}
+.nexa-command-group{--reference-accent:#a99aff;min-width:0;padding:17px;border:1px solid #353d62;border-radius:14px;background:linear-gradient(125deg,#1d2341,#141a31);border-top:2px solid var(--reference-accent)}
+.nexa-command-group:nth-child(2){--reference-accent:#72ccf1}
+.nexa-command-group:nth-child(3){--reference-accent:#d999c9}
+.nexa-command-group:nth-child(4){--reference-accent:#8aafff}
+.nexa-command-group h2{margin:0 0 12px;color:#f0f3ff;font-size:20px;letter-spacing:-.02em}
+.nexa-command-group ul{display:flex;flex-wrap:wrap;gap:6px;list-style:none;padding:0;margin:0}
+.nexa-command-group li{min-width:0}
+.nexa-command-group code{display:block;padding:6px 9px;border:1px solid color-mix(in srgb,var(--reference-accent) 32%,#232b4e);border-radius:8px;background:color-mix(in srgb,var(--reference-accent) 12%,#111730);color:var(--reference-accent);font-size:13px;overflow-wrap:anywhere}
+.nexa-reference-library{display:grid;grid-template-columns:minmax(210px,250px) minmax(0,1fr);align-items:start;gap:14px;margin-top:14px}
+.nexa-reference-index{position:sticky;top:82px;display:grid;gap:4px;max-height:calc(100vh - 100px);padding:10px;overflow:auto;background:#151b34;border:1px solid #374264;border-radius:13px}
+.nexa-reference-index a{min-width:0;padding:8px 9px;border-radius:7px;color:#c8d3f0;font-size:13px;line-height:1.35;overflow-wrap:anywhere;text-decoration:none}
+.nexa-reference-index a:hover,.nexa-reference-index a:focus-visible{background:#292c55;color:#f3f5ff}
+.nexa-reference-topics{display:grid;gap:8px;min-width:0}
+.nexa-reference-topic{--topic-accent:#a591f9;border:1px solid #394467;border-inline-start:3px solid var(--topic-accent);border-radius:12px;background:#151d36;scroll-margin-top:94px}
+.nexa-reference-topic:nth-child(3n+2){--topic-accent:#71c5ea}
+.nexa-reference-topic:nth-child(3n){--topic-accent:#c994d4}
+.nexa-reference-topic:has(:target){border-color:var(--topic-accent)}
+.nexa-reference-topic summary{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:44px;padding:10px 14px;cursor:pointer;list-style:none;color:#edf1ff;font-size:15px;font-weight:650}
+.nexa-reference-topic summary::-webkit-details-marker{display:none}
+.nexa-reference-topic summary::after{content:"+";flex:none;color:var(--topic-accent);font-size:19px;line-height:1}
+.nexa-reference-topic[open] summary::after{content:"−"}
+.nexa-reference-topic dl{scroll-margin-top:135px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px;margin:0;padding:12px 14px 15px;border-top:1px solid #323d61}
+.nexa-reference-topic dt{color:var(--topic-accent);font-size:13px;font-weight:700}
+.nexa-reference-topic dd{margin:3px 0 0;color:#c7cfe7;font-size:14px;line-height:1.55;overflow-wrap:anywhere}
+@media(max-width:850px){
+  .nexa-reference-library{grid-template-columns:minmax(0,1fr)}
+  .nexa-reference-index{position:static;grid-template-columns:repeat(2,minmax(0,1fr));max-height:155px}
+}
+@media(max-width:560px){
+  .nexa-command-groups,.nexa-reference-topic dl{grid-template-columns:minmax(0,1fr)}
+  .nexa-command-group{padding:14px}
+  .nexa-reference-index a{min-height:40px}
+}
+</style>`;
 }
 
 function publicInfoPage(kind, session, language = 'hu') {
@@ -2025,7 +2276,21 @@ function publicInfoPage(kind, session, language = 'hu') {
   };
   const [title, description, sections] = pages[kind] || pages.commands;
   const query = en ? '?lang=en' : '';
-  return layout(title, `<section class="hero"><div class="eyebrow">NEXA Bot 25.8.4</div><h1>${escapeHtml(title)}</h1><p class="lead">${escapeHtml(description)}</p><div class="actions"><a class="btn secondary" href="/${query}">← ${en ? 'Home' : 'Kezdőlap'}</a><a class="btn" href="${escapeHtml(inviteUrl())}">${en ? 'Invite bot' : 'Bot meghívása'}</a></div></section><div class="grid">${sections.map(([name, body], index) => `<article class="card${kind === 'platform' && index < 2 ? ' feature-wide' : ''}"><div class="feature-icon">${['◈','⌾','⬢','>','▤','✦'][index] || '◇'}</div><h2>${escapeHtml(name)}</h2><p class="muted">${escapeHtml(body)}</p></article>`).join('')}</div>`, session, null, language, kind);
+  if (kind === 'commands') {
+    const groups = sections.map(([name, commands]) => `<article class="nexa-command-group"><h2>${escapeHtml(name)}</h2><ul>${commands.split(', ').map(command => `<li><code>${escapeHtml(command)}</code></li>`).join('')}</ul></article>`).join('');
+    const content = `${publicReferenceStyle()}<div class="nexa-reference">
+      <section class="nexa-reference-hero"><h1>${escapeHtml(title)}</h1><p>${escapeHtml(description)}</p>
+        <div class="actions"><a class="btn secondary" href="/tudaskozpont?lang=${language}">${en ? 'Knowledge Base' : 'Tudásközpont'}</a><a class="btn" href="${escapeHtml(inviteUrl())}">${en ? 'Invite bot' : 'Bot meghívása'}</a></div>
+      </section>
+      <section class="nexa-command-groups" aria-label="${en ? 'Command groups' : 'Parancscsoportok'}">${groups}</section>
+    </div>`;
+    return layout(title, content, session, null, language, kind);
+  }
+  const relatedPath = kind === 'privacy' ? 'terms' : 'privacy';
+  const relatedTitle = pages[relatedPath][0];
+  return layout(title, `<article class="hero"><h1>${escapeHtml(title)}</h1><p class="lead">${escapeHtml(description)}</p>
+    <div class="actions"><a class="btn secondary" href="/${query}">${en ? 'Home' : 'Kezdőlap'}</a><a href="/${relatedPath}?lang=${language}">${escapeHtml(relatedTitle)}</a></div>
+  </article>`, session, null, language, kind);
 }
 
 function knowledgeBasePage(session, language = 'hu') {
@@ -2066,8 +2331,20 @@ function knowledgeBasePage(session, language = 'hu') {
   const labels = en
     ? { title: 'NEXA Knowledge Base', lead: 'A practical map of every major NEXA system: what it does, who can use it, where to configure it and what it needs.', what: 'What does it do?', who: 'Who can use it?', where: 'Where do I configure it?', need: 'What does it need?', back: 'Back to home', open: 'Open dashboard' }
     : { title: 'NEXA Tudásközpont', lead: 'Gyakorlati térkép minden fontos NEXA-rendszerhez: mit tud, ki használhatja, hol állítható és mi kell a működéséhez.', what: 'Mit csinál?', who: 'Ki használhatja?', where: 'Hol állítod?', need: 'Mi kell hozzá?', back: 'Vissza a kezdőlapra', open: 'Vezérlőpult megnyitása' };
-  const cards = entries.map(([number, title, what, who, where, need], index) => `<details class="knowledge-card"${index === 0 ? ' open' : ''}><summary><span>${escapeHtml(number)}</span><strong>${escapeHtml(title)}</strong><i>+</i></summary><div class="knowledge-body"><dl><div><dt>${labels.what}</dt><dd>${escapeHtml(what)}</dd></div><div><dt>${labels.who}</dt><dd>${escapeHtml(who)}</dd></div><div><dt>${labels.where}</dt><dd>${escapeHtml(where)}</dd></div><div><dt>${labels.need}</dt><dd>${escapeHtml(need)}</dd></div></dl></div></details>`).join('');
-  const content = `<section class="knowledge-hero"><div class="eyebrow">NEXA 25.8.4 • SYSTEM ATLAS</div><h1>${labels.title}</h1><p class="lead">${labels.lead}</p><div class="actions"><a class="btn secondary" href="/${en ? '?lang=en' : ''}">← ${labels.back}</a><a class="btn" href="${session ? '/dashboard' : '/login'}">${labels.open}</a></div></section><nav class="knowledge-index" aria-label="${en ? 'Knowledge categories' : 'Tudástár kategóriák'}">${entries.map(([number, title]) => `<span><b>${escapeHtml(number)}</b>${escapeHtml(title)}</span>`).join('')}</nav><section class="knowledge-grid">${cards}</section>`;
+  const links = entries.map(([number, title]) => `<a href="#topic-${escapeHtml(number)}">${escapeHtml(title)}</a>`).join('');
+  const cards = entries.map(([number, title, what, who, where, need], index) => `<details class="nexa-reference-topic"${index === 0 ? ' open' : ''}>
+    <summary>${escapeHtml(title)}</summary>
+    <dl id="topic-${escapeHtml(number)}"><div><dt>${labels.what}</dt><dd>${escapeHtml(what)}</dd></div><div><dt>${labels.who}</dt><dd>${escapeHtml(who)}</dd></div><div><dt>${labels.where}</dt><dd>${escapeHtml(where)}</dd></div><div><dt>${labels.need}</dt><dd>${escapeHtml(need)}</dd></div></dl>
+  </details>`).join('');
+  const content = `${publicReferenceStyle()}<div class="nexa-reference">
+    <section class="nexa-reference-hero"><h1>${labels.title}</h1><p>${labels.lead}</p>
+      <div class="actions"><a class="btn secondary" href="/commands?lang=${language}">${en ? 'Commands' : 'Parancsok'}</a><a class="btn" href="${session ? '/dashboard' : '/login'}">${labels.open}</a></div>
+    </section>
+    <div class="nexa-reference-library">
+      <nav class="nexa-reference-index" aria-label="${en ? 'Knowledge categories' : 'Tudástár kategóriák'}">${links}</nav>
+      <section class="nexa-reference-topics" aria-label="${labels.title}">${cards}</section>
+    </div>
+  </div>`;
   return layout(labels.title, content, session, null, language, 'guide');
 }
 
@@ -2452,7 +2729,14 @@ ${ownerManagement}
     audit: auditPanel,
     operations: `${operationsPanel}${globalControls}`
   };
-  const contentHead = `<div class="owner-center-page" data-owner-view="${view}">${header}${notice}${nav}<div class="owner-center-panel">${panels[view]}</div></div>`;
+  const ownerNavigationStyle = `<style>
+@media(max-width:760px){
+  html body.nexa-v153.page-owner-workspace.owner-mode .workspace-content .owner-center-page .owner-workspace-nav{display:flex;flex-wrap:nowrap;overflow-x:auto;max-width:100%;padding:5px!important;scrollbar-width:thin}
+  html body.nexa-v153.page-owner-workspace.owner-mode .workspace-content .owner-center-page .owner-workspace-nav a{flex:0 0 auto;min-height:44px!important;padding:7px 10px!important;font-size:12px}
+  html body.nexa-v153.page-owner-workspace.owner-mode .workspace-content .owner-center-page .owner-workspace-nav a span{display:none}
+}
+</style>`;
+  const contentHead = `${ownerNavigationStyle}<div class="owner-center-page" data-owner-view="${view}">${header}${notice}${nav}<div class="owner-center-panel">${panels[view]}</div></div>`;
   return layout('Owner Center', contentHead, session, null, null, 'owner-workspace');
 }
 
@@ -3410,6 +3694,8 @@ body.nexa-v153.nexa-settings-page .workspace-content .guild-console .settings>se
 .guild-console .settings>.savebar .btn{flex:none;min-height:44px}
 .guild-console .settings>section .section-kicker{color:var(--section-accent)}
 .guild-console .settings>section .section-title{overflow-wrap:anywhere}
+.guild-console .settings>.savebar{grid-column:1/-1;min-width:0;flex-wrap:wrap}
+.guild-console .savebar .btn{flex:none}
 .guild-console .settings>section :is(input:not([type=checkbox],[type=radio]),select,textarea){min-width:0;max-width:100%}
 @media (min-width:1260px){
   body.nexa-v153.nexa-settings-page .workspace-content .guild-console .settings{grid-template-columns:repeat(12,minmax(0,1fr));align-items:start}
@@ -4009,6 +4295,11 @@ async function handleRequest(client, request, response, healthProvider = null) {
   if(url.pathname==='/workflows'&&await require('./next-marketplace').route(client,request,response,url,session,{sendHtml,readBody,redirect,layout,errorPage}))return;
   if(url.pathname==='/changelog'&&await require('./next-public').route(client,request,response,url,session,{sendHtml,readBody,redirect,layout,errorPage}))return;
   if(request.method==='GET'&&url.pathname==='/assets/nexa-operations.js')return sendJavaScript(response,200,require('./platform-client'));
+  if (request.method === 'GET' && url.pathname === '/assets/nexa-start-shield.webp') {
+    const artwork = await require('node:fs/promises').readFile(require('node:path').resolve('assets', 'nexa-start-shield.webp'));
+    response.writeHead(200, baseHeaders({ 'Content-Type': 'image/webp', 'Cache-Control': 'public, max-age=86400' }));
+    return response.end(artwork);
+  }
   if (request.method === 'GET' && url.pathname === '/assets/nexa-dashboard.js') {
     return sendJavaScript(response, 200, dashboardClientScript());
   }
