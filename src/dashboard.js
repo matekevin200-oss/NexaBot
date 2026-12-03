@@ -1468,6 +1468,12 @@ html body.nexa-v153:not(.app-redesign-v26) .topbar .navlinks a:nth-child(4){--me
 
 html body.nexa-v153 .public-main .pricing-hero>.eyebrow{color:#b7aaff!important;background:#1a2240!important;border-color:#48517f!important}
 html body.nexa-v153 .public-main .price-card li::first-letter{color:#83d9ef!important}
+
+/* Keep the final command categories balanced within the bento grid. */
+html body.nexa-v153.page-commands .public-main>.grid>.card:nth-child(3){grid-column:span 6!important;min-height:200px}
+html body.nexa-v153.page-commands .public-main>.grid>.card:nth-child(4){grid-column:span 6!important;min-height:200px}
+
+@media(max-width:760px){html body.nexa-v153.page-commands .public-main>.grid>.card:nth-child(3),html body.nexa-v153.page-commands .public-main>.grid>.card:nth-child(4){grid-column:span 12!important;min-height:0}}
 </style></body></html>`;
 }
 
