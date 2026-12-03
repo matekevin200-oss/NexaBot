@@ -767,6 +767,8 @@ body.nexa-v153.app-redesign-v26:not(.nexa-settings-page) .server-directory-resul
 
 `;
 
+const PARTNER_DISCORD_URL = 'https://discord.gg/vpuU3br9wM';
+
 function layout(title, content, session = null, branding = null, language = null, activePage = '') {
   const user = session?.user;
   const primary = branding?.primary || '#7657ff';
@@ -1153,6 +1155,7 @@ html body.nexa-v153 .home-feature:nth-child(3n){border-top:2px solid #54aecf}
 <a href="${privacyUrl}">${privacyLabel}</a>
 <a href="/terms?lang=${pageLanguage}">${pageLanguage === 'en' ? 'Terms' : 'Feltételek'}</a>
 <a href="https://discord.gg/6fjQFAVqNz" target="_blank" rel="noopener noreferrer">NEXA Support</a>
+<a href="${PARTNER_DISCORD_URL}" target="_blank" rel="noopener noreferrer">${pageLanguage === 'en' ? 'Partner server: Gaming Community' : 'Társszerver: Gaming Community'}</a>
 </nav></footer>` : ''}`}<dialog id="n5-palette"><div class="n5-tools"><h2>${pageLanguage==='en'?'Find anything':'Keresés'}</h2><button type="button" class="btn secondary" data-n5-search-close>×</button></div><input type="search" aria-label="Search"><div class="n5-search-results" data-search-results></div></dialog><script src="/assets/nexa-dashboard.js?v=public-start" defer></script><script src="/assets/nexa-next.js" defer></script><style id="nexa-final-design">
 /* NEXA NIGHTSHIFT — full product redesign */
 :root{--bg:#080b18;--panel:#0d1325;--card:#111a30;--card2:#17223b;--line:#293754;--text:#f4f6ff;--muted:#a3afca;--primary:#927cff;--accent:#70d5e8;--shadow:0 24px 70px #02040db3;color-scheme:dark}
@@ -1664,6 +1667,7 @@ html body.nexa-v153.public-site .start-button.start-primary{
 }
 html body.nexa-v153.public-site .start-button.start-secondary:is(:hover,:focus-visible){background:#314370;border-color:#7893cc}
 html body.nexa-v153.public-site .start-button.start-primary:is(:hover,:focus-visible){background:#c0bbff}
+.start-community-links{display:flex;flex-wrap:wrap;gap:4px 18px}
 html body.nexa-v153.public-site .start-support-link{color:#a7dafa!important;font-size:14px;font-weight:650}
 .start-visual{position:relative;min-width:0;min-height:100%;margin-inline-start:-16%;z-index:-1;mask-image:linear-gradient(90deg,transparent,#000 22%)}
 .start-visual img{display:block;width:100%;height:100%;position:absolute;object-fit:cover;object-position:58% center}
@@ -1834,7 +1838,10 @@ function landing(client, session, language = 'hu') {
         <a class="start-button start-primary" href="${dashboardHref}">${session ? t('Open dashboard', 'Vezérlőpult megnyitása') : t('Sign in with Discord', 'Belépés Discorddal')}</a>
         <a class="start-button start-secondary" href="${invite}">${t('Invite NEXA', 'NEXA meghívása')}</a>
       </div>
-      <a class="start-support-link" href="${supportUrl}" target="_blank" rel="noopener noreferrer">NEXA Support <span aria-hidden="true">→</span></a>
+      <div class="start-community-links">
+        <a class="start-support-link" href="${supportUrl}" target="_blank" rel="noopener noreferrer">NEXA Support <span aria-hidden="true">→</span></a>
+        <a class="start-support-link" href="${PARTNER_DISCORD_URL}" target="_blank" rel="noopener noreferrer">${t('Partner server: Gaming Community', 'Társszerver: Gaming Community')} <span aria-hidden="true">→</span></a>
+      </div>
     </div>
     <div class="start-visual" aria-hidden="true">
       <img src="/assets/nexa-start-shield.webp" width="1140" height="760" alt="" fetchpriority="high" decoding="async">
