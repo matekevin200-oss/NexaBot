@@ -1487,6 +1487,8 @@ html body.nexa-v153:not(.nexa-settings-page):not(.app-redesign-v26) .topbar .nav
 html body.nexa-v153.page-subscriptions .public-main>.notice{background:linear-gradient(110deg,#151e35,#1b2240)!important;border:1px solid #4a4b83!important;border-left:3px solid #70d5e8!important;color:#d4def5!important;box-shadow:0 12px 32px #02040b55!important}
 
 html body.nexa-v153.page-subscriptions .price-card h2{color:#f4f6ff!important}
+
+@media(max-width:900px){html body.nexa-v153 .topbar{height:auto!important;min-height:64px}html body.nexa-v153 .topbar-inner{flex-wrap:wrap!important;padding:9px 14px!important}html body.nexa-v153 .topbar-inner .navlinks{display:flex!important;order:6!important;max-width:none!important;width:100%!important;justify-content:flex-start!important;overflow-x:auto!important}html body.nexa-v153 .topbar-inner .navlinks a{white-space:nowrap!important}}
 </style></body></html>`;
 }
 
