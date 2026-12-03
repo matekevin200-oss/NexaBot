@@ -1462,9 +1462,9 @@ html body.nexa-v153 .public-main>.grid>.card,html body.nexa-v153 .public-main>.g
 @media(prefers-reduced-motion:reduce){html body.nexa-v153 .home-preview,html body.nexa-v153 .home-feature,html body.nexa-v153 .home-workflow *,html body.nexa-v153 .owner-center-panel *{animation:none!important;transition:none!important}}
 
 /* Shared header accents: remove the last green status tint across public pages and dashboards. */
-html body.nexa-v153 .live-pill{background:#121c35!important;border-color:#394a76!important;color:#c3d3ff!important}
-html body.nexa-v153 .live-pill::before{background:#70d5e8!important;box-shadow:0 0 10px #70d5e888!important}
-html body.nexa-v153 .navlinks a:nth-child(4){--menu:#70d5e8!important;--public-menu:#70d5e8!important}
+html body.nexa-v153:not(.app-redesign-v26) .topbar a.live-pill{background:#121c35!important;border-color:#394a76!important;color:#c3d3ff!important}
+html body.nexa-v153:not(.app-redesign-v26) .topbar a.live-pill::before{background:#70d5e8!important;box-shadow:0 0 10px #70d5e888!important}
+html body.nexa-v153:not(.app-redesign-v26) .topbar .navlinks a:nth-child(4){--menu:#70d5e8!important;--public-menu:#70d5e8!important}
 </style></body></html>`;
 }
 
