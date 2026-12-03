@@ -1989,7 +1989,15 @@ function guildIcon(guild) {
     : `<div class="server-icon">${escapeHtml(guild.name.slice(0, 2).toUpperCase())}</div>`;
 }
 
+function guildHiddenFromUser(settings, guildId, userId, guildOwnerId = null) {
+  const hidden=(settings?.hiddenGuilds||[]).includes(String(guildId||''));
+  if(!hidden)return false;
+  return !isBotOwner(userId)&&String(userId||'')!==String(guildOwnerId||'');
+}
+
 async function userCanManageGuild(session, oauthGuild, botGuild) {
+  if(!botGuild||!session?.user?.id)return false;
+  if(guildHiddenFromUser(getOwnerSettings(),botGuild.id,session.user.id,botGuild.ownerId))return false;
   if(isOwnerUser(session?.user?.id))return true;
   if(!botGuild||!session?.user?.id)return false;
   const member=await botGuild.members.fetch({user:session.user.id,force:true}).catch(()=>null);
@@ -1998,9 +2006,10 @@ async function userCanManageGuild(session, oauthGuild, botGuild) {
   return member.id===botGuild.ownerId||Boolean(member.permissions?.has(PermissionFlagsBits.ManageGuild))||Boolean(roleId&&member.roles.cache.has(roleId));
 }
 
-function ownerCanSeeGuild(userId, guildId, settings = getOwnerSettings()) {
+function ownerCanSeeGuild(userId, guildId, settings = getOwnerSettings(), guildOwnerId = null) {
   const id=String(userId||''), serverId=String(guildId||'');
   if(isBotOwner(id))return true;
+  if(guildHiddenFromUser(settings,serverId,id,guildOwnerId))return false;
   if(!settings.ownerUsers?.includes(id))return false;
   const allowed=settings.ownerGuildAccess?.[id];
   if(Array.isArray(allowed)&&!allowed.includes(serverId))return false;
@@ -2042,7 +2051,7 @@ async function ownerDashboard(client, session, saved = false, options = {}) {
   const ownerView = ownerViewKeys.includes(String(options.view || '')) ? String(options.view) : 'servers';
   const pinnedGuilds = new Set(settings.pinnedGuilds || []);
   const guilds = [...client.guilds.cache.values()]
-    .filter((guild)=>ownerCanSeeGuild(session.user.id,guild.id,settings))
+    .filter((guild)=>ownerCanSeeGuild(session.user.id,guild.id,settings,guild.ownerId))
     .sort((a, b) => Number(pinnedGuilds.has(b.id)) - Number(pinnedGuilds.has(a.id)) || Number(b.memberCount || 0) - Number(a.memberCount || 0));
   const search = String(options.search || '').trim().slice(0, 100);
   const normalizedSearch = search.toLocaleLowerCase('hu-HU');
@@ -2124,7 +2133,7 @@ async function ownerDashboard(client, session, saved = false, options = {}) {
   }).join('')||'<option value="" selected>Nincs még delegált Owner</option>';
   const selfVisibilityPanel = !isBotOwner(session.user.id) && settings.ownerSelfVisibility?.[session.user.id] === true ? (() => {
     const allowedIds=settings.ownerGuildAccess?.[session.user.id];
-    const candidates=[...client.guilds.cache.values()].filter((guild)=>!Array.isArray(allowedIds)||allowedIds.includes(guild.id));
+    const candidates=[...client.guilds.cache.values()].filter((guild)=>(!Array.isArray(allowedIds)||allowedIds.includes(guild.id))&&ownerCanSeeGuild(session.user.id,guild.id,settings,guild.ownerId));
     const selectedIds=settings.ownerSelfGuildAccess?.[session.user.id];
     const selected=new Set(Array.isArray(selectedIds)?selectedIds:candidates.map((guild)=>guild.id));
     const choices=candidates.map((guild)=>`<label class="owner-access-server"><input type="checkbox" name="guild_ids" value="${escapeHtml(guild.id)}"${selected.has(guild.id)?' checked':''}><span>${escapeHtml(guild.name)}<small>${escapeHtml(guild.id)}</small></span></label>`).join('');
@@ -2140,6 +2149,7 @@ async function ownerDashboard(client, session, saved = false, options = {}) {
     const ownerDisplay = owner ? `${owner.globalName || owner.username || owner.tag} (@${owner.username})` : 'Unknown Discord user';
     const disabled = settings.blacklistedGuilds.includes(guild.id);
     const pinned = pinnedGuilds.has(guild.id);
+    const globallyHidden = (settings.hiddenGuilds||[]).includes(guild.id);
     const hiddenOwners = ownerUsers.filter(({id}) => {
       const allowed=settings.ownerGuildAccess?.[id];
       return Array.isArray(allowed)&&!allowed.includes(guild.id);
@@ -2152,7 +2162,7 @@ async function ownerDashboard(client, session, saved = false, options = {}) {
       <header class="owner-directory-head">
         ${guildIcon(guild)}
         <div class="owner-directory-title">
-          <h3><span class="server-name">${escapeHtml(guild.name)}</span><span class="badge ${plan}">${planName(plan)}</span>${rpActive ? '<span class="badge ultimate">RP AKTÍV</span>' : ''}${disabled ? '<span class="badge" style="color:#ff9cab;background:rgba(255,97,116,.12)">LETILTVA</span>' : ''}${hiddenOwners.length ? `<span class="badge" style="color:#b4a1ff;background:rgba(138,99,255,.12)">${hiddenOwners.length} OWNER ELŐL REJTETT</span>` : ''}${pinned ? '<span class="badge" style="color:#ffdf8c;background:rgba(255,202,100,.12)">📌 KITŰZVE</span>' : ''}</h3>
+          <h3><span class="server-name">${escapeHtml(guild.name)}</span><span class="badge ${plan}">${planName(plan)}</span>${rpActive ? '<span class="badge ultimate">RP AKTÍV</span>' : ''}${disabled ? '<span class="badge" style="color:#ff9cab;background:rgba(255,97,116,.12)">LETILTVA</span>' : ''}${hiddenOwners.length ? `<span class="badge" style="color:#b4a1ff;background:rgba(138,99,255,.12)">${hiddenOwners.length} OWNER ELŐL REJTETT</span>` : ''}${globallyHidden ? '<span class="badge" style="color:#ff9cab;background:rgba(255,97,116,.12)">PRIVÁT SZERVER</span>' : ''}${pinned ? '<span class="badge" style="color:#ffdf8c;background:rgba(255,202,100,.12)">📌 KITŰZVE</span>' : ''}</h3>
           <span class="owner-server-id">${escapeHtml(guild.id)}</span>
         </div>
       </header>
@@ -2171,7 +2181,7 @@ async function ownerDashboard(client, session, saved = false, options = {}) {
         <a class="btn primary" href="/dashboard/guild/${escapeHtml(guild.id)}/control">Szerver megnyitása <span aria-hidden="true">→</span></a>
         <form method="post" action="/owner/global"><input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}"><input type="hidden" name="pinned_guild" value="${escapeHtml(guild.id)}"><button class="btn secondary" name="operation" value="pin_guild_toggle" type="submit">${pinned?'📌 Kitűzés visszavonása':'📌 Szerver kitűzése'}</button></form>
       </div>
-      <details class="owner-directory-tools"><summary>További szerverkezelési eszközök</summary><div class="owner-server-actions">${isBotOwner(session.user.id) ? `<form class="owner-access-toggle" method="post" action="/owner/global"><input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}"><input type="hidden" name="access_guild" value="${escapeHtml(guild.id)}"><select name="access_owner_id" aria-label="Delegált Owner">${ownerVisibilityOptions(guild.id)}</select><button class="btn secondary" name="operation" value="owner_guild_visibility_toggle" type="submit" ${ownerUsers.length?'':'disabled'}>${ownerUsers.length?'Kijelölt Owner hozzáférésének váltása':'Előbb adj hozzá Owner-kezelőt'}</button></form>` : ''}<a class="btn secondary" href="/owner/guild/${escapeHtml(guild.id)}">Részletes állapot</a><form method="post" action="/owner/global"><input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}"><input type="hidden" name="premium_guild" value="${escapeHtml(guild.id)}"><textarea hidden name="announcement_text">${escapeHtml(nexaPromoText)}</textarea><input type="hidden" name="announcement_title" value="Próbáld ki a NEXA Botot!"><button class="btn nexa-promo-send" name="operation" value="announcement" type="submit">📣 NEXA ajánlása küldése</button></form>${isBotOwner(session.user.id) ? `<a class="btn green" href="/owner/architect/${escapeHtml(guild.id)}">NEXA OS Studio</a>` : ''}<a class="btn" href="/billing?guild=${escapeHtml(guild.id)}">Számlázás</a><a class="btn green" href="/owner/chronoguard/${escapeHtml(guild.id)}">ChronoGuard 10.0</a><a class="btn" href="/owner/aegis/${escapeHtml(guild.id)}">AEGIS Permission DNA</a>${rpActive ? `<a class="btn green" href="/owner/documents/${escapeHtml(guild.id)}">Iratvezérlés</a><a class="btn green" href="/owner/document-studio/${escapeHtml(guild.id)}">Saját iratok</a><a class="btn green" href="/owner/tgf-forge/${escapeHtml(guild.id)}">TGF Forge</a><a class="btn secondary" href="/owner/shifts/${escapeHtml(guild.id)}">Szolgálatkezelés</a><a class="btn secondary" href="/owner/erlc/${escapeHtml(guild.id)}">ER:LC Bridge</a>` : ''}<form class="owner-package" method="post" action="/owner/global"><input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}"><input type="hidden" name="premium_guild" value="${escapeHtml(guild.id)}"><select name="premium_plan" aria-label="Csomag"><option value="free"${plan === 'free' ? ' selected' : ''}>Owner-ajándék törlése (fizetett megmarad)</option><option value="pro"${plan === 'pro' ? ' selected' : ''}>PRO csomag</option><option value="ultimate"${plan === 'ultimate' ? ' selected' : ''}>ULTIMATE csomag</option></select><button class="btn secondary" name="operation" value="package_set" type="submit">Owner-ajándék mentése</button></form><form method="post" action="/owner/rp-toggle"><input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}"><input type="hidden" name="guild_id" value="${escapeHtml(guild.id)}"><button class="btn ${rpActive ? 'secondary' : 'green'}" type="submit">${rpActive ? 'RP-rendszer kikapcsolása' : 'RP-rendszer bekapcsolása'}</button></form></div></details>
+      <details class="owner-directory-tools"><summary>További szerverkezelési eszközök</summary><div class="owner-server-actions">${isBotOwner(session.user.id) ? `<form method="post" action="/owner/global"><input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}"><input type="hidden" name="hidden_guild" value="${escapeHtml(guild.id)}"><button class="btn secondary" name="operation" value="global_visibility_toggle" type="submit">${globallyHidden?'🌐 Szerver megjelenítése a jogosultaknak':'🔒 Elrejtés mindenki elől'}</button></form><form class="owner-access-toggle" method="post" action="/owner/global"><input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}"><input type="hidden" name="access_guild" value="${escapeHtml(guild.id)}"><select name="access_owner_id" aria-label="Delegált Owner">${ownerVisibilityOptions(guild.id)}</select><button class="btn secondary" name="operation" value="owner_guild_visibility_toggle" type="submit" ${ownerUsers.length?'':'disabled'}>${ownerUsers.length?'Kijelölt Owner hozzáférésének váltása':'Előbb adj hozzá Owner-kezelőt'}</button></form>` : ''}<a class="btn secondary" href="/owner/guild/${escapeHtml(guild.id)}">Részletes állapot</a><form method="post" action="/owner/global"><input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}"><input type="hidden" name="premium_guild" value="${escapeHtml(guild.id)}"><textarea hidden name="announcement_text">${escapeHtml(nexaPromoText)}</textarea><input type="hidden" name="announcement_title" value="Próbáld ki a NEXA Botot!"><button class="btn nexa-promo-send" name="operation" value="announcement" type="submit">📣 NEXA ajánlása küldése</button></form>${isBotOwner(session.user.id) ? `<a class="btn green" href="/owner/architect/${escapeHtml(guild.id)}">NEXA OS Studio</a>` : ''}<a class="btn" href="/billing?guild=${escapeHtml(guild.id)}">Számlázás</a><a class="btn green" href="/owner/chronoguard/${escapeHtml(guild.id)}">ChronoGuard 10.0</a><a class="btn" href="/owner/aegis/${escapeHtml(guild.id)}">AEGIS Permission DNA</a>${rpActive ? `<a class="btn green" href="/owner/documents/${escapeHtml(guild.id)}">Iratvezérlés</a><a class="btn green" href="/owner/document-studio/${escapeHtml(guild.id)}">Saját iratok</a><a class="btn green" href="/owner/tgf-forge/${escapeHtml(guild.id)}">TGF Forge</a><a class="btn secondary" href="/owner/shifts/${escapeHtml(guild.id)}">Szolgálatkezelés</a><a class="btn secondary" href="/owner/erlc/${escapeHtml(guild.id)}">ER:LC Bridge</a>` : ''}<form class="owner-package" method="post" action="/owner/global"><input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}"><input type="hidden" name="premium_guild" value="${escapeHtml(guild.id)}"><select name="premium_plan" aria-label="Csomag"><option value="free"${plan === 'free' ? ' selected' : ''}>Owner-ajándék törlése (fizetett megmarad)</option><option value="pro"${plan === 'pro' ? ' selected' : ''}>PRO csomag</option><option value="ultimate"${plan === 'ultimate' ? ' selected' : ''}>ULTIMATE csomag</option></select><button class="btn secondary" name="operation" value="package_set" type="submit">Owner-ajándék mentése</button></form><form method="post" action="/owner/rp-toggle"><input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}"><input type="hidden" name="guild_id" value="${escapeHtml(guild.id)}"><button class="btn ${rpActive ? 'secondary' : 'green'}" type="submit">${rpActive ? 'RP-rendszer kikapcsolása' : 'RP-rendszer bekapcsolása'}</button></form></div></details>
     </article>`;
   }).join('') : '<div class="card"><h2>A bot még nincs szerveren</h2><p class="muted">Hívd meg a NexaBotot az első szerverre.</p></div>';
   serverCards = serverCards.replace(/<a class="btn green" href="\/owner\/chronoguard\/(\d+)">ChronoGuard 10\.0<\/a>/g, (_match, guildId) => `<a class="btn green" href="/owner/chronoguard/${guildId}">ChronoGuard</a><a class="btn" href="/owner/aegis/${guildId}">AEGIS Permission DNA</a>`);
@@ -3672,6 +3682,11 @@ async function handleRequest(client, request, response, healthProvider = null) {
   }
   const session = sessionFor(request);
   if (session) {
+    const referencedGuildId=url.pathname.match(/(?:^|\/)(\d{16,22})(?=\/|$)/)?.[1];
+    if(referencedGuildId){
+      const referencedGuild=client.guilds.cache.get(referencedGuildId);
+      if(guildHiddenFromUser(getOwnerSettings(),referencedGuildId,session.user.id,referencedGuild?.ownerId))return sendHtml(response,404,errorPage('A szerver nem található','Ez a szerver ezen a fiókon nem érhető el.',session));
+    }
     const requestedLanguage = url.searchParams.get('lang');
     if (requestedLanguage === 'en' || requestedLanguage === 'hu') session.language = requestedLanguage;
     else if (!session.language) session.language = 'en';
@@ -4590,6 +4605,16 @@ async function handleRequest(client, request, response, healthProvider = null) {
         ownerGuildAccess[targetOwnerId]=[...allowed];
         await setOwnerSettings({...settings,ownerGuildAccess});
         await recordAudit(visible?'owner_server_access_removed':'owner_server_access_granted',{actorId:session.user.id,targetId:targetOwnerId,metadata:{guildId:targetGuildId}});
+        return redirect(response,'/owner?view=servers&saved=1');
+      }
+      if (operation === 'global_visibility_toggle') {
+        const hiddenGuildId=String(form.get('hidden_guild')||'').trim();
+        if(!/^\d{16,22}$/.test(hiddenGuildId)||!client.guilds.cache.has(hiddenGuildId))return sendHtml(response,404,errorPage('A szerver nem található','A NEXA Bot nincs ezen a szerveren.',session));
+        const hiddenGuilds=new Set(settings.hiddenGuilds||[]);
+        const wasHidden=hiddenGuilds.has(hiddenGuildId);
+        if(wasHidden)hiddenGuilds.delete(hiddenGuildId);else hiddenGuilds.add(hiddenGuildId);
+        await setOwnerSettings({...settings,hiddenGuilds:[...hiddenGuilds]});
+        await recordAudit(wasHidden?'owner_guild_made_visible':'owner_guild_hidden',{actorId:session.user.id,targetId:hiddenGuildId});
         return redirect(response,'/owner?view=servers&saved=1');
       }
       if (operation === 'pin_guild_toggle') {

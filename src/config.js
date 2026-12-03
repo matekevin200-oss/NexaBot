@@ -15,6 +15,8 @@ let ownerSettings = {
   ownerGuildAccess: {},
   ownerSelfVisibility: {},
   ownerSelfGuildAccess: {},
+  hiddenGuilds: ['1461695326409719966'],
+  guildPrivacyVersion: 1,
   rpGuilds: [],
   blacklistedUsers: [],
   blacklistedGuilds: [],
@@ -228,6 +230,8 @@ function sanitizeOwnerSettings(input = {}) {
       if(id&&ownerUsers.includes(id))ownerSelfGuildAccess[id]=ids(guildIds,5000);
     }
   }
+  const hiddenGuilds=ids(input.hiddenGuilds,5000);
+  if(Number(input.guildPrivacyVersion)!==1&&!hiddenGuilds.includes('1461695326409719966'))hiddenGuilds.push('1461695326409719966');
   return {
     aiAllowedUsers: ids(input.aiAllowedUsers),
     ownerAclEnabled,
@@ -235,6 +239,8 @@ function sanitizeOwnerSettings(input = {}) {
     ownerGuildAccess,
     ownerSelfVisibility,
     ownerSelfGuildAccess,
+    hiddenGuilds,
+    guildPrivacyVersion: 1,
     rpGuilds: ids(input.rpGuilds, 250),
     blacklistedUsers: ids(input.blacklistedUsers, 5000),
     blacklistedGuilds: ids(input.blacklistedGuilds, 5000),
