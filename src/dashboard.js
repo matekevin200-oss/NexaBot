@@ -1335,6 +1335,131 @@ html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-content .btn.gree
 html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-content .guild-settings .settings>section:nth-of-type(6n+5){border-top-color:#8da7ff!important}
 html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-content .guild-settings .settings>section:nth-of-type(6n){border-top-color:#83a9ff!important}
 @media(max-width:700px){html[data-n5-theme] body.nexa-v153.app-redesign-v26 .v2-app{display:block!important;overflow:visible!important}html[data-n5-theme] body.nexa-v153.app-redesign-v26 .v2-sidebar{position:relative!important;top:auto!important;width:100%!important;height:auto!important;max-height:42vh!important}html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-main{grid-column:auto!important;display:block!important;width:100%!important;padding:18px 14px 60px!important}}
+
+/* EDITORIAL REDESIGN — varied sections, product-led surfaces, no repeated card wall */
+html body.nexa-v153{background-color:#090c19!important}
+html body.nexa-v153 .public-main{position:relative}
+html body.nexa-v153 .public-main>.hero,html body.nexa-v153 .public-main>.pricing-hero,html body.nexa-v153 .public-main>.knowledge-hero{max-width:none!important;margin:20px auto 34px!important;padding:clamp(34px,6vw,78px)!important;border:1px solid #39466a!important;border-radius:26px!important;background:radial-gradient(620px 320px at 88% 0,#7162ff2d,transparent 70%),radial-gradient(420px 260px at 4% 100%,#3e94d21c,transparent 75%),linear-gradient(125deg,#151e38,#10172a 66%,#15182d)!important;box-shadow:0 28px 80px #02040b70!important}
+html body.nexa-v153 .public-main>.hero h1,html body.nexa-v153 .public-main>.pricing-hero h1,html body.nexa-v153 .public-main>.knowledge-hero h1{max-width:980px;font-size:clamp(42px,6vw,76px)!important;line-height:.98!important;letter-spacing:-.065em!important}
+html body.nexa-v153 .public-main>.hero .lead,html body.nexa-v153 .public-main>.pricing-hero .lead,html body.nexa-v153 .public-main>.knowledge-hero .lead{max-width:66ch;font-size:17px!important;line-height:1.75!important;color:#b1bdd7!important}
+html body.nexa-v153 .public-main>.grid{grid-template-columns:repeat(12,minmax(0,1fr))!important;gap:14px!important}
+html body.nexa-v153 .public-main>.grid>.card{grid-column:span 4;min-height:210px;padding:24px!important;border-radius:18px!important;transition:transform .24s,border-color .24s,box-shadow .24s}
+html body.nexa-v153 .public-main>.grid>.card:nth-child(1){grid-column:span 8;min-height:240px;background:radial-gradient(400px 200px at 100% 0,#8c7cff22,transparent 75%),linear-gradient(135deg,#18213c,#11182c)!important}
+html body.nexa-v153 .public-main>.grid>.card:nth-child(2){grid-column:span 4;min-height:240px;background:radial-gradient(320px 190px at 100% 0,#64c9e822,transparent 75%),linear-gradient(145deg,#121f34,#11172a)!important}
+html body.nexa-v153 .public-main>.grid>.card:nth-child(3n){border-top:2px solid #e691c5!important}
+html body.nexa-v153 .public-main>.grid>.card:nth-child(3n+1){border-top:2px solid #9c88ff!important}
+html body.nexa-v153 .public-main>.grid>.card:nth-child(3n+2){border-top:2px solid #70d5e8!important}
+html body.nexa-v153 .public-main>.grid>.card:hover{transform:translateY(-4px);border-color:#7381bb!important;box-shadow:0 22px 56px #02040b80!important}
+html body.nexa-v153 .public-main>.grid>.card .feature-icon{display:grid;place-items:center;width:42px;height:42px;margin-bottom:18px;border:1px solid #59679e;border-radius:13px;background:#28244f;color:#c2b9ff;font-size:18px}
+html body.nexa-v153.page-commands .public-main>.grid>.card p{font:500 13px/1.85 ui-monospace,SFMono-Regular,Consolas,monospace;color:#c5d1ef!important;overflow-wrap:anywhere}
+html body.nexa-v153.page-commands .public-main>.grid>.card:nth-child(3n+2) .feature-icon{border-color:#36738a;background:#163045;color:#8ce0f0}
+html body.nexa-v153.page-commands .public-main>.grid>.card:nth-child(3n) .feature-icon{border-color:#714c83;background:#32213b;color:#edaae0}
+html body.nexa-v153.page-privacy .public-main,html body.nexa-v153.page-terms .public-main{max-width:1150px}
+html body.nexa-v153.page-privacy .public-main>.hero,html body.nexa-v153.page-terms .public-main>.hero{max-width:900px;margin-inline:0!important;padding:clamp(28px,5vw,58px)!important}
+html body.nexa-v153.page-privacy .public-main>.hero p,html body.nexa-v153.page-terms .public-main>.hero p{font-size:16px!important;line-height:1.9!important}
+html body.nexa-v153.page-subscriptions .public-main>.pricing-hero{max-width:none}
+html body.nexa-v153.page-subscriptions .pricing-grid{grid-template-columns:repeat(12,minmax(0,1fr))!important;align-items:stretch!important;gap:14px!important}
+html body.nexa-v153.page-subscriptions .price-card{grid-column:span 4;min-height:490px;padding:27px!important;border-radius:21px!important;background:linear-gradient(155deg,#151e35,#10172a 76%)!important}
+html body.nexa-v153.page-subscriptions .price-card:first-child{grid-column:span 3;align-self:center;min-height:420px;transform:translateY(22px)}
+html body.nexa-v153.page-subscriptions .price-card.featured{grid-column:span 5;min-height:530px;transform:translateY(-10px);border:1px solid #7366c8!important;background:radial-gradient(420px 230px at 90% 0,#8d7aff30,transparent 72%),linear-gradient(155deg,#1d2545,#121a31)!important;box-shadow:0 26px 64px #02040b88!important}
+html body.nexa-v153.page-subscriptions .price-card:nth-child(2){border-top:2px solid #70d5e8!important}
+html body.nexa-v153.page-subscriptions .secure-checkout{max-width:780px;margin:0 auto 24px;padding:14px 18px;border:1px solid #354267;border-radius:14px;background:#121b30;color:#b9c9e7}
+html body.nexa-v153.page-guide .public-main:has(.knowledge-grid){display:grid;grid-template-columns:minmax(240px,300px) minmax(0,1fr);align-content:start;gap:18px}
+html body.nexa-v153.page-guide .knowledge-hero{grid-column:1/-1;width:100%}
+html body.nexa-v153.page-guide .knowledge-index{position:sticky;top:88px;grid-column:1;grid-row:2;display:flex;flex-direction:column;align-self:start;max-height:calc(100vh - 110px);overflow:auto;padding:10px;border:1px solid #303d5c;border-radius:17px;background:#10172a}
+html body.nexa-v153.page-guide .knowledge-index span{display:flex;align-items:flex-start;gap:9px;padding:9px;border-bottom:1px solid #273450;color:#aab6d0;font-size:11px;line-height:1.4}
+html body.nexa-v153.page-guide .knowledge-index b{color:#9e90ff;font:800 10px ui-monospace,monospace}
+html body.nexa-v153.page-guide .knowledge-grid{grid-column:2;grid-row:2;grid-template-columns:minmax(0,1fr)!important;gap:8px!important}
+html body.nexa-v153.page-guide .knowledge-card{border:1px solid #303d5c!important;border-radius:13px!important;background:linear-gradient(120deg,#151e33,#10172a)!important;box-shadow:none!important}
+html body.nexa-v153.page-guide .knowledge-card:nth-child(4n+1){border-left:3px solid #9c88ff!important}
+html body.nexa-v153.page-guide .knowledge-card:nth-child(4n+2){border-left:3px solid #70d5e8!important}
+html body.nexa-v153.page-guide .knowledge-card:nth-child(4n+3){border-left:3px solid #e691c5!important}
+html body.nexa-v153.page-guide .knowledge-card:nth-child(4n){border-left:3px solid #f0c477!important}
+html body.nexa-v153.page-guide .knowledge-card summary{min-height:58px;padding:12px 15px!important}
+html body.nexa-v153.page-guide .knowledge-card summary>span{display:grid;place-items:center;width:30px;height:30px;border-radius:9px;background:#25234a;color:#b9afff;font:800 10px ui-monospace,monospace}
+html body.nexa-v153.page-guide .knowledge-card summary i{font-style:normal;color:#a99bff;font-size:18px}
+html body.nexa-v153.page-guide .knowledge-body{padding:4px 18px 18px!important}
+html body.nexa-v153.page-guide .knowledge-body dl{gap:10px!important}
+html body.nexa-v153.page-guide .knowledge-body dl>div{padding:12px;border-radius:10px;background:#0e1628}
+html body.nexa-v153:has(.nexa-home) .public-main{max-width:1660px;padding:clamp(22px,4vw,60px) clamp(18px,4vw,60px) 28px!important}
+html body.nexa-v153:has(.nexa-home) .home-hero{grid-template-columns:minmax(0,.92fr) minmax(0,1.08fr)!important;gap:clamp(28px,5vw,84px)!important;min-height:610px;padding:58px 0 56px!important}
+html body.nexa-v153:has(.nexa-home) .home-copy{max-width:680px}
+html body.nexa-v153:has(.nexa-home) .home-copy h1{font-size:clamp(58px,7vw,100px)!important;line-height:.91!important;letter-spacing:-.075em!important}
+html body.nexa-v153:has(.nexa-home) .home-copy>p{font-size:18px!important}
+html body.nexa-v153:has(.nexa-home) .home-preview{min-height:394px!important;border-radius:24px!important;transform:perspective(1400px) rotateY(-2deg) rotateX(1deg)!important}
+html body.nexa-v153:has(.nexa-home) .home-preview:hover{transform:perspective(1400px) rotateY(0) rotateX(0) translateY(-5px)!important}
+html body.nexa-v153:has(.nexa-home) .home-preview::after{content:"NEXA / COMMAND DECK";display:grid;place-items:center;color:#aab8d2;font:800 9px ui-monospace,monospace;letter-spacing:1.2px;position:absolute;right:-28px;bottom:42px;width:210px;height:92px;border:1px solid #70d5e83d;border-radius:16px;background:linear-gradient(110deg,#141c35ed,#161633ed);box-shadow:0 20px 46px #02040b7a;transform:translateX(15px);animation:homeFloat 5s ease-in-out infinite alternate}
+@keyframes homeFloat{to{transform:translate(0,-9px)}}
+html body.nexa-v153:has(.nexa-home) .home-features{display:grid;grid-template-columns:repeat(12,minmax(0,1fr))!important;gap:14px!important;padding:0 0 32px!important}
+html body.nexa-v153:has(.nexa-home) .home-feature{position:relative;grid-column:span 6;display:grid;grid-template-columns:40px minmax(0,1fr);align-content:start;column-gap:13px;row-gap:2px;min-height:174px!important;padding:22px!important;border-radius:18px!important}
+html body.nexa-v153:has(.nexa-home) .home-feature:nth-child(1){grid-column:span 7;grid-row:span 2;min-height:365px!important;align-content:end;padding:28px!important;background:radial-gradient(420px 280px at 90% 0,#8f7cff2b,transparent 73%),linear-gradient(145deg,#1a2340,#11182d)!important}
+html body.nexa-v153:has(.nexa-home) .home-feature:nth-child(2){grid-column:span 5;min-height:174px!important}
+html body.nexa-v153:has(.nexa-home) .home-feature:nth-child(3){grid-column:span 5;min-height:174px!important}
+html body.nexa-v153:has(.nexa-home) .home-feature:nth-child(4){grid-column:span 6;min-height:174px!important}
+html body.nexa-v153:has(.nexa-home) .home-feature:nth-child(1) .home-feature-icon{width:48px;height:48px;grid-row:1/3}
+html body.nexa-v153:has(.nexa-home) .home-feature:nth-child(1) h3{font-size:24px!important}
+html body.nexa-v153:has(.nexa-home) .home-feature:nth-child(1) p{max-width:420px;font-size:15px!important}
+html body.nexa-v153:has(.nexa-home) .home-feature:nth-child(n+2) .home-feature-icon{grid-row:1/3;margin:0}
+html body.nexa-v153:has(.nexa-home) .home-feature:nth-child(n+2) h3{align-self:end}
+html body.nexa-v153:has(.nexa-home) .home-feature:nth-child(n+2) p{grid-column:2;font-size:13px!important}
+html body.nexa-v153:has(.nexa-home) .home-workflow{display:grid;grid-template-columns:minmax(280px,.8fr) minmax(0,1.2fr);gap:clamp(28px,5vw,72px);align-items:stretch;margin:8px 0 28px;padding:clamp(24px,4vw,48px);border:1px solid #37466b;border-radius:23px;background:radial-gradient(530px 300px at 0 100%,#735dff20,transparent 72%),linear-gradient(120deg,#10172a,#141b33 58%,#11192e);box-shadow:0 24px 70px #02040b66}
+html body.nexa-v153:has(.nexa-home) .home-workflow-intro{position:relative;isolation:isolate;overflow:hidden;min-height:360px;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;padding:10px}
+html body.nexa-v153:has(.nexa-home) .home-workflow-kicker{color:#70d5e8;font-size:10px;font-weight:900;letter-spacing:1.7px}
+html body.nexa-v153:has(.nexa-home) .home-workflow-intro h2{max-width:520px;margin:14px 0;font-size:clamp(34px,4vw,52px);line-height:1.02;letter-spacing:-.06em}
+html body.nexa-v153:has(.nexa-home) .home-workflow-intro>p{max-width:52ch;color:#aab7d2;font-size:15px;line-height:1.8}
+html body.nexa-v153:has(.nexa-home) .home-workflow-link{display:inline-flex;align-items:center;gap:10px;margin-top:12px;padding:11px 14px;border:1px solid #59679e;border-radius:11px;background:#1a2340;color:#dfe4ff!important;font-size:13px;font-weight:850;text-decoration:none}
+html body.nexa-v153:has(.nexa-home) .home-workflow-orbit{position:absolute;z-index:-1;right:-54px;bottom:-84px;width:220px;height:220px;border:1px solid #9b8bff3a;border-radius:50%;box-shadow:0 0 0 26px #9b8bff0b,0 0 0 58px #70d5e80a}
+html body.nexa-v153:has(.nexa-home) .home-workflow-orbit i{position:absolute;top:50%;left:50%;width:7px;height:7px;border-radius:50%;background:#a99bff;transform:rotate(var(--orbit)) translateX(94px);animation:orbitPulse 3s ease-in-out infinite alternate}
+html body.nexa-v153:has(.nexa-home) .home-workflow-orbit i:nth-child(1){--orbit:0deg}
+html body.nexa-v153:has(.nexa-home) .home-workflow-orbit i:nth-child(2){--orbit:120deg;background:#70d5e8;animation-delay:.7s}
+html body.nexa-v153:has(.nexa-home) .home-workflow-orbit i:nth-child(3){--orbit:240deg;background:#e691c5;animation-delay:1.4s}
+@keyframes orbitPulse{to{opacity:.42;filter:blur(1px)}}
+html body.nexa-v153:has(.nexa-home) .home-workflow-orbit b{position:absolute;inset:calc(50% - 25px);display:grid;place-items:center;border:1px solid #7473cb;border-radius:14px;background:linear-gradient(145deg,#364375,#6d58bb);color:#fff;font-size:20px}
+html body.nexa-v153:has(.nexa-home) .home-workflow-steps{display:grid;align-content:center}
+html body.nexa-v153:has(.nexa-home) .home-workflow-steps article{display:grid;grid-template-columns:42px minmax(0,1fr) 24px;gap:15px;align-items:start;padding:22px 8px;border-top:1px solid #2e3b5d}
+html body.nexa-v153:has(.nexa-home) .home-workflow-steps article:first-child{border-top:0}
+html body.nexa-v153:has(.nexa-home) .home-workflow-steps article>span{display:grid;place-items:center;width:36px;height:36px;border:1px solid #575995;border-radius:11px;background:#222348;color:#bdb5ff;font:900 11px ui-monospace,monospace}
+html body.nexa-v153:has(.nexa-home) .home-workflow-steps article:nth-child(2)>span{border-color:#39768b;background:#163345;color:#8de0ef}
+html body.nexa-v153:has(.nexa-home) .home-workflow-steps article:nth-child(3)>span{border-color:#764c82;background:#30203a;color:#e8a4d8}
+html body.nexa-v153:has(.nexa-home) .home-workflow-steps h3{margin:0 0 6px;font-size:16px}
+html body.nexa-v153:has(.nexa-home) .home-workflow-steps p{margin:0;color:#aab7d2;font-size:13px;line-height:1.65}
+html body.nexa-v153:has(.nexa-home) .home-workflow-steps article>i{padding-top:7px;color:#7f8db6;font-style:normal}
+html body.nexa-v153:has(.nexa-home) .home-support{margin-top:24px!important;border-radius:20px!important}
+html body.nexa-v153.owner-mode .owner-workspace-nav{grid-template-columns:repeat(8,minmax(0,1fr))!important}
+html body.nexa-v153.owner-mode .owner-workspace-nav a{min-width:0;justify-content:center;flex-direction:column;min-height:76px;text-align:center}
+html body.nexa-v153.owner-mode .owner-center-panel{display:grid;gap:18px}
+html body.nexa-v153.owner-mode .owner-center-panel>.grid{align-items:stretch}
+html body.nexa-v153.owner-mode .owner-center-panel .owner-overview-grid{grid-template-columns:minmax(0,1.12fr) minmax(0,.88fr)!important}
+html body.nexa-v153.owner-mode .owner-center-panel .owner-overview-lead{min-height:260px;display:flex;flex-direction:column;justify-content:flex-end;padding:28px!important;border-radius:20px!important}
+html body.nexa-v153.owner-mode .owner-center-panel .owner-shortcut-list{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+html body.nexa-v153.owner-mode .owner-center-panel .owner-shortcut-list a{min-height:120px;display:flex;flex-direction:column;justify-content:space-between;padding:18px!important;border-radius:16px!important}
+html body.nexa-v153.owner-mode .owner-center-panel .owner-server-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:14px}
+@media(max-width:1100px){
+html body.nexa-v153.owner-mode .owner-workspace-nav{grid-template-columns:repeat(4,minmax(0,1fr))!important}
+html body.nexa-v153:has(.nexa-home) .home-feature:nth-child(1){grid-column:span 6}
+html body.nexa-v153:has(.nexa-home) .home-feature:nth-child(n+2){grid-column:span 6}
+}
+@media(max-width:760px){
+html body.nexa-v153:has(.nexa-home) .home-hero{grid-template-columns:minmax(0,1fr)!important;min-height:0;padding:28px 0 32px!important}
+html body.nexa-v153:has(.nexa-home) .home-copy h1{font-size:clamp(48px,12vw,76px)!important}
+html body.nexa-v153:has(.nexa-home) .home-preview{transform:none!important}
+html body.nexa-v153:has(.nexa-home) .home-preview::after{display:none}
+html body.nexa-v153:has(.nexa-home) .home-features{grid-template-columns:1fr 1fr!important}
+html body.nexa-v153:has(.nexa-home) .home-feature:nth-child(1){grid-column:span 2;grid-row:auto;min-height:220px!important}
+html body.nexa-v153:has(.nexa-home) .home-feature:nth-child(n+2){grid-column:span 1;min-height:150px!important}
+html body.nexa-v153:has(.nexa-home) .home-workflow{grid-template-columns:minmax(0,1fr);gap:18px;padding:22px}
+html body.nexa-v153:has(.nexa-home) .home-workflow-intro{min-height:280px}
+html body.nexa-v153.owner-mode .owner-workspace-nav{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+html body.nexa-v153.owner-mode .owner-center-panel .owner-overview-grid{grid-template-columns:minmax(0,1fr)!important}
+html body.nexa-v153.owner-mode .owner-center-panel .owner-shortcut-list{grid-template-columns:1fr 1fr}
+html body.nexa-v153.owner-mode .owner-center-panel .owner-server-grid{grid-template-columns:1fr!important}
+html body.nexa-v153.page-guide .public-main:has(.knowledge-grid){display:block}
+html body.nexa-v153.page-guide .knowledge-index{position:relative;top:auto;max-height:260px;margin-bottom:12px}
+html body.nexa-v153.page-guide .knowledge-grid{grid-column:auto;grid-row:auto}
+html body.nexa-v153.page-subscriptions .price-card,html body.nexa-v153.page-subscriptions .price-card:first-child,html body.nexa-v153.page-subscriptions .price-card.featured{grid-column:span 12;min-height:0;transform:none}
+html body.nexa-v153 .public-main>.grid>.card,html body.nexa-v153 .public-main>.grid>.card:nth-child(1),html body.nexa-v153 .public-main>.grid>.card:nth-child(2){grid-column:span 12;min-height:0}
+}
+@media(prefers-reduced-motion:reduce){html body.nexa-v153 .home-preview,html body.nexa-v153 .home-feature,html body.nexa-v153 .home-workflow *,html body.nexa-v153 .owner-center-panel *{animation:none!important;transition:none!important}}
 </style></body></html>`;
 }
 
@@ -1384,6 +1509,11 @@ function landing(client, session, language = 'hu') {
     overview: 'Server overview', connected: 'Connected', servers: 'Servers', members: 'Members', modules: 'Active modules', uptime: 'Uptime',
     features: [['◆', 'Advanced moderation', 'Automation, protection and a complete action history.'], ['♙', 'Community tools', 'Tickets, roles and welcome flows for your members.'], ['▥', 'Clear reporting', 'Useful server activity and operational status in one view.'], ['⚙', 'Flexible controls', 'Configure each server separately, with permissions kept in view.']],
     status: online ? 'All core systems operational' : 'NEXA is starting',
+    workflowEyebrow: 'BUILT FOR THE WAY SERVERS RUN',
+    workflowTitle: 'One clear system. Every server, its own setup.',
+    workflowLead: 'Configure each community once, then let your team work from Discord while you keep the bigger picture in view.',
+    workflowCta: 'Explore the platform',
+    workflowSteps: [['01', 'Connect', 'Choose a server and grant only the permissions the bot needs.'], ['02', 'Configure', 'Select modules, channels, roles and language for that server.'], ['03', 'Operate', 'Your team handles tickets and moderation in Discord; you follow system activity on the web.']],
     footer: 'NEXA Bot · Discord community management'
   } : {
     eyebrow: 'DISCORD-SZERVERKEZELÉS EGYSZERŰEN', subhead: 'Több, mint egy Discord bot.', lead: 'Stabil eszközök a biztonságosabb, rendezettebb és aktívabb közösségért.',
@@ -1391,6 +1521,11 @@ function landing(client, session, language = 'hu') {
     overview: 'Szerver áttekintése', connected: 'Csatlakoztatva', servers: 'Kezelt szerver', members: 'Összes tag', modules: 'Aktív modul', uptime: 'Futási idő',
     features: [['◆', 'Fejlett moderáció', 'Automatikus védelem és részletes intézkedési naplók.'], ['♙', 'Közösségi eszközök', 'Ticketek, rangok és üdvözlési folyamatok a tagoknak.'], ['▥', 'Átlátható kimutatások', 'Hasznos szerveradatok és működési állapot egy nézetben.'], ['⚙', 'Rugalmas beállítások', 'Szerverenként külön konfiguráció, követhető jogosultságokkal.']],
     status: online ? 'Minden alapfunkció működik' : 'A NEXA indul',
+    workflowEyebrow: 'A SZERVERED MŰKÖDÉSÉHEZ TERVEZVE',
+    workflowTitle: 'Egy rendszer. Minden szerver külön beállítva.',
+    workflowLead: 'Állítsd be külön a közösségeidet, a csapat pedig dolgozhat Discordon, miközben a fontos állapotokat egy helyen követed.',
+    workflowCta: 'A platform bemutatása',
+    workflowSteps: [['01', 'Kapcsold hozzá', 'Válaszd ki a szervert, és add meg a bot működéséhez szükséges jogosultságokat.'], ['02', 'Állítsd be', 'Válaszd ki a modulokat, csatornákat, rangokat és a szerver nyelvét.'], ['03', 'Kezeld', 'A csapat Discordon intézi a ticketeket és moderációt, te pedig a weben követed a működést.']],
     footer: 'NEXA Bot · Discord-közösségkezelés'
   };
   const metrics = [[copy.servers, compactNumber(guildCount, language)], [copy.members, compactNumber(memberCount, language)], [copy.modules, compactNumber(activeModules, language)], [copy.uptime, uptimeLabel(runtime.uptimeSeconds, language)]];
@@ -1400,7 +1535,11 @@ function landing(client, session, language = 'hu') {
       <div class="home-copy"><div class="home-eyebrow"><i></i>${escapeHtml(copy.eyebrow)}</div><h1><span>NexaBot</span><br>${escapeHtml(copy.subhead)}</h1><p>${escapeHtml(copy.lead)}</p><div class="home-actions"><a class="home-primary" href="${dashboardHref}">${escapeHtml(copy.primary)} <b aria-hidden="true">→</b></a><a class="home-secondary" href="/platform?lang=${language}">${escapeHtml(copy.secondary)}</a></div></div>
       <aside class="home-preview" aria-label="${escapeHtml(copy.overview)}"><header><div class="home-brand"><span class="home-brand-mark">N</span><strong>NexaBot</strong></div><span class="home-online"><i></i>${escapeHtml(copy.connected)}</span></header><div class="home-preview-body"><nav aria-label="Preview"><b>◈ ${escapeHtml(copy.overview)}</b><span>♙ ${en?'Servers':'Szerverek'}</span><span>◆ ${en?'Moderation':'Moderáció'}</span><span>▤ ${en?'Tickets':'Jegyek'}</span><span>▥ ${en?'Statistics':'Statisztikák'}</span></nav><div class="home-preview-main"><div class="home-preview-title"><div><small>NEXA CORE</small><h2>${escapeHtml(copy.overview)}</h2></div><span class="home-live-dot"><i></i>${escapeHtml(copy.status)}</span></div><div class="home-metrics">${metrics.map(([label,value])=>`<div><small>${escapeHtml(label)}</small><strong>${escapeHtml(value)}</strong></div>`).join('')}</div><div class="home-service"><span><i></i>${en?'Discord API':'Discord API'}</span><b>${online?(en?'Connected':'Kapcsolódva'):(en?'Starting':'Indul')}</b></div><div class="home-service"><span><i></i>${en?'Database':'Adatbázis'}</span><b>${isPersistentStore()?(en?'Persistent':'Tartós'):(en?'Memory mode':'Memóriamód')}</b></div></div></div></aside>
     </section>
-    <section class="home-features">${featureCards}</section>
+    <section class="home-features" aria-label="${en?'NEXA features':'NEXA-funkciók'}">${featureCards}</section>
+    <section class="home-workflow">
+      <div class="home-workflow-intro"><span class="home-workflow-kicker">${escapeHtml(copy.workflowEyebrow)}</span><h2>${escapeHtml(copy.workflowTitle)}</h2><p>${escapeHtml(copy.workflowLead)}</p><a href="/platform?lang=${language}" class="home-workflow-link">${escapeHtml(copy.workflowCta)} <span aria-hidden="true">↗</span></a><div class="home-workflow-orbit" aria-hidden="true"><i></i><i></i><i></i><b>N</b></div></div>
+      <div class="home-workflow-steps">${copy.workflowSteps.map(([number,title,body])=>`<article><span>${escapeHtml(number)}</span><div><h3>${escapeHtml(title)}</h3><p>${escapeHtml(body)}</p></div><i aria-hidden="true">↗</i></article>`).join('')}</div>
+    </section>
     <section class="home-support" aria-label="NEXA Support">
       <div class="home-support-mark" aria-hidden="true">N</div>
       <div class="home-support-copy"><span class="home-support-kicker">${en?'OFFICIAL NEXA COMMUNITY':'HIVATALOS NEXA KÖZÖSSÉG'}</span><h2>${en?'Need a hand? Join NEXA Support.':'Kérdésed van? Csatlakozz a NEXA Supporthoz.'}</h2><p>${en?'Get help, follow updates and talk with the NEXA community in one place.':'Kérj segítséget, kövesd a frissítéseket, és beszélgess a NEXA közösségével egy helyen.'}</p></div>
