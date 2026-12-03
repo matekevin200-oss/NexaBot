@@ -202,10 +202,20 @@ function sanitizeOwnerSettings(input = {}) {
   const ids = (value, limit = 500) => [...new Set((Array.isArray(value) ? value : [])
     .map(sanitizeId)
     .filter(Boolean))].slice(0, limit);
+  const ownerAclEnabled=input.ownerAclEnabled===true;
+  const ownerUsers=ownerAclEnabled?ids(input.ownerUsers,25).filter(id=>id!==getBotOwnerId()):[];
+  const ownerGuildAccess={};
+  if(input.ownerGuildAccess&&typeof input.ownerGuildAccess==='object'&&!Array.isArray(input.ownerGuildAccess)){
+    for(const [ownerId,guildIds] of Object.entries(input.ownerGuildAccess).slice(0,25)){
+      const id=sanitizeId(ownerId);
+      if(id&&ownerUsers.includes(id))ownerGuildAccess[id]=ids(guildIds,5000);
+    }
+  }
   return {
     aiAllowedUsers: ids(input.aiAllowedUsers),
-    ownerAclEnabled: input.ownerAclEnabled===true,
-    ownerUsers: input.ownerAclEnabled===true?ids(input.ownerUsers,25).filter(id=>id!==getBotOwnerId()):[],
+    ownerAclEnabled,
+    ownerUsers,
+    ownerGuildAccess,
     rpGuilds: ids(input.rpGuilds, 250),
     blacklistedUsers: ids(input.blacklistedUsers, 5000),
     blacklistedGuilds: ids(input.blacklistedGuilds, 5000),

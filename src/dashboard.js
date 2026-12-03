@@ -772,7 +772,7 @@ function layout(title, content, session = null, branding = null, language = null
   const serverSwitcher = activeGuildId ? `<div class="server-context"><div class="server-context-label">${pageLanguage === 'en' ? 'Active server' : 'Aktív szerver'}</div><select class="server-select" data-server-switch aria-label="${pageLanguage === 'en' ? 'Switch server' : 'Szerverváltás'}"><option value="${guildBase}">${escapeHtml(currentGuild?.name || title.split('•').pop()?.trim() || activeGuildId)}</option>${sidebarGuilds.filter((item)=>item.id!==activeGuildId).map((item)=>`<option value="/dashboard/guild/${escapeHtml(item.id)}">${escapeHtml(item.name)}</option>`).join('')}<option value="/dashboard">— ${pageLanguage === 'en' ? 'All servers' : 'Összes szerver'} —</option></select><div class="server-context-id">${escapeHtml(activeGuildId)}</div></div>` : '';
   const serverNav = activeGuildId ? `${serverSwitcher}<div class="side-label">${pageLanguage === 'en' ? 'Server settings' : 'Szerverbeállítások'}</div>${nav('control',`${guildBase}/control`,'◈','All settings','Összes beállítás')}<a class="side-link" data-nav-label="${pageLanguage === 'en' ? 'subscription' : 'előfizetés'}" href="/billing?guild=${escapeHtml(activeGuildId)}"><span class="side-icon">◉</span><span>${pageLanguage === 'en' ? 'Subscription' : 'Előfizetés'}</span></a>` : '';
   const sidebarNavigation = ownerView
-    ? `<div class="side-search"><span>⌕</span><input data-nav-search type="search" autocomplete="off" placeholder="${pageLanguage === 'en' ? 'Find owner tools…  Ctrl K' : 'Owner eszköz keresése…  Ctrl K'}"></div><div class="side-label">Owner Operations</div><a class="side-link" href="/owner?view=overview"><span class="side-icon">◈</span><span>${pageLanguage === 'en' ? 'Operations overview' : 'Műveleti áttekintés'}</span></a>${isBotOwner(user.id)?'<a class="side-link" href="/owner/btk"><span class="side-icon">⚖</span><span>BTK-adatbázis</span></a><a class="side-link" href="/owner/operators"><span class="side-icon">◇</span><span>Owner hozzáférések</span></a>':''}<a class="side-link" href="/owner/releases"><span class="side-icon">></span><span>Update Engine</span></a><a class="side-link" href="/owner/templates"><span class="side-icon">▧</span><span>Workflow review</span></a>${nav('owner-support','/owner/support','🎫','Support Operations','Support műveletek')}<a class="side-link" data-nav-label="diagnostics system check" href="/owner/diagnostics"><span class="side-icon">⬡</span><span>${pageLanguage === 'en' ? 'System diagnostics' : 'Rendszerellenőrzés'}</span></a><div class="side-label">${pageLanguage === 'en' ? 'Workspace' : 'Munkaterület'}</div>${nav('dashboard','/dashboard','←','Server network','Szerverhálózat')}`
+    ? `<div class="side-search"><span>⌕</span><input data-nav-search type="search" autocomplete="off" placeholder="${pageLanguage === 'en' ? 'Find owner tools…  Ctrl K' : 'Owner eszköz keresése…  Ctrl K'}"></div><div class="side-label">Owner Operations</div><a class="side-link" href="/owner?view=overview"><span class="side-icon">◈</span><span>${pageLanguage === 'en' ? 'Operations overview' : 'Műveleti áttekintés'}</span></a>${isBotOwner(user.id)?'<a class="side-link" href="/owner/btk"><span class="side-icon">⚖</span><span>BTK-adatbázis</span></a><a class="side-link" href="/owner?view=access"><span class="side-icon">◇</span><span>Owner hozzáférések</span></a>':''}<a class="side-link" href="/owner/releases"><span class="side-icon">></span><span>Update Engine</span></a><a class="side-link" href="/owner/templates"><span class="side-icon">▧</span><span>Workflow review</span></a>${nav('owner-support','/owner/support','🎫','Support Operations','Support műveletek')}<a class="side-link" data-nav-label="diagnostics system check" href="/owner/diagnostics"><span class="side-icon">⬡</span><span>${pageLanguage === 'en' ? 'System diagnostics' : 'Rendszerellenőrzés'}</span></a><div class="side-label">${pageLanguage === 'en' ? 'Workspace' : 'Munkaterület'}</div>${nav('dashboard','/dashboard','←','Server network','Szerverhálózat')}`
     : `${serverNav || `<div class="side-search"><span>⌕</span><input data-nav-search type="search" autocomplete="off" placeholder="${pageLanguage === 'en' ? 'Find a section…  Ctrl K' : 'Menü keresése…  Ctrl K'}"></div><div class="side-label">Command Deck</div>${nav('dashboard','/dashboard','◈','Servers','Szerverek')}`} ${activeGuildId ? '' : nav('billing','/billing','◉','Subscription','Előfizetés')}`;  const pageDescription = pageLanguage === 'en'
     ? 'NEXA Bot brings Discord moderation, support tickets, automation, AI and server insights into one secure workspace.'
     : 'A NEXA Bot moderációt, supportjegyeket, automatizálást, AI-t és szerveráttekintést egy biztonságos felületen egyesít.';
@@ -1961,7 +1961,10 @@ function knowledgeBasePage(session, language = 'hu') {
 }
 
 function errorPage(title, message, session = null) {
-  return layout(title, `<div class="card"><h1>${escapeHtml(title)}</h1><p class="error">${escapeHtml(message)}</p><a class="btn secondary" href="/">Vissza</a></div>`, session);
+  const ownerReturn=Boolean(session?.currentPath?.startsWith('/owner'));
+  const returnHref=session?(ownerReturn?'/owner?view=servers':'/dashboard'):'/';
+  const returnLabel=session?(ownerReturn?'Vissza az Owner Centerbe':'Vissza a szerverekhez'):'Vissza a kezdőlapra';
+  return layout(title, `<div class="card"><h1>${escapeHtml(title)}</h1><p class="error">${escapeHtml(message)}</p><a class="btn secondary" href="${returnHref}">${returnLabel}</a></div>`, session);
 }
 
 function guildIcon(guild) {
@@ -1979,9 +1982,17 @@ async function userCanManageGuild(session, oauthGuild, botGuild) {
   return member.id===botGuild.ownerId||Boolean(member.permissions?.has(PermissionFlagsBits.ManageGuild))||Boolean(roleId&&member.roles.cache.has(roleId));
 }
 
+function ownerCanSeeGuild(userId, guildId, settings = getOwnerSettings()) {
+  const id=String(userId||''), serverId=String(guildId||'');
+  if(isBotOwner(id))return true;
+  if(!settings.ownerUsers?.includes(id))return false;
+  const allowed=settings.ownerGuildAccess?.[id];
+  return !Array.isArray(allowed)||allowed.includes(serverId);
+}
+
 async function manageableGuilds(client, session) {
   if (isOwnerUser(session.user.id)) {
-    return [...client.guilds.cache.values()].map((botGuild) => ({
+    return [...client.guilds.cache.values()].filter((guild)=>ownerCanSeeGuild(session.user.id,guild.id)).map((botGuild) => ({
       botGuild,
       oauthGuild: {
         id: botGuild.id,
@@ -2002,11 +2013,14 @@ async function manageableGuilds(client, session) {
 }
 
 async function ownerDashboard(client, session, saved = false, options = {}) {
-  const ownerViewKeys = ['overview', 'servers', 'system', 'plans', 'access', 'audit', 'operations', 'activity'];
-  const ownerView = ownerViewKeys.includes(String(options.view || '')) ? String(options.view) : 'overview';
   const settings = getOwnerSettings();
+  const ownerViewKeys = isBotOwner(session.user.id)
+    ? ['overview', 'servers', 'system', 'plans', 'access', 'audit', 'operations', 'activity']
+    : ['overview', 'servers'];
+  const ownerView = ownerViewKeys.includes(String(options.view || '')) ? String(options.view) : 'servers';
   const pinnedGuilds = new Set(settings.pinnedGuilds || []);
   const guilds = [...client.guilds.cache.values()]
+    .filter((guild)=>ownerCanSeeGuild(session.user.id,guild.id,settings))
     .sort((a, b) => Number(pinnedGuilds.has(b.id)) - Number(pinnedGuilds.has(a.id)) || Number(b.memberCount || 0) - Number(a.memberCount || 0));
   const search = String(options.search || '').trim().slice(0, 100);
   const normalizedSearch = search.toLocaleLowerCase('hu-HU');
@@ -2096,7 +2110,14 @@ async function ownerDashboard(client, session, saved = false, options = {}) {
   serverCards = serverCards.replace(/<a class="btn green" href="\/owner\/chronoguard\/(\d+)">ChronoGuard 10\.0<\/a>/g, (_match, guildId) => `<a class="btn green" href="/owner/chronoguard/${guildId}">ChronoGuard</a><a class="btn" href="/owner/aegis/${guildId}">AEGIS Permission DNA</a>`);
 
   const accessCards = allowedUsers.length ? allowedUsers.map((user) => `<article class="card"><h3>${escapeHtml(user.label)}</h3><p class="muted">Discord ID: ${escapeHtml(user.id)}</p><form method="post" action="/owner/ai-access/remove"><input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}"><input type="hidden" name="user_id" value="${escapeHtml(user.id)}"><button class="btn secondary" type="submit">Hozzáférés eltávolítása</button></form></article>`).join('') : '<div class="notice warn">Jelenleg csak te használhatod a Nexa AI-t.</div>';
-  const ownerCards = ownerUsers.length ? ownerUsers.map((user) => `<article class="card"><h3>${escapeHtml(user.label)}</h3><p class="muted">Owner-kezelő • ${escapeHtml(user.id)}</p>${isBotOwner(session.user.id) ? `<form method="post" action="/owner/access/remove"><input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}"><input type="hidden" name="user_id" value="${escapeHtml(user.id)}"><button class="btn secondary" type="submit">Owner-hozzáférés elvétele</button></form>` : ''}</article>`).join('') : '<p class="muted">Nincs további owner-kezelő.</p>';
+  const ownerCards = ownerUsers.length ? ownerUsers.map((user) => {
+    const savedGuildIds=settings.ownerGuildAccess?.[user.id];
+    const visibleGuildIds=new Set(Array.isArray(savedGuildIds)?savedGuildIds:guilds.map((guild)=>guild.id));
+    const guildChecks=guilds.map((guild)=>`<label class="owner-access-server"><input type="checkbox" name="guild_ids" value="${escapeHtml(guild.id)}"${visibleGuildIds.has(guild.id)?' checked':''}><span>${escapeHtml(guild.name)}<small>${escapeHtml(guild.id)}</small></span></label>`).join('');
+    return `<article class="card"><h3>${escapeHtml(user.label)}</h3><p class="muted">Owner-kezelő • ${escapeHtml(user.id)}</p><form method="post" action="/owner/access/servers"><input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}"><input type="hidden" name="owner_id" value="${escapeHtml(user.id)}"><div class="owner-access-server-list" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px;max-height:300px;overflow:auto;padding:8px;border:1px solid var(--line);border-radius:12px">${guildChecks||'<p class="muted">A bot jelenleg nincs szerveren.</p>'}</div><button class="btn green" type="submit">Látható szerverek mentése</button></form><form method="post" action="/owner/access/remove" style="margin-top:10px"><input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}"><input type="hidden" name="owner_id" value="${escapeHtml(user.id)}"><button class="btn secondary" type="submit">Owner-hozzáférés elvétele</button></form></article>`;
+  }).join('') : '<p class="muted">Nincs további owner-kezelő.</p>';
+  const ownerManagement=isBotOwner(session.user.id)?`<section class="card section"><div class="section-kicker">Owner-hozzáférések</div><h2 class="section-title">Szerverenkénti láthatóság</h2><p class="muted">Válaszd ki, mely NEXA-szervereket láthatja az adott Owner-kezelő az Owner Centerben. Az új kezelő csak a kijelölt szervereket kapja meg.</p><form method="post" action="/owner/access"><input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}"><div class="field-grid"><div><label for="owner_id">Owner Discord felhasználói azonosító</label><input id="owner_id" name="owner_id" type="text" inputmode="numeric" maxlength="22" placeholder="Például: 123456789012345678" required></div></div><div class="owner-access-server-list" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px;max-height:300px;overflow:auto;padding:8px;border:1px solid var(--line);border-radius:12px">${guilds.map((guild)=>`<label class="owner-access-server"><input type="checkbox" name="guild_ids" value="${escapeHtml(guild.id)}"><span>${escapeHtml(guild.name)}<small>${escapeHtml(guild.id)}</small></span></label>`).join('')||'<p class="muted">A bot jelenleg nincs szerveren.</p>'}</div><button class="btn green" type="submit">Owner hozzáadása a kijelölt szerverekhez</button></form><div class="grid" style="margin-top:18px">${ownerCards}</div></section>`:'';
+
   const eventRows = (items, error = false) => items.length ? items.map((item) => `<tr><td>${escapeHtml(item.created_at || item.createdAt || '')}</td><td>${escapeHtml(error ? (item.error_type || item.errorType) : item.action)}</td><td>${escapeHtml(error ? item.message : (item.guild_id || item.guildId || 'globális'))}</td></tr>`).join('') : '<tr><td colspan="3" class="muted">Nincs bejegyzés.</td></tr>';
   const members = guilds.reduce((sum, guild) => sum + Number(guild.memberCount || 0), 0);
   const proCount = guilds.filter((guild) => getGuildPlan(guild.id) === 'pro').length;
@@ -2117,7 +2138,7 @@ ${financialSection}
 ${isBotOwner(session.user.id) ? `<section id="architect" class="card section"><div class="section-kicker">NEXA OS STUDIO • PRIMARY OWNER ONLY</div><h2 class="section-title">✦ Leírásból teljes Discord-szerver</h2><p class="muted">Írd le természetes nyelven, milyen szervert szeretnél. A NEXA rang-, kategória-, csatorna-, jogosultság-, panel- és modul-tervet készít, előnézetet mutat, majd csak az aláírt jóváhagyásod után hajtja végre. A korábbi tervet később javíthatod és újrafuttathatod.</p><div class="notice">A NEXA OS Studio műveletei a szerverenkénti kártyákon érhetők el. A hozzáadott Owner-kezelők ezt a részt nem látják és nem futtathatják.</div><a class="btn green" href="#servers">Szerver kiválasztása</a></section>` : ''}
 <section id="packages" class="card section"><div class="section-kicker">Owner jogosultságkezelés</div><h2 class="section-title">✦ Ingyenes csomag kiosztása</h2><p class="muted">A Stripe-előfizetéstől független Owner-ajándék. Így partnernek, tesztelőnek vagy támogatott szervernek fizetés nélkül adhatsz Pro vagy Ultimate csomagot meghatározott időre vagy korlátlanul.</p><form method="post" action="/owner/global"><input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}"><div class="field-grid"><div><label>Cél szerver ID</label><input type="text" name="premium_guild" inputmode="numeric" placeholder="Discord szerver ID" required></div><div><label>Kiosztott csomag</label><select name="premium_plan"><option value="pro">PRO</option><option value="ultimate">ULTIMATE</option></select></div><div><label>Időtartam</label><select name="premium_days"><option value="">Korlátlan idő</option><option value="30">30 nap</option><option value="90">90 nap</option><option value="365">1 év</option></select></div><div><label>Owner megjegyzés</label><input type="text" name="premium_note" maxlength="300" placeholder="Például: partner szerver"></div></div><div class="actions"><button class="btn green" name="operation" value="package_grant" type="submit">Csomag kiosztása</button><button class="btn secondary" name="operation" value="package_remove" type="submit">Ajándékcsomag eltávolítása</button></div></form><h3 style="margin-top:24px">Owner által kiosztott csomagok</h3><div style="overflow:auto"><table><thead><tr><th>Szerver ID</th><th>Csomag</th><th>Lejárat</th><th>Megjegyzés</th></tr></thead><tbody>${packageRows}</tbody></table></div><h3 style="margin-top:24px">Stripe-előfizetések</h3><div style="overflow:auto"><table><thead><tr><th>Szerver ID</th><th>Csomag</th><th>Állapot</th><th>Számlázás</th><th>Forduló</th></tr></thead><tbody>${subscriptionRows}</tbody></table></div></section>
 <section class="card section"><div class="section-kicker">Globális vezérlés</div><h2 class="section-title">Maintenance, blacklist és közlemény</h2><form method="post" action="/owner/global"><input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}"><div class="field-grid"><div><label>Maintenance mód</label><select name="maintenance"><option value="off"${settings.maintenance ? '' : ' selected'}>Kikapcsolva</option><option value="on"${settings.maintenance ? ' selected' : ''}>Bekapcsolva</option></select></div><div><label>Karbantartási üzenet</label><input type="text" name="maintenance_message" maxlength="500" value="${escapeHtml(settings.maintenanceMessage)}"></div><div><label>Szerver blacklist ID</label><input type="text" name="blacklist_guild" inputmode="numeric" placeholder="Discord szerver ID"></div><div><label>Felhasználó blacklist ID</label><input type="text" name="blacklist_user" inputmode="numeric" placeholder="Discord felhasználó ID"></div><div><label>Közlemény cél szerver ID</label><input type="text" name="premium_guild" inputmode="numeric" placeholder="Discord szerver ID"></div><div><label>Közlemény címe</label><input type="text" name="announcement_title" maxlength="200" placeholder="NEXA Bot közlemény"></div><div><label>Közlemény szövege</label><textarea name="announcement_text" maxlength="3000" placeholder="A kijelölt szerver bejelentési csatornájába küldi."></textarea></div><div><label>Globálisan letiltott modulok</label><select name="disabled_modules" multiple size="7">${MODULE_KEYS.filter((key) => key !== 'bvi').map((key) => `<option value="${key}"${settings.remoteDisabledModules.includes(key) ? ' selected' : ''}>${key}</option>`).join('')}</select><div class="help">Vészkapcsoló: minden szerveren leállítja a kijelölt modulokat.</div></div></div><div class="actions"><button class="btn" name="operation" value="save" type="submit">Globális mentés</button><button class="btn secondary" name="operation" value="blacklist_guild_toggle" type="submit">Szerver blacklist váltás</button><button class="btn secondary" name="operation" value="blacklist_user_toggle" type="submit">User blacklist váltás</button><button class="btn" name="operation" value="announcement" type="submit">Közlemény küldése</button></div></form></section>
-<section class="card section"><div class="section-kicker">SAJÁT OWNER CENTER</div><h2 class="section-title">Tulajdonosi hozzáférés</h2><p>Az Owner Center a fő <code>BOT_OWNER_ID</code> és az általa kifejezetten felhatalmazott kezelők számára érhető el. A felhatalmazásokat csak a fő owner módosíthatja.</p></section>
+${ownerManagement}
 <section id="access" class="card section"><div class="section-kicker">Privát hozzáférés</div><h2 class="section-title">✨ Nexa AI engedélylista</h2><p class="muted">Rajtat kívül csak az itt hozzáadott Discord-fiókok használhatják az AI-t szerveren vagy privátban.</p><form method="post" action="/owner/ai-access"><input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}"><div class="field-grid"><div><label for="user_id">Discord felhasználói azonosító</label><input id="user_id" name="user_id" type="text" inputmode="numeric" maxlength="22" placeholder="Például: 123456789012345678" required></div><div style="align-self:end"><button class="btn green" type="submit">+ AI-hozzáférés hozzáadása</button></div></div></form><div class="grid" style="margin-top:18px">${accessCards}</div></section>
 <div id="audit" class="grid section"><section class="card"><div class="section-kicker">Hibaközpont</div><h2>Legutóbbi hibák</h2><div style="overflow:auto"><table><thead><tr><th>Idő</th><th>Típus</th><th>Üzenet</th></tr></thead><tbody>${eventRows(errors, true)}</tbody></table></div></section><section class="card"><div class="section-kicker">Owner audit</div><h2>Legutóbbi műveletek</h2><div style="overflow:auto"><table><thead><tr><th>Idő</th><th>Művelet</th><th>Szerver</th></tr></thead><tbody>${eventRows(audit)}</tbody></table></div></section></div>
 <div id="servers" class="page-head section" style="margin-top:34px"><div><div class="section-kicker">Valós idejű hálózat</div><h2>Szerverek</h2><p class="muted">${filteredGuilds.length} találat • oldalanként legfeljebb ${pageSize} szerver.</p></div></div><form class="owner-search" method="get" action="/owner"><input type="search" name="q" maxlength="100" value="${escapeHtml(search)}" placeholder="Keresés név vagy szerver ID alapján"><button class="btn" type="submit">Keresés</button>${search ? '<a class="btn secondary" href="/owner">Törlés</a>' : ''}</form>${pagination}<div class="owner-server-grid">${serverCards}</div>${pagination}`;
@@ -2137,13 +2158,15 @@ ${isBotOwner(session.user.id) ? `<section id="architect" class="card section"><d
     operations: ['Globális műveletek', 'Karbantartás, biztonsági kapcsolók és közlemények.']
   };
   const view = pageTitles[ownerView] ? ownerView : 'overview';
-  const navItems = [
+  const navItems = isBotOwner(session.user.id) ? [
     ['overview', 'Áttekintés', '01'], ['servers', 'Szerverek', '02'], ['system', 'Rendszer', '03'],
     ['plans', 'Csomagok', '04'], ['access', 'Hozzáférések', '05'], ['audit', 'Események', '06'], ['operations', 'Műveletek', '07'], ['activity', 'NEXA-aktivitás', '08']
+  ] : [
+    ['servers', 'Szervereim', '01']
   ];
   const nav = `<nav class="owner-workspace-nav" aria-label="Owner Center">${navItems.map(([key, label, number]) => `<a class="${view === key ? 'active' : ''}" href="/owner?view=${key}"><span>${number}</span>${label}</a>`).join('')}</nav>`;
   const notice = saved ? '<div class="notice">A tulajdonosi beállítás mentve.</div>' : '';
-  const header = `<section class="owner-command-hero"><div><span class="section-kicker">NEXA • OWNER OPERATIONS</span><h2>${pageTitles[view][0]}</h2><p>${pageTitles[view][1]}</p></div><a class="btn secondary" href="${escapeHtml(inviteUrl())}">Bot meghívása</a></section>`;
+  const header = `<section class="owner-command-hero"><div><span class="section-kicker">NEXA • OWNER OPERATIONS</span><h2>${pageTitles[view][0]}</h2><p>${pageTitles[view][1]}</p></div><div class="actions"><a class="btn secondary" href="/dashboard">Normál vezérlőpult</a><a class="btn secondary" href="${escapeHtml(inviteUrl())}">Bot meghívása</a></div></section>`;
   const overviewStats = section('<div id="overview"', '<section id="system"');
   const systemPanel = section('<section id="system"', '<section class="card section"><div class="section-kicker">Kizárólag Owner');
   const operationsPanel = section('<section class="card section"><div class="section-kicker">Kizárólag Owner', '<section id="packages"');
@@ -3754,6 +3777,13 @@ async function handleRequest(client, request, response, healthProvider = null) {
     if (!isOwnerUser(session.user.id)) {
       return sendHtml(response, 403, errorPage('Tulajdonosi hozzáférés szükséges', 'Ezt az oldalt kizárólag a BOT_OWNER_ID fiók nyithatja meg.', session));
     }
+    const scopedOwnerRoute=url.pathname.match(/^\/owner\/(?:guild|architect|documents|document-studio|tgf-forge|chronoguard|aegis|shifts|erlc)\/(\d{16,22})(?:\/|$)/);
+    if(scopedOwnerRoute&&!ownerCanSeeGuild(session.user.id,scopedOwnerRoute[1])){
+      return sendHtml(response,404,errorPage('A szerver nem található','Ehhez a szerverhez nincs Owner Center-hozzáférésed.',session));
+    }
+    if(url.pathname.startsWith('/owner/support')&&!isBotOwner(session.user.id)){
+      return sendHtml(response,403,errorPage('Fő owner jogosultság szükséges','A központi Support-kezeléshez a fő owner jogosultsága kell.',session));
+    }
     if(url.pathname==='/owner/diagnostics'&&['GET','POST'].includes(request.method)) {
       if(request.method==='POST'){const form=await readBody(request);if(form.get('csrf')!==session.csrf)return sendHtml(response,403,errorPage('Lejárt munkamenet','Frissítsd az oldalt.',session));}
       return sendHtml(response,200,await diagnosticsPage(client,session,{layout,escapeHtml},request.method==='POST'));
@@ -4342,6 +4372,7 @@ async function handleRequest(client, request, response, healthProvider = null) {
       if (!/^\d{16,22}$/.test(guildId)) return sendHtml(response, 400, errorPage('Érvénytelen szerver ID', 'Adj meg egy érvényes Discord szerver ID-t.', session));
       const guild = client.guilds.cache.get(guildId);
       if (!guild) return sendHtml(response, 404, errorPage('A szerver nem található', 'A NEXA Bot nincs ezen a szerveren.', session));
+      if(!ownerCanSeeGuild(session.user.id,guildId))return sendHtml(response,403,errorPage('Nincs hozzáférésed','Ehhez a szerverhez nincs Owner Center-hozzáférésed.',session));
       const settings = getOwnerSettings();
       const rpGuilds = new Set(settings.rpGuilds);
       const enabled = !rpGuilds.has(guildId);
@@ -4352,6 +4383,7 @@ async function handleRequest(client, request, response, healthProvider = null) {
       return redirect(response, '/owner?saved=1');
     }
     if (request.method === 'POST' && (url.pathname === '/owner/ai-access' || url.pathname === '/owner/ai-access/remove')) {
+      if(!isBotOwner(session.user.id))return sendHtml(response,403,errorPage('Fő owner jogosultság szükséges','A globális AI-engedélylistát csak a fő owner módosíthatja.',session));
       const form = await readBody(request);
       if (form.get('csrf') !== session.csrf) {
         return sendHtml(response, 403, errorPage('Lejárt munkamenet', 'Frissítsd az oldalt, majd próbáld újra.', session));
@@ -4368,8 +4400,32 @@ async function handleRequest(client, request, response, healthProvider = null) {
       await recordAudit(url.pathname.endsWith('/remove') ? 'owner_ai_access_remove' : 'owner_ai_access_add', { actorId: session.user.id, targetId: userId });
       return redirect(response, '/owner?saved=1');
     }
-    if (request.method === 'POST' && ['/owner/access', '/owner/access/remove'].includes(url.pathname)) return sendHtml(response, 403, errorPage('Saját Owner Center', 'Hozzáférést csak a fő owner módosíthat az /owner/operators oldalon.', session));
+    if(request.method==='POST'&&['/owner/access','/owner/access/servers','/owner/access/remove'].includes(url.pathname)){
+      if(!isBotOwner(session.user.id))return sendHtml(response,403,errorPage('Fő owner jogosultság szükséges','Owner-hozzáférést csak a fő owner kezelhet.',session));
+      const form=await readBody(request);
+      if(form.get('csrf')!==session.csrf)return sendHtml(response,403,errorPage('Lejárt munkamenet','Frissítsd az oldalt.',session));
+      const ownerId=String(form.get('owner_id')||'').trim();
+      if(!/^\d{16,22}$/.test(ownerId)||ownerId===getBotOwnerId())return sendHtml(response,400,errorPage('Érvénytelen Discord ID','Adj meg egy delegált Owner-kezelő Discord ID-t.',session));
+      const settings=getOwnerSettings(),ownerUsers=new Set(settings.ownerUsers||[]);
+      if(url.pathname==='/owner/access/remove'){
+        if(!ownerUsers.has(ownerId))return sendHtml(response,404,errorPage('Owner nem található','Ez a felhasználó nem delegált Owner-kezelő.',session));
+        ownerUsers.delete(ownerId);
+        const ownerGuildAccess={...(settings.ownerGuildAccess||{})};delete ownerGuildAccess[ownerId];
+        await setOwnerSettings({...settings,ownerAclEnabled:ownerUsers.size>0,ownerUsers:[...ownerUsers],ownerGuildAccess});
+        await recordAudit('owner_access_remove',{actorId:session.user.id,targetId:ownerId});
+      }else{
+        const selectedGuildIds=[...new Set(form.getAll('guild_ids').map((value)=>String(value||'').trim()).filter(Boolean))];
+        if(selectedGuildIds.some((id)=>!/^\d{16,22}$/.test(id)||!client.guilds.cache.has(id)))return sendHtml(response,400,errorPage('Érvénytelen szerver','Csak olyan szervert választhatsz, amelyen a NEXA jelenleg jelen van.',session));
+        if(url.pathname==='/owner/access/servers'&&!ownerUsers.has(ownerId))return sendHtml(response,404,errorPage('Owner nem található','Előbb add hozzá a felhasználót Owner-kezelőként.',session));
+        const ownerGuildAccess={...(settings.ownerGuildAccess||{}),[ownerId]:selectedGuildIds};
+        if(url.pathname==='/owner/access')ownerUsers.add(ownerId);
+        await setOwnerSettings({...settings,ownerAclEnabled:true,ownerUsers:[...ownerUsers],ownerGuildAccess});
+        await recordAudit(url.pathname==='/owner/access'?'owner_access_add':'owner_server_visibility_update',{actorId:session.user.id,targetId:ownerId,metadata:{guildCount:selectedGuildIds.length}});
+      }
+      return redirect(response,'/owner?view=access&saved=1');
+    }
     if (request.method === 'POST' && url.pathname === '/owner/global') {
+      if(!isBotOwner(session.user.id))return sendHtml(response,403,errorPage('Fő owner jogosultság szükséges','A globális beállításokat csak a fő owner módosíthatja.',session));
       const form = await readBody(request);
       if (form.get('csrf') !== session.csrf) return sendHtml(response, 403, errorPage('Lejárt munkamenet', 'Frissítsd az oldalt.', session));
       const settings = getOwnerSettings();
