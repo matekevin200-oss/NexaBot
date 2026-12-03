@@ -92,7 +92,7 @@ async function can(interaction, action) {
   if (action === 'manage') return hasAnyRole(interaction.member, settings.roles.manage);
   if (action === 'history') return hasAnyRole(interaction.member, settings.roles.history) || hasAnyRole(interaction.member, settings.roles.manage);
   const allowed = settings.roles[action] || [];
-  return !allowed.length || hasAnyRole(interaction.member, allowed);
+  return allowed.length > 0 && hasAnyRole(interaction.member, allowed);
 }
 
 async function requireAccess(interaction, action) {
@@ -417,7 +417,7 @@ async function showRules(interaction) {
 async function showManagement(interaction) {
   const settings = await requireAccess(interaction, 'manage');
   const count = await query('SELECT COUNT(*)::int AS total,COUNT(*) FILTER(WHERE active=TRUE)::int AS active FROM nexabot_btk_articles');
-  const roles = Object.entries(settings.roles).map(([key, ids]) => `**${key}:** ${ids.map((id) => `<@&${id}>`).join(', ') || 'nincs külön korlátozás'}`).join('\n');
+  const roles = Object.entries(settings.roles).map(([key, ids]) => `**${key}:** ${ids.map((id) => `<@&${id}>`).join(', ') || 'csak szervertulajdonos / admin'}`).join('\n');
   const embed = new EmbedBuilder().setColor(COLOR).setTitle('⚙️ BTK-kezelés')
     .setDescription(`**Állapot:** ${settings.enabled ? 'bekapcsolva' : 'kikapcsolva'}\n**Betöltött paragrafusok:** ${count.rows[0]?.active || 0}/150\n**Maximum összesített börtönidő:** ${formatDuration(settings.maxPrisonMinutes)}\n**Büntetési napló:** ${settings.reportChannelId ? `<#${settings.reportChannelId}>` : 'nincs beállítva'}\n\n${roles}\n\nA jogszabály szövegének kezelése az Owner Center BTK-felületén történik.`);
   return interaction.reply({ embeds: [embed], flags: EPHEMERAL });
