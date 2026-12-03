@@ -1478,6 +1478,8 @@ html body.nexa-v153.page-commands .public-main>.grid>.card:nth-child(4){grid-col
 html body.nexa-v153:not(.app-redesign-v26) .section-kicker,html body.nexa-v153:not(.app-redesign-v26) .eyebrow,html body.nexa-v153:not(.app-redesign-v26) .n5-eyebrow{color:#b4a8ff!important}
 
 html body.nexa-v153:not(.app-redesign-v26) .topbar .navlinks a.active:after{background:#70d5e8!important;box-shadow:0 0 10px #70d5e866!important}
+
+html body.nexa-v153:has(.nexa-home):not(.app-redesign-v26) .home-preview::after{display:none!important}
 </style></body></html>`;
 }
 
