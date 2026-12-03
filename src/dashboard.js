@@ -1464,7 +1464,7 @@ html body.nexa-v153 .public-main>.grid>.card,html body.nexa-v153 .public-main>.g
 /* Shared header accents: remove the last green status tint across public pages and dashboards. */
 html body.nexa-v153:not(.app-redesign-v26) .topbar a.live-pill{background:#121c35!important;border-color:#394a76!important;color:#c3d3ff!important}
 html body.nexa-v153:not(.app-redesign-v26) .topbar a.live-pill::before{background:#70d5e8!important;box-shadow:0 0 10px #70d5e888!important}
-html body.nexa-v153:not(.app-redesign-v26) .topbar .navlinks a:nth-child(4){--menu:#70d5e8!important;--public-menu:#70d5e8!important}
+html body.nexa-v153:not(:has(.nexa-home)):not(:has(.v2-app)):not(:has(.app)) .navlinks a:nth-child(4){--menu:#70d5e8!important;--public-menu:#70d5e8!important}
 
 html body.nexa-v153 .public-main .pricing-hero>.eyebrow{color:#b7aaff!important;background:#1a2240!important;border-color:#48517f!important}
 html body.nexa-v153 .public-main .price-card li::first-letter{color:#83d9ef!important}
@@ -1474,6 +1474,10 @@ html body.nexa-v153.page-commands .public-main>.grid>.card:nth-child(3){grid-col
 html body.nexa-v153.page-commands .public-main>.grid>.card:nth-child(4){grid-column:span 6!important;min-height:200px}
 
 @media(max-width:760px){html body.nexa-v153.page-commands .public-main>.grid>.card:nth-child(3),html body.nexa-v153.page-commands .public-main>.grid>.card:nth-child(4){grid-column:span 12!important;min-height:0}}
+
+html body.nexa-v153:not(.app-redesign-v26) .section-kicker,html body.nexa-v153:not(.app-redesign-v26) .eyebrow,html body.nexa-v153:not(.app-redesign-v26) .n5-eyebrow{color:#b4a8ff!important}
+
+html body.nexa-v153:not(.app-redesign-v26) .topbar .navlinks a.active:after{background:#70d5e8!important;box-shadow:0 0 10px #70d5e866!important}
 </style></body></html>`;
 }
 
