@@ -1073,6 +1073,7 @@ body.nexa-v153.nexa-settings-page .guild-settings #tickets{border-inline-start:3
 body.nexa-v153.nexa-settings-page .guild-settings :is(#logs,#anti-raid,#protection){border-inline-start:3px solid #58afd5}
 body.nexa-v153.nexa-settings-page .guild-settings :is(#community,#roles){border-inline-start:3px solid #818ef0}
 body.nexa-v153.nexa-settings-page .guild-settings :is(#messages,#branding){border-inline-start:3px solid #be89b3}
+@media(max-width:760px){.nexa-v153 .workspace-content:has(.billing-selector) .card::before{display:none}}
 html body.nexa-v153 .home-feature:nth-child(3n+1){border-top:2px solid #6382e6}
 html body.nexa-v153 .home-feature:nth-child(3n+2){border-top:2px solid #9c79e4}
 html body.nexa-v153 .home-feature:nth-child(3n){border-top:2px solid #54aecf}
@@ -1585,7 +1586,7 @@ function landing(client, session, language = 'hu') {
   const firstDemo=copy.demos[0];
   const content = `<div class="nexa-home">
     <section class="home-hero">
-      <div class="home-copy"><div class="home-eyebrow"><i></i>${escapeHtml(copy.eyebrow)}</div><h1><span>NexaBot</span><br>${escapeHtml(copy.subhead)}</h1><p>${escapeHtml(copy.lead)}</p><div class="home-actions"><a class="home-primary" href="${dashboardHref}">${escapeHtml(copy.primary)} <b aria-hidden="true">→</b></a><a class="home-secondary" href="/platform?lang=${language}">${escapeHtml(copy.secondary)}</a></div></div>
+      <div class="home-copy"><div class="home-eyebrow"><i></i>${escapeHtml(copy.eyebrow)}</div><h1><span>NexaBot</span><br>${escapeHtml(copy.subhead)}</h1><p>${escapeHtml(copy.lead)}</p><div class="home-actions"><a class="home-primary" href="${dashboardHref}">${escapeHtml(copy.primary)} <b aria-hidden="true">→</b></a><a class="home-secondary" href="/platform?lang=${language}">${escapeHtml(copy.secondary)}</a><a class="home-secondary" href="https://discord.gg/6fjQFAVqNz" target="_blank" rel="noopener noreferrer">NEXA Support</a></div></div>
       <aside class="home-preview" aria-label="${escapeHtml(copy.overview)}"><header><div class="home-brand"><span class="home-brand-mark">N</span><strong>NexaBot</strong></div><span class="home-online"><i></i>${escapeHtml(copy.connected)}</span></header><div class="home-preview-body"><nav aria-label="Preview"><b>◈ ${escapeHtml(copy.overview)}</b><span>♙ ${en?'Servers':'Szerverek'}</span><span>◆ ${en?'Moderation':'Moderáció'}</span><span>▤ ${en?'Tickets':'Jegyek'}</span><span>▥ ${en?'Statistics':'Statisztikák'}</span></nav><div class="home-preview-main"><div class="home-preview-title"><div><small>NEXA CORE</small><h2>${escapeHtml(copy.overview)}</h2></div><span class="home-live-dot"><i></i>${escapeHtml(copy.status)}</span></div><div class="home-metrics">${metrics.map(([label,value])=>`<div><small>${escapeHtml(label)}</small><strong>${escapeHtml(value)}</strong></div>`).join('')}</div><div class="home-service"><span><i></i>${en?'Discord API':'Discord API'}</span><b>${online?(en?'Connected':'Kapcsolódva'):(en?'Starting':'Indul')}</b></div><div class="home-service"><span><i></i>${en?'Database':'Adatbázis'}</span><b>${isPersistentStore()?(en?'Persistent':'Tartós'):(en?'Memory mode':'Memóriamód')}</b></div></div></div></aside>
     </section>
     <section class="home-features" aria-label="${en?'NEXA features':'NEXA-funkciók'}">${featureCards}</section>
