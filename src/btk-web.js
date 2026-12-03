@@ -183,4 +183,14 @@ async function route(client, request, response, url, session, helpers, userCanMa
   return true;
 }
 
-module.exports = { route };
+async function canShow(guild, session) {
+  try {
+    if (!(await btk.getSettings(guild.id)).enabled) return false;
+    await authorize(guild, session, 'search');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+module.exports = { route, canShow };

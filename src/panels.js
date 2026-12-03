@@ -2,10 +2,13 @@ const {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
+  ContainerBuilder,
   EmbedBuilder,
+  MessageFlags,
   ModalBuilder,
   RoleSelectMenuBuilder,
   StringSelectMenuBuilder,
+  TextDisplayBuilder,
   TextInputBuilder,
   TextInputStyle,
   UserSelectMenuBuilder
@@ -102,10 +105,12 @@ function ticketPanel(customDescription = null, language = 'hu', enabledTypes = n
       .setEmoji(typeEmoji(type))
       .setStyle(ButtonStyle.Primary)))
   );
-  const payload = { embeds: [embed], components };
-  return guildId && require('./next-design').get(guildId).componentsV2
-    ? require('./next-design').legacyV2(payload, guildId)
-    : payload;
+  const appearance = guildId && require('./next-design').get(guildId);
+  if (!appearance?.componentsV2) return { embeds: [embed], components };
+  const container = new ContainerBuilder().setAccentColor(0x5865f2)
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent(description));
+  for (const component of components) container.addActionRowComponents(component);
+  return { flags: MessageFlags.IsComponentsV2, components: [container], allowedMentions: { parse: [] } };
 }
 
 function supportTicketPanel(language = 'en') {
