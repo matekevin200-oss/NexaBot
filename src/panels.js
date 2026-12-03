@@ -88,11 +88,11 @@ function ticketPanel(customDescription = null, language = 'hu', enabledTypes = n
   const customTypeMap = new Map(customTypes.map(item => [item.key, item.label]));
   const typeLabel = type => String(customLabels?.[type] || customTypeMap.get(type) || (defaults[type] ? l(language, defaults[type][0], defaults[type][1]) : type)).slice(0, 100);
   const typeEmoji = type => defaults[type]?.[2] || '📨';
-  const description = String(customDescription || l(
-    language,
-    'Válaszd ki az ügytípust az alábbi gombbal. A bot megnyit egy privát ticketet.',
-    'Choose the case type with the button below. The bot will open a private ticket.'
-  )).slice(0, 4000);
+  const configuredDescription=String(customDescription||'').trim();
+  const isDefaultDescription=!configuredDescription||configuredDescription==='Choose the category of your request. The bot will open a private ticket for you and the assigned staff.'||configuredDescription==='Válaszd ki az ügyed típusát, és az ügyintézőink hamarosan segítenek.';
+  const description=(isDefaultDescription
+    ? l(language,'Kattints az alábbi gombra, és írd le röviden az ügyedet.','Click the button below and briefly describe your request.')
+    : configuredDescription).slice(0,4000);
   const embed = new EmbedBuilder().setColor(0x5865f2).setDescription(description);
   const types = [...allowedTypes];
   const components = Array.from({ length: Math.ceil(types.length / 5) }, (_, index) =>
