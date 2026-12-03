@@ -729,7 +729,7 @@ function layout(title, content, session = null, branding = null, language = null
   ));
   const pageLanguage = (language || session?.language || 'en') === 'hu' ? 'hu' : 'en';
   const isGuildSettingsPage = content.includes('class="guild-settings');
-  const redesignShell = Boolean(user && !isGuildSettingsPage);
+  const redesignShell = Boolean(user);
   const homeUrl = pageLanguage === 'en' ? '/?lang=en' : '/';
   const platformUrl = pageLanguage === 'en' ? '/platform?lang=en' : '/platform';
   const commandsUrl = pageLanguage === 'en' ? '/commands?lang=en' : '/commands';
