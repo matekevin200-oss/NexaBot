@@ -2734,10 +2734,32 @@ async function dashboardList(client, session, filters = new URLSearchParams()) {
   const resultLabel = en ? 'Showing ' + guilds.length + ' of ' + allGuilds.length + ' servers' : guilds.length + ' / ' + allGuilds.length + ' szerver megjelenítve';
   const directoryTitle = en ? 'Your server workspace' : 'Szerver-munkaterületed';
   const directoryIntro = en ? 'Pick a community to open its control room. Active features and connection status are shown on every card.' : 'Válaszd ki a szervert. Minden kártyán látod a kapcsolat és a bekapcsolt funkciók állapotát.';
-  const content = `<section class="network-welcome"><div><span class="section-kicker">NEXA CONTROL • ${en ? 'WORKSPACE' : 'MUNKATERÜLET'}</span><h2>${directoryTitle}</h2><p>${directoryIntro}</p></div><a class="btn secondary" href="/guide">${en ? 'View guide' : 'Útmutató'} ></a></section>
-  <section class="network-metrics" aria-label="${en ? 'Network summary' : 'Hálózati összegzés'}"><div><span>${en ? 'ACCESSIBLE SERVERS' : 'ELÉRHETŐ SZERVEREK'}</span><strong>${guilds.length}<small> / ${allGuilds.length}</small></strong></div><div><span>${en ? 'COMMUNITY MEMBERS' : 'KÖZÖSSÉGI TAGOK'}</span><strong>${members.toLocaleString(en ? 'en-US' : 'hu-HU')}</strong></div><div><span>${en ? 'CONFIGURED MODULES' : 'BEÁLLÍTOTT MODULOK'}</span><strong>${modules}</strong></div><div><span>NEXA CORE</span><strong class="network-live"><i></i>ONLINE</strong></div></section>
+  const content = `<style>
+.server-picker-page{max-width:1450px;margin:0 auto}
+.server-picker-heading{margin:8px 0 22px}
+.server-picker-heading .section-kicker{display:block;margin-bottom:8px}
+.server-picker-heading h1{margin:0 0 8px;font-size:clamp(28px,4vw,42px);letter-spacing:-.04em}
+.server-picker-heading p{margin:0;color:var(--muted)}
+.server-picker-toolbar{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:20px 0 16px}
+.server-picker-toolbar .server-network-filter{flex:1;display:grid;grid-template-columns:minmax(200px,1fr) minmax(150px,.35fr) auto;gap:10px;margin:0;padding:0;border:0;background:transparent}
+.server-picker-count{white-space:nowrap;color:var(--muted);font-size:12px}
+.server-picker-page .server-card-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:15px}
+.server-picker-page .dashboard-server{display:grid;grid-template-columns:50px minmax(0,1fr);grid-template-rows:minmax(62px,auto) auto;align-content:start;gap:12px;padding:17px!important;min-height:160px}
+.server-picker-page .dashboard-server .server-body{min-width:0}
+.server-picker-page .dashboard-server .server-health{display:flex;flex-wrap:wrap;gap:5px 7px;font-size:10px}
+.server-picker-page .dashboard-server .server-card-actions{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px}
+.server-picker-page .dashboard-server .server-card-actions .btn{width:100%;min-height:40px}
+.server-picker-page .dashboard-server .server-card-subscription{font-size:10px;text-align:center}
+@media(max-width:1120px){.server-picker-page .server-card-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:680px){.server-picker-toolbar{align-items:stretch;flex-direction:column}.server-picker-toolbar .server-network-filter{grid-template-columns:minmax(0,1fr) auto}.server-picker-toolbar .server-network-search{grid-column:1/-1}.server-picker-page .server-card-grid{grid-template-columns:1fr}}
+@media(max-width:420px){.server-picker-toolbar .server-network-filter{grid-template-columns:1fr}.server-picker-toolbar .server-network-search{grid-column:auto}.server-picker-page .dashboard-server .server-card-actions{grid-template-columns:1fr}}
+</style>
+<div class="server-picker-page">
+  <header class="server-picker-heading"><span class="section-kicker">NEXA CONTROL • ${en ? 'WORKSPACE' : 'MUNKATERÜLET'}</span><h1>${en ? 'My servers' : 'Szervereim'}</h1><p>${en ? 'Choose a server to open its settings.' : 'Válassz szervert a beállítások megnyitásához.'}</p></header>
   ${persistence}
-  <section class="server-directory"><aside class="server-directory-rail"><span class="section-kicker">${en ? 'DIRECTORY' : 'KÖZÖSSÉGEK'}</span><h3>${en ? 'Find a server' : 'Szerver keresése'}</h3><p>${en ? 'Filter by server name, ID or subscription.' : 'Szűrj név, azonosító vagy előfizetés szerint.'}</p>${searchForm}<div class="directory-rail-note"><b>${en ? 'Access protected' : 'Védett hozzáférés'}</b><span>${en ? 'Only Discord servers you can manage appear here.' : 'Csak azok a szerverek jelennek meg, amelyeket jogosult vagy kezelni.'}</span></div></aside><div class="server-directory-results"><div class="directory-results-head"><div><span class="section-kicker">${en ? 'AVAILABLE WORKSPACES' : 'ELÉRHETŐ MUNKATEREK'}</span><h3>${en ? 'Choose a server' : 'Válassz szervert'}</h3></div><span class="server-network-result">${escapeHtml(resultLabel)}</span></div><div class="grid">${cards}</div></div></section>`;
+  <div class="server-picker-toolbar">${searchForm}<span class="server-picker-count">${escapeHtml(resultLabel)}</span></div>
+  <div class="server-card-grid">${cards}</div>
+</div>`;
   return layout(en ? 'My servers' : 'Szervereim', content, session);
 }
 
@@ -2754,7 +2776,7 @@ async function profilePage(client, session) {
       ? (en ? 'Authorized Owner operator' : 'Engedélyezett Owner-kezelő')
       : (en ? 'Server manager' : 'Szerverkezelő');
   const serverRows = guilds.length
-    ? guilds.slice(0, 12).map(({ oauthGuild, botGuild }) => `<a class="language-card" href="/dashboard/guild/${escapeHtml(botGuild.id)}/overview">${guildIcon(oauthGuild)}<div><b>${escapeHtml(oauthGuild.name)}</b><span>${Number(botGuild.memberCount || 0).toLocaleString(en ? 'en-GB' : 'hu-HU')} ${en ? 'members' : 'tag'} · ${planName(getGuildPlan(botGuild.id))}</span></div></a>`).join('')
+    ? guilds.slice(0, 12).map(({ oauthGuild, botGuild }) => `<a class="language-card" href="/dashboard/guild/${escapeHtml(botGuild.id)}/control">${guildIcon(oauthGuild)}<div><b>${escapeHtml(oauthGuild.name)}</b><span>${Number(botGuild.memberCount || 0).toLocaleString(en ? 'en-GB' : 'hu-HU')} ${en ? 'members' : 'tag'} · ${planName(getGuildPlan(botGuild.id))}</span></div></a>`).join('')
     : `<div class="notice warn">${en ? 'No manageable NEXA server is connected to this account yet.' : 'Ehhez a fiókhoz még nem tartozik kezelhető NEXA-szerver.'}</div>`;
   const content = `<section class="card profile-hero">${avatar}<div class="profile-identity"><div class="section-kicker">NEXA IDENTITY CENTER</div><h1>${escapeHtml(user.global_name || user.username)}</h1><div class="muted">@${escapeHtml(user.username)}</div><code>${escapeHtml(user.id)}</code></div><span class="badge ${isOwnerUser(user.id) ? 'ultimate' : 'pro'}">${escapeHtml(access)}</span></section>
   <div class="stats"><div class="stat"><div class="stat-value">${guilds.length}</div><div class="stat-label">${en ? 'Managed servers' : 'Kezelt szerverek'}</div></div><div class="stat"><div class="stat-value">${isOwnerUser(user.id) ? 'OWNER' : 'ADMIN'}</div><div class="stat-label">${en ? 'Access tier' : 'Hozzáférés'}</div></div><div class="stat"><div class="stat-value">${en ? 'EN' : 'HU'}</div><div class="stat-label">${en ? 'Interface language' : 'Felület nyelve'}</div></div><div class="stat"><div class="stat-value">SECURE</div><div class="stat-label">Discord OAuth2</div></div></div>
@@ -4733,7 +4755,8 @@ async function handleRequest(client, request, response, healthProvider = null) {
       return sendHtml(response, 403, errorPage('Nincs hozzáférésed', 'Ehhez a szerverhez nincs kezelői jogosultságod.', session));
     }
     if (request.method === 'GET') {
-      if(!guildMatch[2]||guildMatch[2]==='overview')return redirect(response,`/dashboard/guild/${guild.id}/operations/overview`);
+      if(!guildMatch[2])return redirect(response,`/dashboard/guild/${guild.id}/control`);
+      if(guildMatch[2]==='overview')return redirect(response,`/dashboard/guild/${guild.id}/operations/overview`);
       if (guildMatch[2] && guildMatch[2] !== 'control') {
         return redirect(response, `/dashboard/guild/${guild.id}/control`);
       }
