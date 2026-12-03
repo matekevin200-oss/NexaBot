@@ -73,44 +73,53 @@ function l(language, hu, en) {
   return language === 'en' ? en : hu;
 }
 
-function ticketPanel(customDescription = null, language = 'hu', enabledTypes = null, customLabels = {}, customTypes = [],guildId=null) {
+function ticketPanel(customDescription = null, language = 'hu', enabledTypes = null, customLabels = {}, customTypes = [], guildId = null) {
   const allowedTypes = new Set(Array.isArray(enabledTypes) && enabledTypes.length
     ? enabledTypes
     : ['support', 'application', 'report', 'purchase', 'partnership', 'other']);
-  const label = (type, hu, en) => String(customLabels?.[type] || l(language, hu, en)).slice(0, 100);
-  const embed = new EmbedBuilder()
-    .setColor(0x5865f2)
-    .setTitle(l(language, '📨 Ügyintézési központ', '📨 Contact center'))
-    .setDescription(
-      customDescription || (
-        l(language, '**Válaszd ki az ügyed típusát az alábbi menüből.**\n\nA rendszer külön privát ügycsatornát nyit, amelyet csak te és a kijelölt ügyintézők láthatnak.', '**Choose your case type from the menu below.**\n\nThe system opens a private case channel visible only to you and the assigned team.')
-      )
-    )
-    .addFields(
-      { name: l(language, '① Kategória kiválasztása', '① Choose a category'), value: l(language, 'Kérdés, bejelentés, vásárlás, együttműködés vagy egyéb ügy.', 'Question, report, purchase, cooperation or another matter.'), inline: true },
-      { name: l(language, '② Privát ügy megnyitása', '② Private case opens'), value: l(language, 'Írd le röviden és pontosan, miben kérsz segítséget.', 'Describe clearly what you need help with.'), inline: true },
-      { name: l(language, '🔐 Adatvédelem', '🔐 Privacy'), value: l(language, 'Jelszót, tokent, API-kulcsot vagy bankkártyaadatot soha ne küldj el.', 'Never send passwords, tokens, API keys or payment-card data.') }
-    )
-    .setFooter({ text: l(language, 'Privát ügykezelés • Az aktív ügyek számát a szerver beállítása szabályozza.', "Private case management • The number of active cases follows this server's settings.") });
-
-  const supportShortcut=allowedTypes.has('support')&&allowedTypes.size>1
-    ?row(new ButtonBuilder().setCustomId('ticket_support').setLabel(l(language, 'Általános ügy megnyitása', 'Open general case')).setEmoji('📨').setStyle(ButtonStyle.Secondary))
-    :null;
-  const categories = row(new StringSelectMenuBuilder()
-    .setCustomId('ticket_category_select')
-    .setPlaceholder(l(language, 'Válassz ticket kategóriát…', 'Choose a ticket category…'))
-    .addOptions([
-      { label: label('support', 'Segítségkérés', 'Help request'), value: 'support', emoji: '💡' },
-      { label: label('application', 'TGF / jelentkezési kérdés', 'Application question'), value: 'application', emoji: '📝' },
-      { label: label('report', 'Bejelentés', 'Report'), value: 'report', emoji: '🚨' },
-      { label: label('purchase', 'Vásárlás / számlázás', 'Purchase / billing'), value: 'purchase', emoji: '🛒' },
-      { label: label('partnership', 'Partnerség', 'Partnership'), value: 'partnership', emoji: '🤝' },
-      { label: label('other', 'Egyéb ügy', 'Other case'), value: 'other', emoji: '📨' }
-    ].concat(customTypes.map(item=>({label:String(item.label).slice(0,60),value:item.key,emoji:'📨'}))).filter((option) => allowedTypes.has(option.value))));
-  const components=[categories];
-  if(supportShortcut)components.push(supportShortcut);
-  if(guildId&&/^\d{16,22}$/.test(guildId))components.push(row(new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel(l(language,'Webes ügyfélkapu','Web helpdesk')).setURL(new URL('/helpdesk/'+guildId,require('./config').dashboardUrl()).toString())));
-  const payload={embeds:[embed],components};return guildId&&require('./next-design').get(guildId).componentsV2?require('./next-design').legacyV2(payload,guildId):payload;
+  const defaults = {
+    support: ['Segítségkérés', 'Help request', '💡'],
+    application: ['TGF / jelentkezési kérdés', 'Application question', '📝'],
+    report: ['Bejelentés', 'Report', '🚨'],
+    purchase: ['Vásárlás / számlázás', 'Purchase / billing', '🛒'],
+    partnership: ['Partnerség', 'Partnership', '🤝'],
+    other: ['Egyéb ügy', 'Other case', '📨']
+  };
+  const customTypeMap = new Map(customTypes.map(item => [item.key, item.label]));
+  const typeLabel = type => String(customLabels?.[type] || customTypeMap.get(type) || (defaults[type] ? l(language, defaults[type][0], defaults[type][1]) : type)).slice(0, 100);
+  const typeEmoji = type => defaults[type]?.[2] || '📨';
+  const description = String(customDescription || l(
+    language,
+    'Válaszd ki az ügytípust az alábbi gombbal. A bot megnyit egy privát ticketet.',
+    'Choose the case type with the button below. The bot will open a private ticket.'
+  )).slice(0, 4000);
+  const embed = new EmbedBuilder().setColor(0x5865f2).setDescription(description);
+  let components;
+  if (allowedTypes.size === 1) {
+    const type = [...allowedTypes][0];
+    components = [row(new ButtonBuilder()
+      .setCustomId('ticket_type:' + type)
+      .setLabel(typeLabel(type))
+      .setEmoji(typeEmoji(type))
+      .setStyle(ButtonStyle.Primary))];
+  } else {
+    components = [row(new StringSelectMenuBuilder()
+      .setCustomId('ticket_category_select')
+      .setPlaceholder(l(language, 'Válassz ticket kategóriát…', 'Choose a ticket category…'))
+      .addOptions([
+        { label: typeLabel('support'), value: 'support', emoji: '💡' },
+        { label: typeLabel('application'), value: 'application', emoji: '📝' },
+        { label: typeLabel('report'), value: 'report', emoji: '🚨' },
+        { label: typeLabel('purchase'), value: 'purchase', emoji: '🛒' },
+        { label: typeLabel('partnership'), value: 'partnership', emoji: '🤝' },
+        { label: typeLabel('other'), value: 'other', emoji: '📨' },
+        ...customTypes.map(item => ({ label: typeLabel(item.key), value: item.key, emoji: '📨' }))
+      ].filter(option => allowedTypes.has(option.value))))];
+  }
+  const payload = { embeds: [embed], components };
+  return guildId && require('./next-design').get(guildId).componentsV2
+    ? require('./next-design').legacyV2(payload, guildId)
+    : payload;
 }
 
 function supportTicketPanel(language = 'en') {

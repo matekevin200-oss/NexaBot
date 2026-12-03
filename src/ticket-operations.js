@@ -81,6 +81,8 @@ async function getTicket(interaction) {
 async function handleTicketOperations(interaction, createTicket) {
   const id = String(interaction.customId || '');
   let type;
+  const directType = id.match(/^ticket_type:([a-z][a-z0-9_-]{0,31})$/);
+  if (directType) type = directType[1];
   if (['ticket_category_select', 'support_ticket_category_select'].includes(id)) type = interaction.values?.[0];
   if (['ticket_support', 'center_ticket', 'support_ticket_open'].includes(id)) type = 'support';
   if (type) {
