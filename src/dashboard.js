@@ -1483,6 +1483,8 @@ html body.nexa-v153:has(.nexa-home):not(.app-redesign-v26) .home-preview::after{
 
 html body.nexa-v153:not(.nexa-settings-page):not(.app-redesign-v26) .topbar .navlinks a.active,html body.nexa-v153:not(.nexa-settings-page):not(.app-redesign-v26) .topbar .navlinks a:hover{background:rgba(120,165,255,.13)!important;border-color:#465d91!important;color:#91b4ff!important;box-shadow:inset 0 0 0 1px #78a5ff55!important}
 html body.nexa-v153:not(.nexa-settings-page):not(.app-redesign-v26) .topbar .navlinks a.active:after{background:#78a5ff!important;box-shadow:0 0 10px #78a5ff77!important}
+
+html body.nexa-v153.page-subscriptions .public-main>.notice{background:linear-gradient(110deg,#151e35,#1b2240)!important;border:1px solid #4a4b83!important;border-left:3px solid #70d5e8!important;color:#d4def5!important;box-shadow:0 12px 32px #02040b55!important}
 </style></body></html>`;
 }
 
