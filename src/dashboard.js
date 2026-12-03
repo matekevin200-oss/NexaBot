@@ -1142,7 +1142,7 @@ body.nexa-v153 .workspace-content .guild-settings .settings>section:nth-of-type(
 body.nexa-v153 .workspace-content .guild-settings .settings>section:nth-of-type(6n+2){border-top-color:#70d5e8!important}
 body.nexa-v153 .workspace-content .guild-settings .settings>section:nth-of-type(6n+3){border-top-color:#e691c5!important}
 body.nexa-v153 .workspace-content .guild-settings .settings>section:nth-of-type(6n+4){border-top-color:#f0c477!important}
-body.nexa-v153 .workspace-content .guild-settings .settings>section:nth-of-type(6n+5){border-top-color:#79d3b1!important}
+body.nexa-v153 .workspace-content .guild-settings .settings>section:nth-of-type(6n+5){border-top-color:#8da7ff!important}
 body.nexa-v153 .workspace-content .guild-settings .settings>section:nth-of-type(6n){border-top-color:#83a9ff!important}
 body.nexa-v153 .app:not(.v2-app){background:transparent}
 body.nexa-v153:not(:has(.v2-app)) .sidebar{background:#0c1323f5!important;border-right-color:#293754!important}
@@ -1253,6 +1253,88 @@ html body.nexa-v153 .topbar .locale-switch a.active{background:#27345a!important
 
 html body.nexa-v153:not(:has(.nexa-home)) .brand-mark{background:linear-gradient(145deg,#78dff0,#8c77ff 64%,#df8ee2)!important;color:#0b1020!important;border-color:#c1b6ff78!important;box-shadow:0 8px 26px #7f74ff30!important}
 html body.nexa-v153.page-platform .platform-core small,html body.nexa-v153.page-platform .platform-core strong,html body.nexa-v153.page-platform .platform-core span{color:#fff!important;-webkit-text-fill-color:#fff!important;text-shadow:0 1px 5px #34228d}
+
+/* Eliminate legacy green palette and keep authenticated page columns aligned. */
+html[data-n5-theme] body.nexa-v153.app-redesign-v26{
+ --bg:#090c19!important;--panel:#11182c!important;--card:#151e35!important;--card2:#1d2947!important;--line:#354267!important;--text:#f3f5ff!important;--muted:#a6b4d0!important;--primary:#9b8bff!important;--accent:#70c8ff!important;--cyan:#76d5e5!important;--gold:#edc77d!important;
+ color-scheme:dark!important;background:radial-gradient(900px 520px at 86% -10%,rgba(106,91,226,.17),transparent 66%),radial-gradient(730px 460px at 5% 90%,rgba(53,139,220,.10),transparent 68%),linear-gradient(145deg,#090c19,#0b1020 58%,#10152a)!important;color:#f3f5ff!important
+}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26::before{background:radial-gradient(ellipse at 18% 0,#8272ff12,transparent 55%),linear-gradient(180deg,#090c1900,#090c191a)!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .topbar{background:#090e1bf0!important;border-color:#293754!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .v2-app{display:grid!important;grid-template-columns:258px minmax(0,1fr)!important;align-items:stretch!important;min-height:calc(100vh - 72px)!important;width:100%!important;max-width:100%!important;overflow:clip!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .v2-sidebar{position:sticky!important;top:72px!important;grid-column:1!important;grid-row:1!important;align-self:start!important;display:flex!important;flex-direction:column!important;width:258px!important;min-width:0!important;height:calc(100vh - 72px)!important;max-height:calc(100vh - 72px)!important;padding:17px 13px!important;background:linear-gradient(180deg,#0d1426,#0a1020)!important;border-color:#293754!important;overflow:auto!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .v2-sidebar-head{background:linear-gradient(135deg,#18223c,#12182c 70%,#1d1735)!important;border-color:#303d5d!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .v2-sidebar-mark{background:linear-gradient(145deg,#70d5e8,#927cff)!important;border-color:#8ba5ff!important;color:#0b1020!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .v2-sidebar-head strong{color:#f3f5ff!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .v2-sidebar-head small,html[data-n5-theme] body.nexa-v153.app-redesign-v26 .side-label{color:#8f9fc1!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-main{grid-column:2!important;grid-row:1!important;position:relative!important;width:auto!important;min-width:0!important;max-width:none!important;margin:0!important;padding:30px clamp(18px,3vw,46px) 80px!important;overflow:visible!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-heading{position:relative!important;z-index:1!important;width:auto!important;max-width:1480px!important;margin:0 auto 24px!important;padding:28px 32px!important;border:1px solid #3b4e79!important;border-radius:20px!important;background:radial-gradient(460px 190px at 92% 0,#776bff2c,transparent 72%),linear-gradient(120deg,#17233e,#10182d 68%,#1a1734)!important;box-shadow:0 20px 55px #02040b70!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-heading h1{color:#f3f5ff!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-heading p{color:#aab8d2!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-overline{color:#a99bff!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-status{background:#16213a!important;border-color:#46547b!important;color:#bdcfff!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-status i,html[data-n5-theme] body.nexa-v153.app-redesign-v26 .v2-online-indicator,html[data-n5-theme] body.nexa-v153.app-redesign-v26 .live-dot,html[data-n5-theme] body.nexa-v153.app-redesign-v26 .live-pill::before{background:#70d5e8!important;box-shadow:0 0 10px #70d5e855!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .live-pill{background:#121c35!important;border-color:#394a76!important;color:#b9c9ff!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .brand-mark{background:linear-gradient(145deg,#78dff0,#8c77ff 64%,#df8ee2)!important;color:#0b1020!important;border-color:#c1b6ff78!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .brand-text span{color:#a696ff!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .locale-switch a.active{background:#27345a!important;border-color:#59689b!important;color:#e3e5ff!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .side-link{color:#aab5ce!important;border-color:transparent!important;background:transparent!important;box-shadow:none!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .side-icon{background:#18213a!important;border-color:#354267!important;color:#a89aff!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .side-link:hover{background:#17223a!important;border-color:#394b70!important;color:#fff!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .side-link.active{background:linear-gradient(100deg,#392f82,#243463)!important;border-color:#5868a5!important;box-shadow:inset 3px 0 #9c88ff!important;color:#f5f6ff!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .side-link.active .side-icon{background:#2d2858!important;border-color:#59529a!important;color:#c5b4ff!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-content{position:relative!important;z-index:0!important;width:100%!important;max-width:1480px!important;min-width:0!important;margin:0 auto!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-content .card,html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-content .section,html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-content .stat,html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-content .owner-server-metric,html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-content .record{background:linear-gradient(145deg,#151e35,#10172a 82%)!important;background-image:linear-gradient(145deg,#151e35,#10172a 82%)!important;border-color:#354267!important;color:#f3f5ff!important;box-shadow:0 14px 40px #02040b55!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-content .stat:nth-child(4n+1){border-top:2px solid #9c88ff!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-content .stat:nth-child(4n+2){border-top:2px solid #70d5e8!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-content .stat:nth-child(4n+3){border-top:2px solid #e691c5!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-content .stat:nth-child(4n){border-top:2px solid #f0c477!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-content .stat-value:nth-of-type(4n+1),html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-content .stat strong:nth-of-type(4n+1){color:#a999ff!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-content .stat-value:nth-of-type(4n+2),html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-content .stat strong:nth-of-type(4n+2){color:#76d5e5!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-content .stat-value:nth-of-type(4n+3),html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-content .stat strong:nth-of-type(4n+3){color:#e99bd0!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-content .stat-value:nth-of-type(4n),html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-content .stat strong:nth-of-type(4n){color:#efc77d!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-content .btn.green,html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-content .btn:not(.secondary):not(.danger):not(.red){background:linear-gradient(120deg,#a596ff,#7488f7 58%,#67cce6)!important;border-color:#a99bff!important;color:#0c1020!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-content .notice,html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-content .badge,html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-content .is-active,html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-content .status-ok{background:#17223c!important;border-color:#485783!important;color:#b9c9ff!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-content .status-ok i,html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-content .is-active i{background:#70d5e8!important;box-shadow:0 0 10px #70d5e855!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-content .guild-settings .page-head.server{background:radial-gradient(420px 190px at 90% 0,#7a6eff32,transparent 70%),linear-gradient(120deg,#1a2544,#17203b 60%,#171a36)!important;border-color:#48578a!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-content .guild-settings .control-ribbon{background:#0f172a!important;border-color:#36496d!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-content .guild-settings .control-ribbon>div{background:linear-gradient(145deg,#182541,#121c31)!important;border-color:#34466a!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-content .guild-settings .settings>section{background:linear-gradient(145deg,#151e34,#10182b 82%)!important;border-color:#34466a!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-content .guild-settings .settings>section:nth-of-type(6n+1){border-top-color:#9c88ff!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-content .guild-settings .settings>section:nth-of-type(6n+2){border-top-color:#70d5e8!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-content .guild-settings .settings>section:nth-of-type(6n+3){border-top-color:#e691c5!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-content .guild-settings .settings>section:nth-of-type(6n+4){border-top-color:#f0c477!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-content .guild-settings .settings>section:nth-of-type(6n+5){border-top-color:#79d3b1!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-content .guild-settings .settings>section:nth-of-type(6n){border-top-color:#83a9ff!important}
+@media(max-width:980px){html[data-n5-theme] body.nexa-v153.app-redesign-v26 .v2-app{grid-template-columns:230px minmax(0,1fr)!important}html[data-n5-theme] body.nexa-v153.app-redesign-v26 .v2-sidebar{width:230px!important}}
+@media(max-width:700px){html[data-n5-theme] body.nexa-v153.app-redesign-v26 .v2-app{display:block!important;overflow:visible!important}html[data-n5-theme] body.nexa-v153.app-redesign-v26 .v2-sidebar{position:relative!important;top:auto!important;width:100%!important;height:auto!important;max-height:42vh!important}html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-main{display:block!important;width:100%!important;padding:18px 14px 60px!important}html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-heading{align-items:flex-start!important;flex-direction:column!important;padding:20px!important}}
+
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .v2-app{grid-template-columns:258px minmax(0,1fr)!important;align-items:start!important;overflow:visible!important;min-width:0!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .v2-sidebar-foot{border-top-color:#293754!important;color:#9aa8c6!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .side-link:nth-of-type(7n+1){--item:#9c88ff!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .side-link:nth-of-type(7n+2){--item:#70d5e8!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .side-link:nth-of-type(7n+3){--item:#e691c5!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .side-link:nth-of-type(7n+4){--item:#f0c477!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .side-link:nth-of-type(7n+5){--item:#83a9ff!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .side-link:nth-of-type(7n+6){--item:#af9bff!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .side-link:nth-of-type(7n){--item:#70c8ff!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .server-context,html[data-n5-theme] body.nexa-v153.app-redesign-v26 .side-search{background:linear-gradient(145deg,#141e35,#0f172a)!important;border-color:#354267!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .server-select{background:#0d1426!important;border-color:#354267!important;color:#eff2ff!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-content .owner-workspace-nav,html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-content .owner-overview-grid,html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-content .network-metrics{background:#11182c!important;border-color:#354267!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-content .owner-workspace-nav a{color:#aab5ce!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-content .owner-workspace-nav a.active{background:linear-gradient(110deg,#303c70,#1d2c4c)!important;border-color:#59679e!important;color:#fff!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-content .owner-workspace-nav a.active span{color:#a9b5ff!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-content .owner-overview-lead{background:linear-gradient(135deg,#202e55,#121d35 76%)!important;border-color:#435584!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-content .owner-overview-lead p,html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-content .owner-shortcut-list span{color:#aab8d2!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-content .owner-shortcut-list a{background:linear-gradient(145deg,#182540,#101a2d)!important;border-color:#35496b!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-content .network-metrics>div{background:linear-gradient(145deg,#151e35,#10172a)!important;border-color:#354267!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-content .network-live i,html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-content .server-health i,html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-content .home-online i{background:#70d5e8!important;box-shadow:0 0 10px #70d5e855!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-content .server-health strong{color:#85dced!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-content .workspace-status,html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-content .network-live{color:#b9c9ff!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-content .btn.green{background:linear-gradient(120deg,#a596ff,#7488f7 58%,#67cce6)!important;border-color:#a99bff!important;color:#0c1020!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-content .guild-settings .settings>section:nth-of-type(6n+5){border-top-color:#8da7ff!important}
+html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-content .guild-settings .settings>section:nth-of-type(6n){border-top-color:#83a9ff!important}
+@media(max-width:700px){html[data-n5-theme] body.nexa-v153.app-redesign-v26 .v2-app{display:block!important;overflow:visible!important}html[data-n5-theme] body.nexa-v153.app-redesign-v26 .v2-sidebar{position:relative!important;top:auto!important;width:100%!important;height:auto!important;max-height:42vh!important}html[data-n5-theme] body.nexa-v153.app-redesign-v26 .workspace-main{grid-column:auto!important;display:block!important;width:100%!important;padding:18px 14px 60px!important}}
 </style></body></html>`;
 }
 
