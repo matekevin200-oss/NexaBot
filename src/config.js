@@ -414,6 +414,7 @@ function sanitizeConfig(guildId, input = {}) {
   config.messages.ticket = ticket || defaults.messages.ticket;
 
   Object.assign(config.tickets,ticketOptions(input.tickets));
+  config.tickets.panelDescriptions=Object.fromEntries(Object.entries(input.tickets?.panelDescriptions&&typeof input.tickets.panelDescriptions==='object'?input.tickets.panelDescriptions:{}).slice(0,100).map(([channelId,description])=>[sanitizeId(channelId),String(description||'').trim().slice(0,1000)]).filter(([channelId,description])=>channelId&&description));
   if (!config.tickets.panelChannelIds.length && config.channels.ticketPanel) config.tickets.panelChannelIds=[config.channels.ticketPanel];
   const allowedTicketTypes = new Set([...BASE_TICKET_TYPES,...config.tickets.customTypes.map(item=>item.key)]);
   config.tickets.enabledTypes = input.tickets?.enabledTypes === undefined

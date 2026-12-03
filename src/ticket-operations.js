@@ -32,7 +32,7 @@ async function syncGenericTicket(channel,ticket){return withTicketLease('generic
  if(name!==channel.name)try{await channel.setName(name.slice(0,100));}catch(error){problems.push('Csatornanév: '+error.message);}
  try{
   let message=null;if(ticket.control_message_id){try{message=await channel.messages.fetch(ticket.control_message_id);}catch(error){if(Number(error.code)!==10008)throw error;}}
-  const components=[ticketControls(getGuildConfig(ticket.guild_id).language,ticket.guild_id),ticketExtraControls(ticket.status,policy,getGuildConfig(ticket.guild_id).language)];
+  const components=[ticketControls(getGuildConfig(ticket.guild_id).language,ticket.guild_id),ticketExtraControls(ticket.status,policy,ticketLanguage(channel.guild,getGuildConfig(ticket.guild_id)))];
   if(message?.author?.id===channel.guild.members.me?.id&&!ticket.form_data?.content&&message.embeds?.length){const original=message.embeds.map(e=>(e.toJSON?e.toJSON():e).description||'').filter(Boolean).join('\n\n');if(original){ticket.form_data={...ticket.form_data,content:original};await query("UPDATE nexabot_tickets SET form_data=$1 WHERE id=$2",[ticket.form_data,ticket.id]);}}
   await require('./next-design').load(ticket.guild_id);const payload=require('./next-design').ticket(ticket,channel.guild,components);
   if(message&&message.author?.id===channel.guild.members.me?.id)await message.edit(require('./next-design').prepareEdit(message,payload,ticket.guild_id));
@@ -52,9 +52,8 @@ function form(customId, title, inputs) {
   for (const input of inputs) modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId(input.id).setLabel(input.label).setStyle(input.paragraph ? TextInputStyle.Paragraph : TextInputStyle.Short).setRequired(input.required !== false).setMaxLength(input.max || 1000)));
   return modal;
 }
-function ticketOpeningModal(type,mode,policy,language='hu'){return form(`ticket_open:${type}:${mode}`,'NEXA • Új ügy',[
-  {id:'content',label:language==='en'?'How can we help?':'Miben segíthetünk?',paragraph:true,max:3000}
-]);}
+function ticketLanguage(guild,config){return config?.language==='hu'||String(guild?.preferredLocale||'').toLowerCase().startsWith('hu')?'hu':'en';}
+function ticketOpeningModal(type,mode,policy,language='hu'){const hu=language==='hu';return form(`ticket_open:${type}:${mode}`,hu?'NEXA • Új ügy':'NEXA • New case',[{id:'content',label:hu?'Miben segíthetünk?':'How can we help?',paragraph:true,max:3000}]);}
 function ticketQuestionPrompt(type,policy,language,questions=policy.questions){const hu=language!=='en',embed=baseEmbed(hu?'NEXA · Ügy megnyitása':'NEXA · Open a case',hu?'A kérdések teljes szövege itt látható. A válaszűrlapban külön válaszmezőt találsz mindegyikhez.':'Read every question in full here. The form has a separate answer field for each one.');embed.addFields(questions.map((q,i)=>({name:`${i+1}. ${hu?'Kérdés':'Question'}`,value:String(q.label).slice(0,1000)})));return embed;}
 function isTicketStaff(member,category=null) {
   const categoryRoles=member?.guild?.id&&category?ticketOptions(getGuildConfig(member.guild.id).tickets).categoryRoleIds[category]:null;
@@ -86,11 +85,11 @@ async function handleTicketOperations(interaction, createTicket) {
     const partnerPanel=type==='partnership'&&/partner/i.test(interaction.channel?.name||'');
     const typeEnabled=config.tickets.enabledTypes.includes(type)||panelTypes.includes(type)||partnerPanel;
     if(mode==='gateway'&&interaction.guildId!==SUPPORT_GUILD_ID||mode==='guild'&&type!=='order'&&!typeEnabled){await interaction.reply({content:'Ez a ticket-típus jelenleg nem használható ezen a szerveren.',flags:MessageFlags.Ephemeral});return true;}
-    await interaction.showModal(ticketOpeningModal(type,mode,policy,config.language));
+    await interaction.showModal(ticketOpeningModal(type,mode,policy,ticketLanguage(interaction.guild,config)));
     return true;
   }
   const begin=id.match(/^ticket_begin:([a-z][a-z0-9_-]{0,31}):(gateway|guild)$/);
-  if(begin){const config=getGuildConfig(interaction.guildId),policy=ticketOptions(config.tickets),panelTypes=config.tickets.panelChannelTypes?.[interaction.channelId]||[],partnerPanel=begin[1]==='partnership'&&/partner/i.test(interaction.channel?.name||''),typeEnabled=config.tickets.enabledTypes.includes(begin[1])||panelTypes.includes(begin[1])||partnerPanel;if(!moduleEnabled(interaction.guildId,'tickets')||begin[2]==='gateway'&&interaction.guildId!==SUPPORT_GUILD_ID||begin[2]==='guild'&&begin[1]!=='order'&&!typeEnabled){await interaction.reply({content:'Ez a ticket-típus már nem használható.',flags:MessageFlags.Ephemeral});return true;}await interaction.showModal(ticketOpeningModal(begin[1],begin[2],policy,config.language));return true;}
+  if(begin){const config=getGuildConfig(interaction.guildId),policy=ticketOptions(config.tickets),panelTypes=config.tickets.panelChannelTypes?.[interaction.channelId]||[],partnerPanel=begin[1]==='partnership'&&/partner/i.test(interaction.channel?.name||''),typeEnabled=config.tickets.enabledTypes.includes(begin[1])||panelTypes.includes(begin[1])||partnerPanel;if(!moduleEnabled(interaction.guildId,'tickets')||begin[2]==='gateway'&&interaction.guildId!==SUPPORT_GUILD_ID||begin[2]==='guild'&&begin[1]!=='order'&&!typeEnabled){await interaction.reply({content:'Ez a ticket-típus már nem használható.',flags:MessageFlags.Ephemeral});return true;}await interaction.showModal(ticketOpeningModal(begin[1],begin[2],policy,ticketLanguage(interaction.guild,config)));return true;}
   const opening = id.match(/^ticket_open:([a-z][a-z0-9_-]{0,31}):(gateway|guild)$/);
   if (opening) {
     const content=interaction.fields.getTextInputValue('content').trim();
@@ -107,7 +106,7 @@ async function handleTicketOperations(interaction, createTicket) {
   }
   const supported = ['ticket_delete','ticket_delete_submit','ticket_claim', 'ticket_unclaim', 'ticket_close', 'ticket_close_confirm', 'ticket_priority', 'ticket_reopen', 'ticket_rate', 'ticket_status', 'ticket_close_submit', 'ticket_priority_submit', 'ticket_rate_submit', 'ticket_sync', 'ticket_pending', 'ticket_assign', 'ticket_assign_submit', 'ticket_note', 'ticket_note_submit', 'ticket_notes', 'ticket_events', 'ticket_manage', 'ticket_reply_select','ticket_rename','ticket_rename_submit','ticket_user_add','ticket_user_remove'];
   if (!supported.includes(id)) return false;
-  if(id==='ticket_delete'){const hu=getGuildConfig(interaction.guildId).language!=='en';await interaction.showModal(form('ticket_delete_submit',hu?'Ticket törlése':'Delete ticket',[{id:'value',label:hu?'Megerősítés: írd be, hogy TORLES':'Confirmation: type DELETE',max:6}]));return true;}
+  if(id==='ticket_delete'){const hu=ticketLanguage(interaction.guild,getGuildConfig(interaction.guildId))==='hu';await interaction.showModal(form('ticket_delete_submit',hu?'Ticket törlése':'Delete ticket',[{id:'value',label:hu?'Megerősítés: írd be, hogy TORLES':'Confirmation: type DELETE',max:6}]));return true;}
   if (['ticket_close', 'ticket_close_confirm', 'ticket_priority', 'ticket_rate','ticket_assign','ticket_note','ticket_rename'].includes(id)) {
     // The modal itself exposes no ticket data. Submission rechecks current membership and record access.
     const options = id==='ticket_rename'?['ticket_rename_submit','Ticket átnevezése',[{id:'ticket_new_name',label:'Új csatornanév',max:80}]]
@@ -137,7 +136,7 @@ async function handleTicketOperations(interaction, createTicket) {
       await interaction.editReply('✅ Köszönjük az értékelést.'); return true;
     }
     if (!staff && !(own&&id==='ticket_close_submit'&&policy.allowCreatorClose) && !(own&&id==='ticket_reopen'&&policy.allowCreatorReopen)) throw new Error('Ehhez staff-jogosultság szükséges.');
-    if(id==='ticket_delete_submit'){const hu=getGuildConfig(interaction.guildId).language!=='en',confirmation=hu?'TORLES':'DELETE';if(interaction.fields.getTextInputValue('value').trim().toUpperCase()!==confirmation)throw new Error(hu?'A törléshez írd be: TORLES.':'Type DELETE to confirm.');const result=await deleteGenericTicket(interaction,ticket);if(result.warning)await interaction.editReply('⚠️ '+result.warning).catch(()=>null);else await interaction.deleteReply().catch(()=>null);return true;}
+    if(id==='ticket_delete_submit'){const hu=ticketLanguage(interaction.guild,getGuildConfig(interaction.guildId))==='hu',confirmation=hu?'TORLES':'DELETE';if(interaction.fields.getTextInputValue('value').trim().toUpperCase()!==confirmation)throw new Error(hu?'A törléshez írd be: TORLES.':'Type DELETE to confirm.');const result=await deleteGenericTicket(interaction,ticket);if(result.warning)await interaction.editReply('⚠️ '+result.warning).catch(()=>null);else await interaction.deleteReply().catch(()=>null);return true;}
     if(id==='ticket_rename_submit') {
       const requested=interaction.fields.getTextInputValue('ticket_new_name').trim();if(!requested)throw new Error('Adj meg csatornanevet.');
       const name=safeChannelName(requested).replace(/^lezart-/,'');await interaction.channel.setName((ticket.status==='closed'?'lezart-':'')+name);
@@ -292,7 +291,7 @@ async function syncAllTicketMessages(client){
    const guild=client.guilds.cache.get(String(ticket.guild_id));if(!guild)continue;
    const channel=guild.channels.cache.get(String(ticket.channel_id))||await guild.channels.fetch(String(ticket.channel_id)).catch(()=>null);if(!channel)continue;
    const message=await channel.messages.fetch(String(ticket.control_message_id)).catch(()=>null);if(!message||message.author?.id!==client.user.id)continue;
-   const config=getGuildConfig(ticket.guild_id),policy=ticketOptions(config.tickets),rows=[ticketControls(config.language,ticket.guild_id),ticketExtraControls(ticket.status,policy,config.language)];
+   const config=getGuildConfig(ticket.guild_id),policy=ticketOptions(config.tickets),rows=[ticketControls(config.language,ticket.guild_id),ticketExtraControls(ticket.status,policy,ticketLanguage(guild,config))];
    await require('./next-design').load(ticket.guild_id);
    const payload=require('./next-design').ticket(ticket,guild,rows);
    await message.edit(require('./next-design').prepareEdit(message,payload,ticket.guild_id));checked++;
