@@ -774,8 +774,8 @@ function layout(title, content, session = null, branding = null, language = null
   const sidebarNavigation = ownerView
     ? `<div class="side-search"><span>⌕</span><input data-nav-search type="search" autocomplete="off" placeholder="${pageLanguage === 'en' ? 'Find owner tools…  Ctrl K' : 'Owner eszköz keresése…  Ctrl K'}"></div><div class="side-label">Owner Operations</div><a class="side-link" href="/owner?view=overview"><span class="side-icon">◈</span><span>${pageLanguage === 'en' ? 'Operations overview' : 'Műveleti áttekintés'}</span></a>${isBotOwner(user.id)?'<a class="side-link" href="/owner/btk"><span class="side-icon">⚖</span><span>BTK-adatbázis</span></a><a class="side-link" href="/owner/operators"><span class="side-icon">◇</span><span>Owner hozzáférések</span></a>':''}<a class="side-link" href="/owner/releases"><span class="side-icon">></span><span>Update Engine</span></a><a class="side-link" href="/owner/templates"><span class="side-icon">▧</span><span>Workflow review</span></a>${nav('owner-support','/owner/support','🎫','Support Operations','Support műveletek')}<a class="side-link" data-nav-label="diagnostics system check" href="/owner/diagnostics"><span class="side-icon">⬡</span><span>${pageLanguage === 'en' ? 'System diagnostics' : 'Rendszerellenőrzés'}</span></a><div class="side-label">${pageLanguage === 'en' ? 'Workspace' : 'Munkaterület'}</div>${nav('dashboard','/dashboard','←','Server network','Szerverhálózat')}`
     : `${serverNav || `<div class="side-search"><span>⌕</span><input data-nav-search type="search" autocomplete="off" placeholder="${pageLanguage === 'en' ? 'Find a section…  Ctrl K' : 'Menü keresése…  Ctrl K'}"></div><div class="side-label">Command Deck</div>${nav('dashboard','/dashboard','◈','Servers','Szerverek')}`} ${activeGuildId ? '' : nav('billing','/billing','◉','Subscription','Előfizetés')}`;  const pageDescription = pageLanguage === 'en'
-    ? 'NEXA Bot is a secure Discord management platform for moderation, support, community automation, AI and server protection.'
-    : 'A NEXA Bot biztonságos Discord management platform moderációhoz, supporthoz, közösségi automatizáláshoz, AI-hoz és szervervédelemhez.';
+    ? 'NEXA Bot brings Discord moderation, support tickets, automation, AI and server insights into one secure workspace.'
+    : 'A NEXA Bot moderációt, supportjegyeket, automatizálást, AI-t és szerveráttekintést egy biztonságos felületen egyesít.';
   const avatarUrl = user?.avatar ? `https://cdn.discordapp.com/avatars/${escapeHtml(user.id)}/${escapeHtml(user.avatar)}.png?size=128` : '';
   const userMenu = user ? `<details class="profile-menu"><summary aria-label="${pageLanguage === 'en' ? 'Open account menu' : 'Fiókmenü megnyitása'}">${avatarUrl ? `<img class="avatar" alt="" src="${avatarUrl}">` : `<span class="avatar avatar-fallback">${escapeHtml(String(user.global_name || user.username || 'N').slice(0, 1).toUpperCase())}</span>`}<span class="profile-summary"><strong>${escapeHtml(user.global_name || user.username)}</strong><small>@${escapeHtml(user.username)}</small></span><span class="profile-chevron">⌄</span></summary><div class="profile-popover"><div class="profile-popover-head"><strong>${escapeHtml(user.global_name || user.username)}</strong><span>${escapeHtml(user.id)}</span></div><a href="/profile">${pageLanguage === 'en' ? 'Profile & language' : 'Profil és nyelv'}</a><a href="/dashboard">${pageLanguage === 'en' ? 'Server network' : 'Szerverhálózat'}</a>${isOwnerUser(user.id) ? `<a href="/owner">Owner Center</a>` : ''}<a class="profile-logout" href="/logout">${pageLanguage === 'en' ? 'Sign out' : 'Kilépés'}</a></div></details>` : `<a class="btn small" href="/login">${loginLabel}</a>`;
   const localeSwitcher = `<div class="locale-switch" aria-label="Language"><a class="${pageLanguage === 'hu' ? 'active' : ''}" href="${huUrl}">HU</a><a class="${pageLanguage === 'en' ? 'active' : ''}" href="${enUrl}">EN</a></div>`;
@@ -1533,29 +1533,29 @@ function landing(client, session, language = 'hu') {
   const online = client.isReady?.() !== false;
   const dashboardHref = session ? '/dashboard' : '/login';
   const copy = en ? {
-    eyebrow: 'DISCORD SERVER MANAGEMENT, MADE SIMPLE', subhead: 'More than a Discord bot.', lead: 'Reliable tools for a safer, more organised and more active community.',
+    eyebrow: 'ALL YOUR SERVER OPERATIONS, IN ONE PLACE', subhead: 'Your community. Running in sync.', lead: 'Moderation, support and server insights — connected in one dependable workspace.',
     primary: session ? 'Open dashboard' : 'Get started', secondary: 'See how NEXA works',
     overview: 'Server overview', connected: 'Connected', servers: 'Servers', members: 'Members', modules: 'Active modules', uptime: 'Uptime',
     features: [['◆', 'Advanced moderation', 'Automation, protection and a complete action history.'], ['♙', 'Community tools', 'Tickets, roles and welcome flows for your members.'], ['▥', 'Clear reporting', 'Useful server activity and operational status in one view.'], ['⚙', 'Flexible controls', 'Configure each server separately, with permissions kept in view.']],
     status: online ? 'All core systems operational' : 'NEXA is starting',
-    workflowEyebrow: 'BUILT FOR THE WAY SERVERS RUN',
-    workflowTitle: 'One clear system. Every server, its own setup.',
-    workflowLead: 'Configure each community once, then let your team work from Discord while you keep the bigger picture in view.',
+    workflowEyebrow: 'BUILT FOR REAL COMMUNITIES',
+    workflowTitle: 'Less admin. More community.',
+    workflowLead: 'Set up each server to fit, give your team clear tools, and keep every important detail within reach.',
     workflowCta: 'Explore the platform',
     workflowSteps: [['01', 'Connect', 'Choose a server and grant only the permissions the bot needs.'], ['02', 'Configure', 'Select modules, channels, roles and language for that server.'], ['03', 'Operate', 'Your team handles tickets and moderation in Discord; you follow system activity on the web.']],
-    footer: 'NEXA Bot · Discord community management'
+    footer: 'NEXA Bot · Community operations, in one place'
   } : {
-    eyebrow: 'DISCORD-SZERVERKEZELÉS EGYSZERŰEN', subhead: 'Több, mint egy Discord bot.', lead: 'Stabil eszközök a biztonságosabb, rendezettebb és aktívabb közösségért.',
+    eyebrow: 'MINDEN SZERVERFOLYAMAT EGY HELYEN', subhead: 'A közösséged. Minden fontos eszközzel.', lead: 'Moderáció, ügyintézés és átlátható szerveradatok — egy megbízható felületen.',
     primary: session ? 'Vezérlőpult megnyitása' : 'Kezdés ingyen', secondary: 'Tudj meg többet',
     overview: 'Szerver áttekintése', connected: 'Csatlakoztatva', servers: 'Kezelt szerver', members: 'Összes tag', modules: 'Aktív modul', uptime: 'Futási idő',
     features: [['◆', 'Fejlett moderáció', 'Automatikus védelem és részletes intézkedési naplók.'], ['♙', 'Közösségi eszközök', 'Ticketek, rangok és üdvözlési folyamatok a tagoknak.'], ['▥', 'Átlátható kimutatások', 'Hasznos szerveradatok és működési állapot egy nézetben.'], ['⚙', 'Rugalmas beállítások', 'Szerverenként külön konfiguráció, követhető jogosultságokkal.']],
     status: online ? 'Minden alapfunkció működik' : 'A NEXA indul',
-    workflowEyebrow: 'A SZERVERED MŰKÖDÉSÉHEZ TERVEZVE',
-    workflowTitle: 'Egy rendszer. Minden szerver külön beállítva.',
-    workflowLead: 'Állítsd be külön a közösségeidet, a csapat pedig dolgozhat Discordon, miközben a fontos állapotokat egy helyen követed.',
+    workflowEyebrow: 'A KÖZÖSSÉGEK NAPI MŰKÖDÉSÉHEZ',
+    workflowTitle: 'Kevesebb adminisztráció. Több közösség.',
+    workflowLead: 'Állítsd be szerverenként a működést, adj csapatodnak átlátható eszközöket, és kövesd a fontos adatokat egy helyen.',
     workflowCta: 'A platform bemutatása',
     workflowSteps: [['01', 'Kapcsold hozzá', 'Válaszd ki a szervert, és add meg a bot működéséhez szükséges jogosultságokat.'], ['02', 'Állítsd be', 'Válaszd ki a modulokat, csatornákat, rangokat és a szerver nyelvét.'], ['03', 'Kezeld', 'A csapat Discordon intézi a ticketeket és moderációt, te pedig a weben követed a működést.']],
-    footer: 'NEXA Bot · Discord-közösségkezelés'
+    footer: 'NEXA Bot · Közösségkezelés egyszerűen'
   };
   const metrics = [[copy.servers, compactNumber(guildCount, language)], [copy.members, compactNumber(memberCount, language)], [copy.modules, compactNumber(activeModules, language)], [copy.uptime, uptimeLabel(runtime.uptimeSeconds, language)]];
   const featureCards = copy.features.map(([icon, title, body]) => `<article class="home-feature"><span class="home-feature-icon" aria-hidden="true">${icon}</span><h3>${escapeHtml(title)}</h3><p>${escapeHtml(body)}</p></article>`).join('');
