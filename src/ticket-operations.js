@@ -118,7 +118,7 @@ async function handleTicketOperations(interaction, createTicket) {
       : ['ticket_close_submit','Ticket lezárása',[{id:'value',label:'Lezárás indoka',paragraph:true,max:1000,required:ticketOptions(getGuildConfig(interaction.guildId).tickets).requireCloseReason}]];
     await interaction.showModal(form(...options)); return true;
   }
-  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  if(id==='ticket_claim')await interaction.deferUpdate();else await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   try {
     const { member: actorMember } = await ticketActor(interaction), ticket = await getTicket(interaction), staff=isTicketStaff(actorMember,ticket.category), own = ticket.owner_id === interaction.user.id, policy=ticketOptions(getGuildConfig(interaction.guildId).tickets);
     if(interaction.expectedRevision!==undefined&&Number(interaction.expectedRevision)!==ticket.revision)throw new Error('A ticket időközben megváltozott. Frissítsd az oldalt.');
@@ -137,7 +137,7 @@ async function handleTicketOperations(interaction, createTicket) {
       await interaction.editReply('✅ Köszönjük az értékelést.'); return true;
     }
     if (!staff && !(own&&id==='ticket_close_submit'&&policy.allowCreatorClose) && !(own&&id==='ticket_reopen'&&policy.allowCreatorReopen)) throw new Error('Ehhez staff-jogosultság szükséges.');
-    if(id==='ticket_delete_submit'){const hu=getGuildConfig(interaction.guildId).language!=='en',confirmation=hu?'TORLES':'DELETE';if(interaction.fields.getTextInputValue('value').trim().toUpperCase()!==confirmation)throw new Error(hu?'A törléshez írd be: TORLES.':'Type DELETE to confirm.');const result=await deleteGenericTicket(interaction,ticket);await interaction.editReply(result.warning?'⚠️ '+result.warning:'✅ A ticketcsatorna törölve; az archív előzmény megmaradt.').catch(()=>null);return true;}
+    if(id==='ticket_delete_submit'){const hu=getGuildConfig(interaction.guildId).language!=='en',confirmation=hu?'TORLES':'DELETE';if(interaction.fields.getTextInputValue('value').trim().toUpperCase()!==confirmation)throw new Error(hu?'A törléshez írd be: TORLES.':'Type DELETE to confirm.');const result=await deleteGenericTicket(interaction,ticket);if(result.warning)await interaction.editReply('⚠️ '+result.warning).catch(()=>null);else await interaction.deleteReply().catch(()=>null);return true;}
     if(id==='ticket_rename_submit') {
       const requested=interaction.fields.getTextInputValue('ticket_new_name').trim();if(!requested)throw new Error('Adj meg csatornanevet.');
       const name=safeChannelName(requested).replace(/^lezart-/,'');await interaction.channel.setName((ticket.status==='closed'?'lezart-':'')+name);
@@ -212,13 +212,12 @@ async function handleTicketOperations(interaction, createTicket) {
     const current=saved.rows[0];
     const warnings=[];
     try{const sync=await syncGenericTicket(interaction.channel,current);if(sync.warning)warnings.push(sync.warning);}catch(error){await query("UPDATE nexabot_tickets SET discord_state='failed' WHERE id=$1",[current.id]);warnings.push('A Discord-szinkron javításra vár: '+error.message);}
-    try{await interaction.channel.send({embeds:[baseEmbed('NEXA ügy #'+ticket.id,text)],allowedMentions:{parse:[]}});}catch(error){warnings.push('Az állapotértesítés küldése nem sikerült.');}
     if(policy.transcriptOnClose&&current.status==='closed'&&id==='ticket_close_submit'){
-      try{const transcript=await saveTranscript(interaction.channel);await interaction.channel.send({content:'📄 Ügyelőzmény • '+transcript.count+' üzenet',files:[transcript.attachment],allowedMentions:{parse:[]}});}catch(error){warnings.push('A ticket lezárva; a transcriptet a jogosultságok javítása után külön kell elkészíteni.');}
+      try{await saveTranscript(interaction.channel);}catch(error){warnings.push('A ticket lezárult, de az előzmény adatbázisba mentése nem sikerült.');}
     }
     try{await recordAudit('ticket_operation',{actorId:interaction.user.id,guildId:interaction.guildId,targetId:interaction.channelId,metadata:{operation:id,status:current.status}});}catch(error){warnings.push('Az auditnapló írását ellenőrizni kell.');}
-    await interaction.editReply(warnings.length?'⚠️ A ticketművelet mentve. '+warnings.join(' '):'✅ A ticketművelet mentve.');
-  } catch(error) { await interaction.editReply(`❌ ${error.message}`); }
+    if(id!=='ticket_claim')await interaction.editReply(warnings.length?'⚠️ A ticketművelet mentve. '+warnings.join(' '):'✅ A ticketművelet mentve.');
+  } catch(error) { if(id==='ticket_claim')await interaction.followUp({content:`❌ ${error.message}`,flags:MessageFlags.Ephemeral}).catch(()=>null);else await interaction.editReply(`❌ ${error.message}`); }
   return true;
 }
 
