@@ -114,7 +114,7 @@ const { handleAegisCommand } = require('./aegis');
 const { handleMdtCommand, handleMdtButton, handleMdtReviewModal } = require('./belv-mdt');
 const { handleDiscordSupportInteraction } = require('./web-support');
 const { ticketOptions } = require('./workflow-options');
-const { handleTicketOperations, handleTicketCommand, ticketExtraControls, isTicketStaff } = require('./ticket-operations');
+const { handleTicketOperations, handleTicketCommand, ticketLanguage, ticketExtraControls, isTicketStaff } = require('./ticket-operations');
 const { canonicalCommandName } = require('./command-localizations');
 const {
   auditCiaServer,
@@ -251,13 +251,14 @@ async function createTicketPrepared(interaction,type,details,options) {
     await channel.delete('NEXA: új ticket adatbázismentése sikertelen').catch(() => null);
     return interaction.editReply('A ticket mentése nem sikerült. Próbáld újra később.');
   }
+  const language = ticketLanguage(guild,guildConfig);
   let controlMessage;
-  try{await require('./next-design').load(guild.id);controlMessage=await channel.send(require('./next-design').ticket(savedTicket.rows[0],guild,[ticketControls(guildConfig.language,guild.id),ticketExtraControls('open',policy,guildConfig.language==='hu'||String(guild.preferredLocale||'').toLowerCase().startsWith('hu')?'hu':'en')]));
+  try{await require('./next-design').load(guild.id);controlMessage=await channel.send(require('./next-design').ticket(savedTicket.rows[0],guild,[ticketControls(language,guild.id),ticketExtraControls('open',policy,language)]));
   await dbQuery("UPDATE nexabot_tickets SET control_message_id=$1,discord_state='synced' WHERE channel_id=$2",[controlMessage.id,channel.id]);
   }catch(error){await dbQuery("UPDATE nexabot_tickets SET discord_state='failed' WHERE channel_id=$1",[channel.id]).catch(()=>null);await recordError(error,{command:'ticket_open_controls',guildId:guild.id,userId:interaction.user.id}).catch(()=>null);return interaction.editReply(`A ticket és a kérés mentve van: ${channel}. A vezérlőket a ticket-staff a /ticket javitas paranccsal állíthatja helyre.`);}
   await recordAudit('ticket_open', { actorId: interaction.user.id, guildId: guild.id, targetId: channel.id, metadata: { type } });
   await sendLog(guild, baseEmbed('🎫 Ticket létrehozva', `${interaction.user.tag} létrehozta: ${channel}`, COLORS.success));
-  return interaction.editReply(pick(guild.id, `Elkészült a privát csatornád: ${channel}`, `Your private ticket is ready: ${channel}`));
+  return interaction.editReply(language === 'hu' ? `Elkészült a privát csatornád: ${channel}` : `Your private ticket is ready: ${channel}`);
 }
 
 async function createSupportTicket(interaction, type = 'support') {
@@ -957,8 +958,7 @@ async function handleButton(interaction) {
       embeds: [baseEmbed('🔒 Ticket lezárva', `${interaction.user} lezárta ezt a ticketet.`, COLORS.warning)],
       components: [deleteTicketButton(getGuildConfig(interaction.guildId).language)]
     });
-    const transcript = await saveTranscript(interaction.channel);
-    await interaction.channel.send({ content: `📄 Automatikus ticket transcript • ${transcript.count} üzenet`, files: [transcript.attachment] }).catch(() => null);
+    await saveTranscript(interaction.channel);
     await dbQuery('UPDATE nexabot_tickets SET status = $1, closed_at = NOW() WHERE channel_id = $2', ['closed', interaction.channelId]).catch(() => null);
     await recordAudit('ticket_close', { actorId: interaction.user.id, guildId: interaction.guildId, targetId: interaction.channelId });
     return sendLog(interaction.guild, baseEmbed('🔒 Ticket lezárva', `${interaction.channel.name} • ${interaction.user.tag}`, COLORS.warning));

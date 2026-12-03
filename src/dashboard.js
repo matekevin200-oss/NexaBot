@@ -765,6 +765,8 @@ function layout(title, content, session = null, branding = null, language = null
   let sidebarGuilds = [];
   if (user) {
     sidebarGuilds = (session?.guilds || []).filter((item) => {
+      if (guildHiddenFromUser(getOwnerSettings(), item.id, user.id, item.owner ? user.id : null)) return false;
+      if (isOwnerUser(user.id) && !ownerCanSeeGuild(user.id, item.id, getOwnerSettings(), item.owner ? user.id : null)) return false;
       if (item.id === activeGuildId) return true;
       try {
         const permissions = BigInt(item.permissions || '0');
@@ -773,11 +775,11 @@ function layout(title, content, session = null, branding = null, language = null
     }).slice(0, 40);
   }
   const currentGuild = activeGuildId ? sidebarGuilds.find((item) => item.id === activeGuildId) : null;
-  const serverSwitcher = activeGuildId ? `<div class="server-context"><div class="server-context-label">${pageLanguage === 'en' ? 'Active server' : 'Aktív szerver'}</div><select class="server-select" data-server-switch aria-label="${pageLanguage === 'en' ? 'Switch server' : 'Szerverváltás'}"><option value="${guildBase}">${escapeHtml(currentGuild?.name || title.split('•').pop()?.trim() || activeGuildId)}</option>${sidebarGuilds.filter((item)=>item.id!==activeGuildId).map((item)=>`<option value="/dashboard/guild/${escapeHtml(item.id)}">${escapeHtml(item.name)}</option>`).join('')}<option value="/dashboard">— ${pageLanguage === 'en' ? 'All servers' : 'Összes szerver'} —</option></select><div class="server-context-id">${escapeHtml(activeGuildId)}</div></div>` : '';
+  const serverSwitcher = activeGuildId ? `<div class="server-context"><div class="server-context-label">${pageLanguage === 'en' ? 'Active server' : 'Aktív szerver'}</div><select class="server-select" data-server-switch aria-label="${pageLanguage === 'en' ? 'Switch server' : 'Szerverváltás'}"><option value="${guildBase}/control">${escapeHtml(currentGuild?.name || title.split('•').pop()?.trim() || activeGuildId)}</option>${sidebarGuilds.filter((item)=>item.id!==activeGuildId).map((item)=>`<option value="/dashboard/guild/${escapeHtml(item.id)}/control">${escapeHtml(item.name)}</option>`).join('')}<option value="/dashboard">— ${pageLanguage === 'en' ? 'All servers' : 'Összes szerver'} —</option></select><div class="server-context-id">${escapeHtml(activeGuildId)}</div></div>` : '';
   const serverNav = activeGuildId ? `${serverSwitcher}<div class="side-label">${pageLanguage === 'en' ? 'Server settings' : 'Szerverbeállítások'}</div>${nav('control',`${guildBase}/control`,'◈','All settings','Összes beállítás')}<a class="side-link" data-nav-label="${pageLanguage === 'en' ? 'subscription' : 'előfizetés'}" href="/billing?guild=${escapeHtml(activeGuildId)}"><span class="side-icon">◉</span><span>${pageLanguage === 'en' ? 'Subscription' : 'Előfizetés'}</span></a>` : '';
   const sidebarNavigation = ownerView
-    ? `<div class="side-search"><span>⌕</span><input data-nav-search type="search" autocomplete="off" placeholder="${pageLanguage === 'en' ? 'Find owner tools…  Ctrl K' : 'Owner eszköz keresése…  Ctrl K'}"></div><div class="side-label">Owner Operations</div><a class="side-link" href="/owner?view=overview"><span class="side-icon">◈</span><span>${pageLanguage === 'en' ? 'Operations overview' : 'Műveleti áttekintés'}</span></a>${isBotOwner(user.id)?'<a class="side-link" href="/owner/btk"><span class="side-icon">⚖</span><span>BTK-adatbázis</span></a><a class="side-link" href="/owner?view=access"><span class="side-icon">◇</span><span>Owner hozzáférések</span></a>':''}<a class="side-link" href="/owner/releases"><span class="side-icon">></span><span>Update Engine</span></a><a class="side-link" href="/owner/templates"><span class="side-icon">▧</span><span>Workflow review</span></a>${nav('owner-support','/owner/support','🎫','Support Operations','Support műveletek')}<a class="side-link" data-nav-label="diagnostics system check" href="/owner/diagnostics"><span class="side-icon">⬡</span><span>${pageLanguage === 'en' ? 'System diagnostics' : 'Rendszerellenőrzés'}</span></a><div class="side-label">${pageLanguage === 'en' ? 'Workspace' : 'Munkaterület'}</div>${nav('dashboard','/dashboard','←','Server network','Szerverhálózat')}`
-    : `${serverNav || `<div class="side-search"><span>⌕</span><input data-nav-search type="search" autocomplete="off" placeholder="${pageLanguage === 'en' ? 'Find a section…  Ctrl K' : 'Menü keresése…  Ctrl K'}"></div><div class="side-label">Command Deck</div>${nav('dashboard','/dashboard','◈','Servers','Szerverek')}`} ${activeGuildId ? '' : nav('billing','/billing','◉','Subscription','Előfizetés')}`;  const pageDescription = pageLanguage === 'en'
+    ? `<div class="side-search"><span>⌕</span><input data-nav-search type="search" autocomplete="off" placeholder="${pageLanguage === 'en' ? 'Find owner tools…  Ctrl K' : 'Owner eszköz keresése…  Ctrl K'}"></div><div class="side-label">Owner Operations</div><a class="side-link" href="/owner?view=overview"><span class="side-icon">◈</span><span>${pageLanguage === 'en' ? 'Operations overview' : 'Műveleti áttekintés'}</span></a>${nav('owner-activity','/owner?view=activity','▥','NEXA activity','NEXA-aktivitás')}${isBotOwner(user.id)?'<a class="side-link" href="/owner/btk"><span class="side-icon">⚖</span><span>BTK-adatbázis</span></a><a class="side-link" href="/owner?view=access"><span class="side-icon">◇</span><span>Owner hozzáférések</span></a>':''}<a class="side-link" href="/owner/releases"><span class="side-icon">></span><span>Update Engine</span></a><a class="side-link" href="/owner/templates"><span class="side-icon">▧</span><span>Workflow review</span></a>${nav('owner-support','/owner/support','🎫','Support Operations','Support műveletek')}<a class="side-link" data-nav-label="diagnostics system check" href="/owner/diagnostics"><span class="side-icon">⬡</span><span>${pageLanguage === 'en' ? 'System diagnostics' : 'Rendszerellenőrzés'}</span></a><div class="side-label">${pageLanguage === 'en' ? 'Workspace' : 'Munkaterület'}</div>${nav('dashboard','/dashboard','←','Server network','Szerverhálózat')}`
+    : `${serverNav || `<div class="side-search"><span>⌕</span><input data-nav-search type="search" autocomplete="off" placeholder="${pageLanguage === 'en' ? 'Find a section…  Ctrl K' : 'Menü keresése…  Ctrl K'}"></div><div class="side-label">Command Deck</div>${nav('dashboard','/dashboard','◈','Servers','Szerverek')}`} ${activeGuildId ? '' : nav('billing','/billing','◉','Subscription','Előfizetés')} ${user && isOwnerUser(user.id) ? nav('owner','/owner','◇','Owner Center') : ''}`;  const pageDescription = pageLanguage === 'en'
     ? 'NEXA Bot brings Discord moderation, support tickets, automation, AI and server insights into one secure workspace.'
     : 'A NEXA Bot moderációt, supportjegyeket, automatizálást, AI-t és szerveráttekintést egy biztonságos felületen egyesít.';
   const avatarUrl = user?.avatar ? `https://cdn.discordapp.com/avatars/${escapeHtml(user.id)}/${escapeHtml(user.avatar)}.png?size=128` : '';
@@ -1065,7 +1067,17 @@ html[data-n5-theme=light] .nexa-v153 .savebar{background:rgba(255,255,255,.96)!i
 @media(max-width:760px){.nexa-v153 .n5-dashboard-toolbar{align-items:stretch;flex-direction:column}.nexa-v153 .n5-dashboard-layout{grid-template-columns:minmax(0,1fr)}.nexa-v153 .n5-widget,.nexa-v153 .n5-widget[data-widget-id=members],.nexa-v153 .n5-widget[data-widget-id=tickets],.nexa-v153 .n5-widget[data-widget-id=flows],.nexa-v153 .n5-widget[data-widget-id=moderation],.nexa-v153 .n5-widget-span-7,.nexa-v153 .n5-widget-span-5,.nexa-v153 .n5-widget-span-6{grid-column:1}.nexa-v153 .n5-layout-panel summary{flex-direction:column}.nexa-v153 .n5-layout-actions{width:100%;margin:4px 0 0}.nexa-v153 .n5-layout-actions .btn{flex:1}}
 @media(prefers-reduced-motion:reduce){.nexa-v153 .n5-widget{transition:none!important}}
 ${nonSettingsRedesign}
-${require('./dashboard-theme').controlOsOverride()}</style></head><body data-session-user="${escapeHtml(user?.id||'')}" class="nexa-v153 ${ownerView ? 'owner-mode' : ''}${isGuildSettingsPage ? ' nexa-settings-page' : ''}${redesignShell ? ' app-redesign-v26' : ''}${activePage ? ` page-${escapeHtml(activePage)}` : ''}"><header class="topbar${redesignShell ? ' v2-topbar' : ''}"><div class="topbar-inner">${user ? `<button class="sidebar-toggle" type="button" data-sidebar-toggle aria-label="Menu">☰</button>` : ``}<a class="brand" href="${homeUrl}"><span class="brand-mark">N</span><span class="brand-text">Nexa<span>Bot</span></span></a>${redesignShell ? `<div class="v2-top-context"><span>${ownerView ? 'NEXA / OWNER OPERATIONS' : activeGuildId ? 'NEXA / SERVER CONTROL' : 'NEXA / WORKSPACE'}</span><strong>${escapeHtml(currentGuild?.name || (ownerView ? 'Owner Center' : title))}</strong></div>` : ''}<a class="live-pill" href="/health">NEXA · SYSTEM STATUS</a><nav class="navlinks" aria-label="${pageLanguage === 'en' ? 'Main navigation' : 'Fő navigáció'}"><a${navClass('platform')} href="${platformUrl}">${platformLabel}</a><a${navClass('commands')} href="${commandsUrl}">${commandsLabel}</a><a${navClass('subscriptions')} href="${pricingUrl}">${pricingLabel}</a><a${navClass('guide')} href="${guideUrl}">${guideLabel}</a><a${navClass('privacy')} href="${privacyUrl}">${privacyLabel}</a></nav><div class="spacer"></div>${localeSwitcher}${userMenu}</div></header>${user ? (redesignShell ? `<div class="v2-app"><aside class="sidebar v2-sidebar" id="workspace-navigation"><div class="v2-sidebar-head"><span class="v2-sidebar-mark">N</span><div><strong>${ownerView ? 'Owner Operations' : currentGuild?.name || (pageLanguage === 'en' ? 'Workspace' : 'Munkaterület')}</strong><small>${ownerView ? 'SYSTEM CONTROL' : activeGuildId || 'NEXA COMMAND DECK'}</small></div></div><div class="v2-sidebar-nav">${sidebarNavigation}</div><div class="v2-sidebar-foot"><span class="v2-online-indicator"></span><span>${pageLanguage === 'en' ? 'NEXA services operational' : 'NEXA szolgáltatások működnek'}</span></div></aside><main class="workspace-main"><header class="workspace-heading"><div><div class="workspace-overline">${ownerView ? 'OWNER CENTER' : activeGuildId ? 'SERVER WORKSPACE' : 'NEXA DASHBOARD'}</div><h1>${escapeHtml(title)}</h1><p>${ownerView ? (pageLanguage === 'en' ? 'System overview, service health and administration.' : 'Rendszeráttekintés, szolgáltatásállapot és adminisztráció.') : activeGuildId ? (pageLanguage === 'en' ? 'Manage this Discord server from one workspace.' : 'A Discord-szerver kezelése egyetlen munkafelületről.') : (pageLanguage === 'en' ? 'Your servers, account and NEXA tools.' : 'Szervereid, fiókod és NEXA eszközeid.')}</p></div><a class="workspace-status" href="/health"><i></i>${pageLanguage === 'en' ? 'Systems online' : 'Rendszerek online'} <span>></span></a></header><div class="workspace-content">${content}</div></main></div>` : `<div class="app"><aside class="sidebar">${sidebarNavigation}<div class="footer-note">${escapeHtml(productName)}<br><span class="footer-release">NEXA 5.0 Next Generation • build 25.8.4</span></div></aside><main><div class="contextbar"><span>NEXA</span><b>›</b><span>${ownerView ? 'OWNER' : 'CONTROL'}</span><b>›</b><strong data-current-location>${escapeHtml(title)}</strong></div>${content}</main></div>`) : `<main class="public-main">${content}</main>`}<dialog id="n5-palette"><div class="n5-tools"><h2>${pageLanguage==='en'?'Find anything':'Keresés'}</h2><button type="button" class="btn secondary" data-n5-search-close>×</button></div><input type="search" aria-label="Search"><div class="n5-search-results" data-search-results></div></dialog><script src="/assets/nexa-dashboard.js" defer></script><script src="/assets/nexa-next.js" defer></script>${scrollRestoreScript}<style id="nexa-final-design">
+${require('./dashboard-theme').controlOsOverride()}
+
+body.nexa-v153.nexa-settings-page .guild-settings #tickets{border-inline-start:3px solid #9a81e9}
+body.nexa-v153.nexa-settings-page .guild-settings :is(#logs,#anti-raid,#protection){border-inline-start:3px solid #58afd5}
+body.nexa-v153.nexa-settings-page .guild-settings :is(#community,#roles){border-inline-start:3px solid #818ef0}
+body.nexa-v153.nexa-settings-page .guild-settings :is(#messages,#branding){border-inline-start:3px solid #be89b3}
+html body.nexa-v153 .home-feature:nth-child(3n+1){border-top:2px solid #6382e6}
+html body.nexa-v153 .home-feature:nth-child(3n+2){border-top:2px solid #9c79e4}
+html body.nexa-v153 .home-feature:nth-child(3n){border-top:2px solid #54aecf}
+@media(min-width:1050px){html body.nexa-v153 .home-features .home-feature:first-child{grid-column:span 2}}
+</style></head><body data-session-user="${escapeHtml(user?.id||'')}" class="nexa-v153 ${ownerView ? 'owner-mode' : ''}${isGuildSettingsPage ? ' nexa-settings-page' : ''}${redesignShell ? ' app-redesign-v26' : ''}${activePage ? ` page-${escapeHtml(activePage)}` : ''}"><header class="topbar${redesignShell ? ' v2-topbar' : ''}"><div class="topbar-inner">${user ? `<button class="sidebar-toggle" type="button" data-sidebar-toggle aria-label="Menu">☰</button>` : ``}<a class="brand" href="${homeUrl}"><span class="brand-mark">N</span><span class="brand-text">Nexa<span>Bot</span></span></a>${redesignShell ? `<div class="v2-top-context"><span>${ownerView ? 'NEXA / OWNER OPERATIONS' : activeGuildId ? 'NEXA / SERVER CONTROL' : 'NEXA / WORKSPACE'}</span><strong>${escapeHtml(currentGuild?.name || (ownerView ? 'Owner Center' : title))}</strong></div>` : ''}<a class="live-pill" href="/health">NEXA · SYSTEM STATUS</a><nav class="navlinks" aria-label="${pageLanguage === 'en' ? 'Main navigation' : 'Fő navigáció'}"><a${navClass('platform')} href="${platformUrl}">${platformLabel}</a><a${navClass('commands')} href="${commandsUrl}">${commandsLabel}</a><a${navClass('subscriptions')} href="${pricingUrl}">${pricingLabel}</a><a${navClass('guide')} href="${guideUrl}">${guideLabel}</a><a${navClass('privacy')} href="${privacyUrl}">${privacyLabel}</a></nav><div class="spacer"></div>${localeSwitcher}${userMenu}</div></header>${user ? (redesignShell ? `<div class="v2-app"><aside class="sidebar v2-sidebar" id="workspace-navigation"><div class="v2-sidebar-head"><span class="v2-sidebar-mark">N</span><div><strong>${ownerView ? 'Owner Operations' : currentGuild?.name || (pageLanguage === 'en' ? 'Workspace' : 'Munkaterület')}</strong><small>${ownerView ? 'SYSTEM CONTROL' : activeGuildId || 'NEXA COMMAND DECK'}</small></div></div><div class="v2-sidebar-nav">${sidebarNavigation}</div><div class="v2-sidebar-foot"><span class="v2-online-indicator"></span><span>${pageLanguage === 'en' ? 'NEXA services operational' : 'NEXA szolgáltatások működnek'}</span></div></aside><main class="workspace-main">${currentPath === '/dashboard' ? '' : `<header class="workspace-heading"><div><div class="workspace-overline">${ownerView ? 'OWNER CENTER' : activeGuildId ? 'SERVER WORKSPACE' : 'NEXA DASHBOARD'}</div><h1>${escapeHtml(title)}</h1><p>${ownerView ? (pageLanguage === 'en' ? 'System overview, service health and administration.' : 'Rendszeráttekintés, szolgáltatásállapot és adminisztráció.') : activeGuildId ? (pageLanguage === 'en' ? 'Manage this Discord server from one workspace.' : 'A Discord-szerver kezelése egyetlen munkafelületről.') : (pageLanguage === 'en' ? 'Your servers, account and NEXA tools.' : 'Szervereid, fiókod és NEXA eszközeid.')}</p></div><a class="workspace-status" href="/health"><i></i>${pageLanguage === 'en' ? 'Systems online' : 'Rendszerek online'} <span>></span></a></header>`}<div class="workspace-content">${content}</div></main></div>` : `<div class="app"><aside class="sidebar">${sidebarNavigation}<div class="footer-note">${escapeHtml(productName)}<br><span class="footer-release">NEXA 5.0 Next Generation • build 25.8.4</span></div></aside><main><div class="contextbar"><span>NEXA</span><b>›</b><span>${ownerView ? 'OWNER' : 'CONTROL'}</span><b>›</b><strong data-current-location>${escapeHtml(title)}</strong></div>${content}</main></div>`) : `<main class="public-main">${content}</main>`}<dialog id="n5-palette"><div class="n5-tools"><h2>${pageLanguage==='en'?'Find anything':'Keresés'}</h2><button type="button" class="btn secondary" data-n5-search-close>×</button></div><input type="search" aria-label="Search"><div class="n5-search-results" data-search-results></div></dialog><script src="/assets/nexa-dashboard.js" defer></script><script src="/assets/nexa-next.js" defer></script>${scrollRestoreScript}<style id="nexa-final-design">
 /* NEXA NIGHTSHIFT — full product redesign */
 :root{--bg:#080b18;--panel:#0d1325;--card:#111a30;--card2:#17223b;--line:#293754;--text:#f4f6ff;--muted:#a3afca;--primary:#927cff;--accent:#70d5e8;--shadow:0 24px 70px #02040db3;color-scheme:dark}
 html{scroll-behavior:smooth;scrollbar-color:#58648a #090d1b}
@@ -1529,7 +1541,7 @@ function uptimeLabel(seconds, language) {
 
 function landing(client, session, language = 'hu') {
   const en = language === 'en';
-  const guilds = [...client.guilds.cache.values()];
+  const guilds = [...client.guilds.cache.values()].filter(guild => !guildHiddenFromUser(getOwnerSettings(), guild.id, session?.user?.id, guild.ownerId));
   const guildCount = guilds.length;
   const memberCount = guilds.reduce((sum, guild) => sum + Number(guild.memberCount || 0), 0);
   const activeModules = guilds.reduce((sum, guild) => sum + Object.values(getGuildConfig(guild.id).modules || {}).filter(Boolean).length, 0);
@@ -1537,35 +1549,35 @@ function landing(client, session, language = 'hu') {
   const online = client.isReady?.() !== false;
   const dashboardHref = session ? '/dashboard' : '/login';
   const copy = en ? {
-    eyebrow: 'ALL YOUR SERVER OPERATIONS, IN ONE PLACE', subhead: 'Your community, running smoothly.', lead: 'Moderation, support and server insights — connected in one dependable workspace.',
+    eyebrow: 'DISCORD SERVER MANAGEMENT', subhead: 'Tools for running a Discord community', lead: 'Moderation, support and server insights — connected in one dependable workspace.',
     primary: session ? 'Open dashboard' : 'Get started', secondary: 'See how NEXA works',
     overview: 'Server overview', connected: 'Connected', servers: 'Servers', members: 'Members', modules: 'Active modules', uptime: 'Uptime',
     features: [['◆', 'Advanced moderation', 'Automation, protection and a complete action history.'], ['♙', 'Community tools', 'Tickets, roles and welcome flows for your members.'], ['▥', 'Clear reporting', 'Useful server activity and operational status in one view.'], ['⚙', 'Flexible controls', 'Configure each server separately, with permissions kept in view.']],
     status: online ? 'All core systems operational' : 'NEXA is starting',
-    workflowEyebrow: 'BUILT FOR REAL COMMUNITIES',
-    workflowTitle: 'Less admin. More community.',
+    workflowEyebrow: 'SERVER WORKFLOW',
+    workflowTitle: 'From setup to daily operations',
     workflowLead: 'Set up each server to fit, give your team clear tools, and keep every important detail within reach.',
     workflowCta: 'Explore the platform',
     workflowSteps: [['01', 'Connect', 'Choose a server and grant only the permissions the bot needs.'], ['02', 'Configure', 'Select modules, channels, roles and language for that server.'], ['03', 'Operate', 'Your team handles tickets and moderation in Discord; you follow system activity on the web.']],
-    demos: [["Ticket workflow","Members choose a category, the bot opens a private case, and staff can claim and close it.","New partnership case · Open","Partnership request"],["Moderation","Actions follow your permissions and leave an auditable record for staff.","Warning · Logged","Rule violation"],["Automation","Welcome messages, role assignment and recurring community flows can be configured per server.","New member · Workflow started","Welcome message + starter role"],["Server insights","Track modules, activity and system status from one place.","NEXA Core · Operational","Modules and activity"]],
+    demos: [["Ticket workflow","Members choose a category, the bot opens a private case, and staff can claim and resolve it.","New partnership case · Open","Partnership request"],["Moderation","Actions follow your permissions and leave an auditable record for staff.","Warning · Logged","Rule violation"],["Automation","Welcome messages, role assignment and recurring community flows can be configured per server.","New member · Workflow started","Welcome message + starter role"],["Server insights","Track modules, activity and system status from one place.","NEXA Core · Operational","Modules and activity"]],
     demoTitle: 'See NEXA in action',
     demoLead: 'A quick product walkthrough using sample activity. No Discord server is changed.',
-    footer: 'NEXA Bot · Community operations, in one place'
+    footer: 'NEXA Bot · Discord server management'
   } : {
-    eyebrow: 'MINDEN SZERVERFOLYAMAT EGY HELYEN', subhead: 'A közösséged működése, egyetlen helyen.', lead: 'Moderáció, ügyintézés és átlátható szerveradatok — egy megbízható felületen.',
-    primary: session ? 'Vezérlőpult megnyitása' : 'Kezdés ingyen', secondary: 'Tudj meg többet',
+    eyebrow: 'DISCORD-SZERVERKEZELÉS', subhead: 'Eszközök a Discord-közösséged működtetéséhez', lead: 'Moderáció, ügyintézés és átlátható szerveradatok — egy megbízható felületen.',
+    primary: session ? 'Vezérlőpult megnyitása' : 'Belépés Discorddal', secondary: 'Tudj meg többet',
     overview: 'Szerver áttekintése', connected: 'Csatlakoztatva', servers: 'Kezelt szerver', members: 'Összes tag', modules: 'Aktív modul', uptime: 'Futási idő',
     features: [['◆', 'Fejlett moderáció', 'Automatikus védelem és részletes intézkedési naplók.'], ['♙', 'Közösségi eszközök', 'Ticketek, rangok és üdvözlési folyamatok a tagoknak.'], ['▥', 'Átlátható kimutatások', 'Hasznos szerveradatok és működési állapot egy nézetben.'], ['⚙', 'Rugalmas beállítások', 'Szerverenként külön konfiguráció, követhető jogosultságokkal.']],
     status: online ? 'Minden alapfunkció működik' : 'A NEXA indul',
-    workflowEyebrow: 'A KÖZÖSSÉGEK NAPI MŰKÖDÉSÉHEZ',
-    workflowTitle: 'Kevesebb adminisztráció. Több közösség.',
+    workflowEyebrow: 'SZERVER MUNKAFOLYAMAT',
+    workflowTitle: 'A beállítástól a napi működésig',
     workflowLead: 'Állítsd be szerverenként a működést, adj csapatodnak átlátható eszközöket, és kövesd a fontos adatokat egy helyen.',
     workflowCta: 'A platform bemutatása',
     workflowSteps: [['01', 'Kapcsold hozzá', 'Válaszd ki a szervert, és add meg a bot működéséhez szükséges jogosultságokat.'], ['02', 'Állítsd be', 'Válaszd ki a modulokat, csatornákat, rangokat és a szerver nyelvét.'], ['03', 'Kezeld', 'A csapat Discordon intézi a ticketeket és moderációt, te pedig a weben követed a működést.']],
-    demos: [["Ticketkezelés","A tagok kategóriát választanak, a bot privát ügyet nyit, a staff pedig átveszi és lezárja.","Új partneri ügy · Nyitva","Partneri megkeresés"],["Moderáció","A műveletek jogosultság alapján futnak, és visszakereshető naplóbejegyzés készül.","Figyelmeztetés · Naplózva","Szabályzat megsértése"],["Automatizálás","Üdvözlés, rangadás és ismétlődő közösségi folyamatok szerverenként állíthatók be.","Új tag · Folyamat elindult","Üdvözlő üzenet + kezdőrang"],["Szerveradatok","Egy helyen követhetők a modulok, aktivitási adatok és a rendszer állapota.","NEXA Core · Működik","Modulok és aktivitás"]],
+    demos: [["Ticketkezelés","A tagok kategóriát választanak, a bot privát ügyet nyit, az ügyintéző pedig átveheti.","Új partneri ügy · Nyitva","Partneri megkeresés"],["Moderáció","A műveletek jogosultság alapján futnak, és visszakereshető naplóbejegyzés készül.","Figyelmeztetés · Naplózva","Szabályzat megsértése"],["Automatizálás","Üdvözlés, rangadás és ismétlődő közösségi folyamatok szerverenként állíthatók be.","Új tag · Folyamat elindult","Üdvözlő üzenet + kezdőrang"],["Szerveradatok","Egy helyen követhetők a modulok, aktivitási adatok és a rendszer állapota.","NEXA Core · Működik","Modulok és aktivitás"]],
     demoTitle: 'Nézd meg, mit tud a NEXA',
     demoLead: 'Rövid bemutató mintaadatokkal. A kattintás nem módosít Discord-szervert.',
-    footer: 'NEXA Bot · Közösségkezelés egyszerűen'
+    footer: 'NEXA Bot · Discord-szerverkezelés'
   };
   const metrics = [[copy.servers, compactNumber(guildCount, language)], [copy.members, compactNumber(memberCount, language)], [copy.modules, compactNumber(activeModules, language)], [copy.uptime, uptimeLabel(runtime.uptimeSeconds, language)]];
   const featureCards = copy.features.map(([icon, title, body]) => `<article class="home-feature"><span class="home-feature-icon" aria-hidden="true">${icon}</span><h3>${escapeHtml(title)}</h3><p>${escapeHtml(body)}</p></article>`).join('');
@@ -1659,7 +1671,7 @@ function landing(client, session, language = 'hu') {
   html body.nexa-v153:has(.nexa-home) .home-footer a{color:#b7c7e7!important}
   html body.nexa-v153:has(.nexa-home) .home-feature:hover{transform:translateY(-4px)!important}
   @media(max-width:700px){html body.nexa-v153:has(.nexa-home) .home-support{grid-template-columns:auto minmax(0,1fr)!important}html body.nexa-v153:has(.nexa-home) .home-support-button{grid-column:1/-1!important;width:100%!important}}
-  .home-demo{display:grid;grid-template-columns:minmax(210px,.7fr) minmax(0,1.3fr);gap:clamp(20px,4vw,56px);align-items:start;padding:36px 0 42px;border-top:1px solid #29263a}.home-demo-heading h2{margin:8px 0 8px;font-size:clamp(24px,3vw,36px);letter-spacing:-1.3px}.home-demo-heading p{max-width:330px;color:#a7a5b8;font-size:12px;line-height:1.7}.home-demo-shell{min-width:0}.home-demo-tabs{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:12px}.home-demo-tab{border:1px solid #37334e;border-radius:8px;background:#151323;color:#b5b4c7;padding:8px 11px;font:700 10px/1.3 Inter,system-ui,sans-serif;cursor:pointer;transition:background .18s,border-color .18s,color .18s}.home-demo-tab:hover{border-color:#6f69aa;color:#f5f4ff}.home-demo-tab.active{border-color:#776bd0;background:#292345;color:#eeecff}.home-demo-preview{border:1px solid #39334e;border-radius:12px;background:linear-gradient(145deg,#191626,#100d18);overflow:hidden}.home-demo-window-top{display:flex;align-items:center;gap:12px;padding:12px 14px;border-bottom:1px solid #302b42;font-size:10px}.home-demo-window-top>span:first-child{display:flex;gap:4px}.home-demo-window-top i{width:6px;height:6px;border-radius:50%;background:#806ed4}.home-demo-window-top i:nth-child(2){background:#65bdcc}.home-demo-window-top i:nth-child(3){background:#d5b16b}.home-demo-window-top>b{flex:1}.home-demo-window-top small{color:#8f8ca3;font-weight:500}.home-demo-status{border:1px solid #635a8d;border-radius:999px;padding:4px 7px;color:#c5bafa;font-size:8px;font-weight:850;letter-spacing:.6px}.home-demo-window-body{display:grid;grid-template-columns:125px minmax(0,1fr);min-height:188px}.home-demo-window-body>aside{display:flex;flex-direction:column;gap:5px;padding:13px 10px;border-right:1px solid #302b42;color:#8f8ca3;font-size:9px}.home-demo-window-body>aside b,.home-demo-window-body>aside span{padding:7px;border-radius:6px}.home-demo-window-body>aside b{background:#24203a;color:#d9d7ec}.home-demo-case{padding:16px 18px}.home-demo-kicker{color:#9588d8;font-size:8px;font-weight:900;letter-spacing:1px;text-transform:uppercase}.home-demo-case h3{margin:6px 0;font-size:16px}.home-demo-case>p{margin:0;color:#a5a2b7;font-size:10px}.home-demo-timeline{display:flex;gap:10px;align-items:flex-start;margin:15px 0;padding:10px;border:1px solid #302c44;border-radius:8px;background:#151221}.home-demo-timeline>span{width:7px;height:7px;flex:none;margin-top:3px;border-radius:50%;background:#70d2bc;box-shadow:0 0 10px #70d2bc66}.home-demo-timeline div{display:grid;gap:4px}.home-demo-timeline b{font-size:9px}.home-demo-timeline small{color:#aaa7bb;font-size:9px}.home-demo-pills{display:flex;flex-wrap:wrap;gap:6px}.home-demo-pills span{padding:4px 7px;border:1px solid #38334e;border-radius:999px;color:#aaa7bd;font-size:8px}.home-demo-note{margin:8px 2px 0;color:#868397;font-size:9px}.home-demo-tab:focus-visible{outline:2px solid #a799ff;outline-offset:2px}
+  .home-demo{display:grid;grid-template-columns:minmax(210px,.7fr) minmax(0,1.3fr);gap:clamp(20px,4vw,56px);align-items:start;padding:36px 0 42px;border-top:1px solid #29263a}.home-demo-heading h2{margin:8px 0 8px;font-size:clamp(24px,3vw,36px);letter-spacing:-1.3px}.home-demo-heading p{max-width:330px;color:#a7a5b8;font-size:12px;line-height:1.7}.home-demo-shell{min-width:0}.home-demo-tabs{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:12px}.home-demo-tab{border:1px solid #37334e;border-radius:8px;background:#151323;color:#b5b4c7;padding:8px 11px;font:700 10px/1.3 Inter,system-ui,sans-serif;cursor:pointer;transition:background .18s,border-color .18s,color .18s}.home-demo-tab:hover{border-color:#6f69aa;color:#f5f4ff}.home-demo-tab.active{border-color:#776bd0;background:#292345;color:#eeecff}.home-demo-preview{border:1px solid #39334e;border-radius:12px;background:linear-gradient(145deg,#191626,#100d18);overflow:hidden}.home-demo-window-top{display:flex;align-items:center;gap:12px;padding:12px 14px;border-bottom:1px solid #302b42;font-size:10px}.home-demo-window-top>span:first-child{display:flex;gap:4px}.home-demo-window-top i{width:6px;height:6px;border-radius:50%;background:#806ed4}.home-demo-window-top i:nth-child(2){background:#65bdcc}.home-demo-window-top i:nth-child(3){background:#d5b16b}.home-demo-window-top>b{flex:1}.home-demo-window-top small{color:#8f8ca3;font-weight:500}.home-demo-status{border:1px solid #635a8d;border-radius:999px;padding:4px 7px;color:#c5bafa;font-size:8px;font-weight:850;letter-spacing:.6px}.home-demo-window-body{display:grid;grid-template-columns:125px minmax(0,1fr);min-height:188px}.home-demo-window-body>aside{display:flex;flex-direction:column;gap:5px;padding:13px 10px;border-right:1px solid #302b42;color:#8f8ca3;font-size:9px}.home-demo-window-body>aside b,.home-demo-window-body>aside span{padding:7px;border-radius:6px}.home-demo-window-body>aside b{background:#24203a;color:#d9d7ec}.home-demo-case{padding:16px 18px}.home-demo-kicker{color:#9588d8;font-size:8px;font-weight:900;letter-spacing:1px;text-transform:uppercase}.home-demo-case h3{margin:6px 0;font-size:16px}.home-demo-case>p{margin:0;color:#a5a2b7;font-size:10px}.home-demo-timeline{display:flex;gap:10px;align-items:flex-start;margin:15px 0;padding:10px;border:1px solid #302c44;border-radius:8px;background:#151221}.home-demo-timeline>span{width:7px;height:7px;flex:none;margin-top:3px;border-radius:50%;background:#70b5d2;box-shadow:0 0 10px #70b5d266}.home-demo-timeline div{display:grid;gap:4px}.home-demo-timeline b{font-size:9px}.home-demo-timeline small{color:#aaa7bb;font-size:9px}.home-demo-pills{display:flex;flex-wrap:wrap;gap:6px}.home-demo-pills span{padding:4px 7px;border:1px solid #38334e;border-radius:999px;color:#aaa7bd;font-size:8px}.home-demo-note{margin:8px 2px 0;color:#868397;font-size:9px}.home-demo-tab:focus-visible{outline:2px solid #a799ff;outline-offset:2px}
   @media(max-width:760px){.home-demo{grid-template-columns:1fr;gap:12px}.home-demo-heading p{max-width:520px}.home-demo-window-body{grid-template-columns:92px minmax(0,1fr)}.home-demo-window-body>aside{font-size:8px}.home-demo-case{padding:13px}.home-demo-case h3{font-size:14px}}
   @media(prefers-reduced-motion:reduce){html body.nexa-v153:has(.nexa-home) .nexa-home::before,html body.nexa-v153:has(.nexa-home) .home-copy,html body.nexa-v153:has(.nexa-home) .home-preview,html body.nexa-v153:has(.nexa-home) .home-support{animation:none!important}}
   </style>`;
@@ -1989,17 +2001,18 @@ function guildIcon(guild) {
     : `<div class="server-icon">${escapeHtml(guild.name.slice(0, 2).toUpperCase())}</div>`;
 }
 
+const PROTECTED_GUILD_ID = '1461695326409719966';
+
 function guildHiddenFromUser(settings, guildId, userId, guildOwnerId = null) {
-  const hidden=(settings?.hiddenGuilds||[]).includes(String(guildId||''));
+  const hidden=String(guildId)===PROTECTED_GUILD_ID||(settings?.hiddenGuilds||[]).includes(String(guildId||''));
   if(!hidden)return false;
-  return !isBotOwner(userId)&&String(userId||'')!==String(guildOwnerId||'');
+  return !isBotOwner(userId)&&(!userId||String(userId)!==String(guildOwnerId||''));
 }
 
 async function userCanManageGuild(session, oauthGuild, botGuild) {
   if(!botGuild||!session?.user?.id)return false;
   if(guildHiddenFromUser(getOwnerSettings(),botGuild.id,session.user.id,botGuild.ownerId))return false;
-  if(isOwnerUser(session?.user?.id))return true;
-  if(!botGuild||!session?.user?.id)return false;
+  if(isOwnerUser(session.user.id))return ownerCanSeeGuild(session.user.id,botGuild.id,getOwnerSettings(),botGuild.ownerId);
   const member=await botGuild.members.fetch({user:session.user.id,force:true}).catch(()=>null);
   if(!member)return false;
   const roleId=getGuildConfig(botGuild.id).roles.dashboard;
@@ -2020,7 +2033,7 @@ function ownerCanSeeGuild(userId, guildId, settings = getOwnerSettings(), guildO
 async function manageableGuilds(client, session) {
   const ownerSettings = getOwnerSettings();
   if (isOwnerUser(session.user.id)) {
-    return [...client.guilds.cache.values()].filter((guild)=>ownerCanSeeGuild(session.user.id,guild.id,ownerSettings)).map((botGuild) => ({
+    return [...client.guilds.cache.values()].filter((guild)=>ownerCanSeeGuild(session.user.id,guild.id,ownerSettings,guild.ownerId)).map((botGuild) => ({
       botGuild,
       oauthGuild: {
         id: botGuild.id,
@@ -2043,13 +2056,26 @@ async function manageableGuilds(client, session) {
   return result;
 }
 
+function nexaIntroduction() {
+  return [
+    'A NEXA magyar és angol nyelvű Discord-szerverkezelő bot.',
+    '• Szervervédelem és anti-raid, moderáció és eseménynaplózás',
+    '• Ticketpanelek, üdvözlőüzenetek és automatikus rangok',
+    '• Közösségi rendszerek, dokumentumok és adatlapok',
+    '• NEXA AI és webes kezelőfelület',
+    'NEXA meghívása: ' + inviteUrl(),
+    'Webes kezelőfelület: ' + rootUrl(),
+    'NEXA Support: https://discord.gg/6fjQFAVqNz'
+  ].join('\n');
+}
+
 async function ownerDashboard(client, session, saved = false, options = {}) {
   const settings = getOwnerSettings();
   const ownerViewKeys = isBotOwner(session.user.id)
     ? ['overview', 'servers', 'system', 'plans', 'access', 'audit', 'operations', 'activity']
-    : ['overview', 'servers'];
+    : ['overview', 'servers', 'activity'];
   const ownerView = ownerViewKeys.includes(String(options.view || '')) ? String(options.view) : 'servers';
-  const pinnedGuilds = new Set(settings.pinnedGuilds || []);
+  const pinnedGuilds = new Set((isBotOwner(session.user.id) ? settings.pinnedGuilds : settings.ownerPinnedGuilds?.[session.user.id]) || []);
   const guilds = [...client.guilds.cache.values()]
     .filter((guild)=>ownerCanSeeGuild(session.user.id,guild.id,settings,guild.ownerId))
     .sort((a, b) => Number(pinnedGuilds.has(b.id)) - Number(pinnedGuilds.has(a.id)) || Number(b.memberCount || 0) - Number(a.memberCount || 0));
@@ -2095,10 +2121,11 @@ async function ownerDashboard(client, session, saved = false, options = {}) {
   const runtime = runtimeStats(client);
   const activityByGuild=new Map((activityResult?.rows||[]).map(row=>[String(row.guild_id),row]));
   if(ownerView==='activity'&&!activityResult){for(const event of await recentEvents('usage',100)){const id=String(event.guild_id||event.guildId||'');if(!id)continue;const row=activityByGuild.get(id)||{events_24h:0,events_7d:0,events_30d:0,active_users_30d:0,last_activity:null,_users:new Set()};const at=new Date(event.created_at||event.createdAt||0).getTime(),age=Date.now()-at;if(age<86_400_000)row.events_24h++;if(age<604_800_000)row.events_7d++;if(age<2_592_000_000){row.events_30d++;if(event.user_id||event.userId)row._users.add(String(event.user_id||event.userId));}if(!row.last_activity||at>new Date(row.last_activity).getTime())row.last_activity=new Date(at);row.active_users_30d=row._users.size;activityByGuild.set(id,row);}}
-  const activityRows=guilds.map(guild=>({guild,stats:activityByGuild.get(guild.id)||{}})).sort((a,b)=>Number(b.stats.events_24h||0)-Number(a.stats.events_24h||0)||Number(b.stats.events_30d||0)-Number(a.stats.events_30d||0));
+  const activityRows=filteredGuilds.map(guild=>({guild,stats:activityByGuild.get(guild.id)||{}})).sort((a,b)=>Number(b.stats.events_24h||0)-Number(a.stats.events_24h||0)||Number(b.stats.events_30d||0)-Number(a.stats.events_30d||0));
   const activity24h=activityRows.reduce((sum,row)=>sum+Number(row.stats.events_24h||0),0),activity30d=activityRows.reduce((sum,row)=>sum+Number(row.stats.events_30d||0),0),activeGuildCount=activityRows.filter(row=>Number(row.stats.events_30d||0)>0).length;
-  const activityTableRows=activityRows.length?activityRows.map(({guild,stats})=>{const events24=Number(stats.events_24h||0),events7=Number(stats.events_7d||0),events30=Number(stats.events_30d||0),last=stats.last_activity?new Date(stats.last_activity).toLocaleString('hu-HU',{timeZone:'Europe/Budapest'}):'Nincs rögzített adat';const state=events24?'Aktív az elmúlt 24 órában':events7?'Aktív az elmúlt 7 napban':events30?'Aktív az elmúlt 30 napban':'Nincs aktivitási adat';return `<tr><td><a href="/owner/guild/${escapeHtml(guild.id)}">${escapeHtml(guild.name)}</a><br><span class="muted">${escapeHtml(guild.id)}</span></td><td>${events24.toLocaleString('hu-HU')}</td><td>${events7.toLocaleString('hu-HU')}</td><td>${events30.toLocaleString('hu-HU')}</td><td>${Number(stats.active_users_30d||0).toLocaleString('hu-HU')}</td><td>${escapeHtml(last)}</td><td class="${events30?'status-ok':'muted'}">${state}</td></tr>`;}).join(''):'<tr><td colspan="7" class="muted">A bot még nem csatlakozott szerverhez.</td></tr>';
-  const activityPanel=`<section class="card section"><div class="section-kicker">ÖSSZES SZERVER</div><h2 class="section-title">NEXA-aktivitás</h2><p class="muted">Rögzített NEXA-parancsok és műveletek szerverenként. A Discord-chatüzenetek tartalmát ez az áttekintés nem számolja.</p><div class="stats"><div class="stat"><div class="stat-value">${activityRows.length}</div><div class="stat-label">Szerver</div></div><div class="stat"><div class="stat-value">${activeGuildCount}</div><div class="stat-label">Aktív • 30 nap</div></div><div class="stat"><div class="stat-value">${activity24h.toLocaleString('hu-HU')}</div><div class="stat-label">Esemény • 24 óra</div></div><div class="stat"><div class="stat-value">${activity30d.toLocaleString('hu-HU')}</div><div class="stat-label">Esemény • 30 nap</div></div></div><div style="overflow:auto;margin-top:18px"><table><thead><tr><th>Szerver</th><th>24 óra</th><th>7 nap</th><th>30 nap</th><th>Aktív felhasználó • 30 nap</th><th>Utolsó aktivitás</th><th>Állapot</th></tr></thead><tbody>${activityTableRows}</tbody></table></div><p class="help">Az aktivitás a bot által naplózott parancsokból és műveletekből készül. Régebbi, mint 30 napos események itt nem jelennek meg.</p></section>`;
+  const activityTableRows=activityRows.length?activityRows.map(({guild,stats})=>{const events24=Number(stats.events_24h||0),events7=Number(stats.events_7d||0),events30=Number(stats.events_30d||0),last=stats.last_activity?new Date(stats.last_activity).toLocaleString('hu-HU',{timeZone:'Europe/Budapest'}):'Nincs rögzített adat';const state=events24?'Aktív az elmúlt 24 órában':events7?'Aktív az elmúlt 7 napban':events30?'Aktív az elmúlt 30 napban':'Nincs aktivitási adat';return `<tr><td><a href="/dashboard/guild/${escapeHtml(guild.id)}/control">${escapeHtml(guild.name)}</a><br><span class="muted">${escapeHtml(guild.id)}</span></td><td>${events24.toLocaleString('hu-HU')}</td><td>${events7.toLocaleString('hu-HU')}</td><td>${events30.toLocaleString('hu-HU')}</td><td>${Number(stats.active_users_30d||0).toLocaleString('hu-HU')}</td><td>${escapeHtml(last)}</td><td class="${events30?'status-ok':'muted'}">${state}</td></tr>`;}).join(''):'<tr><td colspan="7" class="muted">Nincs a szűrésnek megfelelő szerver.</td></tr>';
+  const activityFilter = `<form class="actions" action="/owner"><input type="hidden" name="view" value="activity"><input type="search" name="q" maxlength="100" aria-label="Szervernév vagy azonosító" placeholder="Szervernév vagy azonosító" value="${escapeHtml(search)}"><select name="plan" aria-label="Előfizetés"><option value="">Minden csomag</option>${['free','pro','ultimate'].map(plan=>`<option value="${plan}"${plan===selectedPlan?' selected':''}>${planName(plan)}</option>`).join('')}</select><button class="btn secondary">Szűrés</button></form>`;
+  const activityPanel=`<section class="card section"><div class="section-kicker">ÖSSZES SZERVER</div><h2 class="section-title">NEXA-aktivitás</h2><p class="muted">Rögzített NEXA-parancsok és műveletek szerverenként. A Discord-chatüzenetek tartalmát ez az áttekintés nem számolja.</p>${activityFilter}<div class="stats"><div class="stat"><div class="stat-value">${activityRows.length}</div><div class="stat-label">Szerver</div></div><div class="stat"><div class="stat-value">${activeGuildCount}</div><div class="stat-label">Aktív • 30 nap</div></div><div class="stat"><div class="stat-value">${activity24h.toLocaleString('hu-HU')}</div><div class="stat-label">Esemény • 24 óra</div></div><div class="stat"><div class="stat-value">${activity30d.toLocaleString('hu-HU')}</div><div class="stat-label">Esemény • 30 nap</div></div></div><div style="overflow:auto;margin-top:18px"><table><thead><tr><th>Szerver</th><th>24 óra</th><th>7 nap</th><th>30 nap</th><th>Aktív felhasználó • 30 nap</th><th>Utolsó aktivitás</th><th>Állapot</th></tr></thead><tbody>${activityTableRows}</tbody></table></div><p class="help">Az aktivitás a bot által naplózott parancsokból és műveletekből készül. Régebbi, mint 30 napos események itt nem jelennek meg.</p></section>`;
   const environment = environmentReadiness();
   const stripeReadiness = await validateStripeConfiguration();
   const stripeChecks = {
@@ -2125,7 +2152,7 @@ async function ownerDashboard(client, session, saved = false, options = {}) {
   const paymentRows = (paymentsResult?.rows || []).length
     ? paymentsResult.rows.map((row) => `<tr><td>${escapeHtml(row.stripe_invoice_id)}</td><td>${escapeHtml(row.guild_id)}</td><td>${formatMinorCurrency(Number(row.amount || 0), row.currency || 'eur')}</td><td>${escapeHtml(String(row.currency || 'eur').toUpperCase())}</td><td>${escapeHtml(row.status)}</td><td>${escapeHtml(new Date(row.paid_at || row.created_at).toLocaleString('hu-HU'))}</td></tr>`).join('')
     : '<tr><td colspan="6" class="muted">Még nincs rögzített Stripe-számla.</td></tr>';
-  const nexaPromoText = "A NEXA Bot egy folyamatosan fejlődő, magyar és angol nyelven használható Discord-kezelő rendszer, amely többek között az alábbiakat kínál:\n\n🛡️ Automatikus védelem és anti-raid rendszer\n🔨 Moderáció és részletes naplózás\n🎫 Ticket- és segítségkérő rendszer\n👋 Üdvözlőüzenetek és automatikus rangok\n📊 Szolgálati és közösségi rendszerek\n📄 Egyedi dokumentumok és adatlapok\n✨ NEXA AI\n🌐 Modern webes kezelőfelület\n🇭🇺 Magyar és 🇬🇧 angol nyelv\n\nHa egy modern, biztonságos és sokoldalú botot keresel a Discord-szerveredhez, próbáld ki a NEXA Botot!\n\n🌐 Weboldal és kezelőfelület: https://nexabot-25vo.onrender.com/\n💬 Support szerver: https://discord.gg/6fjQFAVqNz\n\nNEXA Bot – A következő generációs Discord-kezelő platform.";
+
   const ownerVisibilityOptions=(guildId)=>ownerUsers.map(({id,label})=>{
     const allowed=settings.ownerGuildAccess?.[id];
     const visible=!Array.isArray(allowed)||allowed.includes(guildId);
@@ -2133,7 +2160,7 @@ async function ownerDashboard(client, session, saved = false, options = {}) {
   }).join('')||'<option value="" selected>Nincs még delegált Owner</option>';
   const selfVisibilityPanel = !isBotOwner(session.user.id) && settings.ownerSelfVisibility?.[session.user.id] === true ? (() => {
     const allowedIds=settings.ownerGuildAccess?.[session.user.id];
-    const candidates=[...client.guilds.cache.values()].filter((guild)=>(!Array.isArray(allowedIds)||allowedIds.includes(guild.id))&&ownerCanSeeGuild(session.user.id,guild.id,settings,guild.ownerId));
+    const candidates=[...client.guilds.cache.values()].filter((guild)=>(!Array.isArray(allowedIds)||allowedIds.includes(guild.id))&&!guildHiddenFromUser(settings,guild.id,session.user.id,guild.ownerId));
     const selectedIds=settings.ownerSelfGuildAccess?.[session.user.id];
     const selected=new Set(Array.isArray(selectedIds)?selectedIds:candidates.map((guild)=>guild.id));
     const choices=candidates.map((guild)=>`<label class="owner-access-server"><input type="checkbox" name="guild_ids" value="${escapeHtml(guild.id)}"${selected.has(guild.id)?' checked':''}><span>${escapeHtml(guild.name)}<small>${escapeHtml(guild.id)}</small></span></label>`).join('');
@@ -2149,7 +2176,7 @@ async function ownerDashboard(client, session, saved = false, options = {}) {
     const ownerDisplay = owner ? `${owner.globalName || owner.username || owner.tag} (@${owner.username})` : 'Unknown Discord user';
     const disabled = settings.blacklistedGuilds.includes(guild.id);
     const pinned = pinnedGuilds.has(guild.id);
-    const globallyHidden = (settings.hiddenGuilds||[]).includes(guild.id);
+    const globallyHidden = guild.id === PROTECTED_GUILD_ID || (settings.hiddenGuilds||[]).includes(guild.id);
     const hiddenOwners = ownerUsers.filter(({id}) => {
       const allowed=settings.ownerGuildAccess?.[id];
       return Array.isArray(allowed)&&!allowed.includes(guild.id);
@@ -2162,7 +2189,7 @@ async function ownerDashboard(client, session, saved = false, options = {}) {
       <header class="owner-directory-head">
         ${guildIcon(guild)}
         <div class="owner-directory-title">
-          <h3><span class="server-name">${escapeHtml(guild.name)}</span><span class="badge ${plan}">${planName(plan)}</span>${rpActive ? '<span class="badge ultimate">RP AKTÍV</span>' : ''}${disabled ? '<span class="badge" style="color:#ff9cab;background:rgba(255,97,116,.12)">LETILTVA</span>' : ''}${hiddenOwners.length ? `<span class="badge" style="color:#b4a1ff;background:rgba(138,99,255,.12)">${hiddenOwners.length} OWNER ELŐL REJTETT</span>` : ''}${globallyHidden ? '<span class="badge" style="color:#ff9cab;background:rgba(255,97,116,.12)">PRIVÁT SZERVER</span>' : ''}${pinned ? '<span class="badge" style="color:#ffdf8c;background:rgba(255,202,100,.12)">📌 KITŰZVE</span>' : ''}</h3>
+          <h3><span class="server-name">${escapeHtml(guild.name)}</span><span class="badge ${plan}">${planName(plan)}</span>${rpActive ? '<span class="badge ultimate">RP AKTÍV</span>' : ''}${disabled ? '<span class="badge" style="color:#ff9cab;background:rgba(255,97,116,.12)">LETILTVA</span>' : ''}${isBotOwner(session.user.id) && hiddenOwners.length ? `<span class="badge" style="color:#b4a1ff;background:rgba(138,99,255,.12)">${hiddenOwners.length} OWNER ELŐL REJTETT</span>` : ''}${globallyHidden ? '<span class="badge" style="color:#ff9cab;background:rgba(255,97,116,.12)">PRIVÁT SZERVER</span>' : ''}${pinned ? '<span class="badge" style="color:#ffdf8c;background:rgba(255,202,100,.12)">📌 KITŰZVE</span>' : ''}</h3>
           <span class="owner-server-id">${escapeHtml(guild.id)}</span>
         </div>
       </header>
@@ -2181,7 +2208,7 @@ async function ownerDashboard(client, session, saved = false, options = {}) {
         <a class="btn primary" href="/dashboard/guild/${escapeHtml(guild.id)}/control">Szerver megnyitása <span aria-hidden="true">→</span></a>
         <form method="post" action="/owner/global"><input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}"><input type="hidden" name="pinned_guild" value="${escapeHtml(guild.id)}"><button class="btn secondary" name="operation" value="pin_guild_toggle" type="submit">${pinned?'📌 Kitűzés visszavonása':'📌 Szerver kitűzése'}</button></form>
       </div>
-      <details class="owner-directory-tools"><summary>További szerverkezelési eszközök</summary><div class="owner-server-actions">${isBotOwner(session.user.id) ? `<form method="post" action="/owner/global"><input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}"><input type="hidden" name="hidden_guild" value="${escapeHtml(guild.id)}"><button class="btn secondary" name="operation" value="global_visibility_toggle" type="submit">${globallyHidden?'🌐 Szerver megjelenítése a jogosultaknak':'🔒 Elrejtés mindenki elől'}</button></form><form class="owner-access-toggle" method="post" action="/owner/global"><input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}"><input type="hidden" name="access_guild" value="${escapeHtml(guild.id)}"><select name="access_owner_id" aria-label="Delegált Owner">${ownerVisibilityOptions(guild.id)}</select><button class="btn secondary" name="operation" value="owner_guild_visibility_toggle" type="submit" ${ownerUsers.length?'':'disabled'}>${ownerUsers.length?'Kijelölt Owner hozzáférésének váltása':'Előbb adj hozzá Owner-kezelőt'}</button></form>` : ''}<a class="btn secondary" href="/owner/guild/${escapeHtml(guild.id)}">Részletes állapot</a><form method="post" action="/owner/global"><input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}"><input type="hidden" name="premium_guild" value="${escapeHtml(guild.id)}"><textarea hidden name="announcement_text">${escapeHtml(nexaPromoText)}</textarea><input type="hidden" name="announcement_title" value="Próbáld ki a NEXA Botot!"><button class="btn nexa-promo-send" name="operation" value="announcement" type="submit">📣 NEXA ajánlása küldése</button></form>${isBotOwner(session.user.id) ? `<a class="btn green" href="/owner/architect/${escapeHtml(guild.id)}">NEXA OS Studio</a>` : ''}<a class="btn" href="/billing?guild=${escapeHtml(guild.id)}">Számlázás</a><a class="btn green" href="/owner/chronoguard/${escapeHtml(guild.id)}">ChronoGuard 10.0</a><a class="btn" href="/owner/aegis/${escapeHtml(guild.id)}">AEGIS Permission DNA</a>${rpActive ? `<a class="btn green" href="/owner/documents/${escapeHtml(guild.id)}">Iratvezérlés</a><a class="btn green" href="/owner/document-studio/${escapeHtml(guild.id)}">Saját iratok</a><a class="btn green" href="/owner/tgf-forge/${escapeHtml(guild.id)}">TGF Forge</a><a class="btn secondary" href="/owner/shifts/${escapeHtml(guild.id)}">Szolgálatkezelés</a><a class="btn secondary" href="/owner/erlc/${escapeHtml(guild.id)}">ER:LC Bridge</a>` : ''}<form class="owner-package" method="post" action="/owner/global"><input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}"><input type="hidden" name="premium_guild" value="${escapeHtml(guild.id)}"><select name="premium_plan" aria-label="Csomag"><option value="free"${plan === 'free' ? ' selected' : ''}>Owner-ajándék törlése (fizetett megmarad)</option><option value="pro"${plan === 'pro' ? ' selected' : ''}>PRO csomag</option><option value="ultimate"${plan === 'ultimate' ? ' selected' : ''}>ULTIMATE csomag</option></select><button class="btn secondary" name="operation" value="package_set" type="submit">Owner-ajándék mentése</button></form><form method="post" action="/owner/rp-toggle"><input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}"><input type="hidden" name="guild_id" value="${escapeHtml(guild.id)}"><button class="btn ${rpActive ? 'secondary' : 'green'}" type="submit">${rpActive ? 'RP-rendszer kikapcsolása' : 'RP-rendszer bekapcsolása'}</button></form></div></details>
+      <details class="owner-directory-tools"><summary>További szerverkezelési eszközök</summary><div class="owner-server-actions">${isBotOwner(session.user.id) && guild.id !== PROTECTED_GUILD_ID ? `<form method="post" action="/owner/global"><input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}"><input type="hidden" name="hidden_guild" value="${escapeHtml(guild.id)}"><button class="btn secondary" name="operation" value="global_visibility_toggle" type="submit">${globallyHidden?'🌐 Szerver megjelenítése a jogosultaknak':'🔒 Elrejtés mindenki elől'}</button></form><form class="owner-access-toggle" method="post" action="/owner/global"><input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}"><input type="hidden" name="access_guild" value="${escapeHtml(guild.id)}"><select name="access_owner_id" aria-label="Delegált Owner">${ownerVisibilityOptions(guild.id)}</select><button class="btn secondary" name="operation" value="owner_guild_visibility_toggle" type="submit" ${ownerUsers.length?'':'disabled'}>${ownerUsers.length?'Kijelölt Owner hozzáférésének váltása':'Előbb adj hozzá Owner-kezelőt'}</button></form>` : ''}<a class="btn secondary" href="/owner/guild/${escapeHtml(guild.id)}">Részletes állapot</a><form method="post" action="/owner/global"><input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}"><input type="hidden" name="premium_guild" value="${escapeHtml(guild.id)}"><button class="btn nexa-promo-send" name="operation" value="nexa_introduction" type="submit">NEXA-bemutatkozás küldése</button></form>${isBotOwner(session.user.id) ? `<a class="btn green" href="/owner/architect/${escapeHtml(guild.id)}">NEXA OS Studio</a>` : ''}<a class="btn" href="/billing?guild=${escapeHtml(guild.id)}">Számlázás</a><a class="btn green" href="/owner/chronoguard/${escapeHtml(guild.id)}">ChronoGuard 10.0</a><a class="btn" href="/owner/aegis/${escapeHtml(guild.id)}">AEGIS Permission DNA</a>${rpActive ? `<a class="btn green" href="/owner/documents/${escapeHtml(guild.id)}">Iratvezérlés</a><a class="btn green" href="/owner/document-studio/${escapeHtml(guild.id)}">Saját iratok</a><a class="btn green" href="/owner/tgf-forge/${escapeHtml(guild.id)}">TGF Forge</a><a class="btn secondary" href="/owner/shifts/${escapeHtml(guild.id)}">Szolgálatkezelés</a><a class="btn secondary" href="/owner/erlc/${escapeHtml(guild.id)}">ER:LC Bridge</a>` : ''}<form class="owner-package" method="post" action="/owner/global"><input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}"><input type="hidden" name="premium_guild" value="${escapeHtml(guild.id)}"><select name="premium_plan" aria-label="Csomag"><option value="free"${plan === 'free' ? ' selected' : ''}>Owner-ajándék törlése (fizetett megmarad)</option><option value="pro"${plan === 'pro' ? ' selected' : ''}>PRO csomag</option><option value="ultimate"${plan === 'ultimate' ? ' selected' : ''}>ULTIMATE csomag</option></select><button class="btn secondary" name="operation" value="package_set" type="submit">Owner-ajándék mentése</button></form><form method="post" action="/owner/rp-toggle"><input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}"><input type="hidden" name="guild_id" value="${escapeHtml(guild.id)}"><button class="btn ${rpActive ? 'secondary' : 'green'}" type="submit">${rpActive ? 'RP-rendszer kikapcsolása' : 'RP-rendszer bekapcsolása'}</button></form></div></details>
     </article>`;
   }).join('') : '<div class="card"><h2>A bot még nincs szerveren</h2><p class="muted">Hívd meg a NexaBotot az első szerverre.</p></div>';
   serverCards = serverCards.replace(/<a class="btn green" href="\/owner\/chronoguard\/(\d+)">ChronoGuard 10\.0<\/a>/g, (_match, guildId) => `<a class="btn green" href="/owner/chronoguard/${guildId}">ChronoGuard</a><a class="btn" href="/owner/aegis/${guildId}">AEGIS Permission DNA</a>`);
@@ -2219,7 +2246,7 @@ ${ownerManagement}
 <section id="access" class="card section"><div class="section-kicker">Privát hozzáférés</div><h2 class="section-title">✨ Nexa AI engedélylista</h2><p class="muted">Rajtat kívül csak az itt hozzáadott Discord-fiókok használhatják az AI-t szerveren vagy privátban.</p><form method="post" action="/owner/ai-access"><input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}"><div class="field-grid"><div><label for="user_id">Discord felhasználói azonosító</label><input id="user_id" name="user_id" type="text" inputmode="numeric" maxlength="22" placeholder="Például: 123456789012345678" required></div><div style="align-self:end"><button class="btn green" type="submit">+ AI-hozzáférés hozzáadása</button></div></div></form><div class="grid" style="margin-top:18px">${accessCards}</div></section>
 <div id="audit" class="grid section"><section class="card"><div class="section-kicker">Hibaközpont</div><h2>Legutóbbi hibák</h2><div style="overflow:auto"><table><thead><tr><th>Idő</th><th>Típus</th><th>Üzenet</th></tr></thead><tbody>${eventRows(errors, true)}</tbody></table></div></section><section class="card"><div class="section-kicker">Owner audit</div><h2>Legutóbbi műveletek</h2><div style="overflow:auto"><table><thead><tr><th>Idő</th><th>Művelet</th><th>Szerver</th></tr></thead><tbody>${eventRows(audit)}</tbody></table></div></section></div>
 <style>
-.owner-directory-layout{display:grid;grid-template-columns:minmax(250px,.72fr) minmax(0,1.8fr);gap:18px;align-items:start}
+.owner-directory-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:start}
 .owner-directory-filter,.owner-directory-results{border:1px solid var(--line);border-radius:16px;background:var(--panel);padding:20px}
 .owner-directory-filter{position:sticky;top:82px}
 .owner-directory-filter h3,.owner-directory-results h3{margin:0 0 7px;font-size:20px}
@@ -2229,7 +2256,7 @@ ${ownerManagement}
 .owner-directory-filter input,.owner-directory-filter select{width:100%;min-height:44px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--text)}
 .owner-directory-results-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px}
 .owner-directory-results-head>span{padding:8px 11px;border:1px solid var(--line);border-radius:999px;color:var(--muted);font-size:12px}
-.owner-directory-cards{display:grid;gap:12px}
+.owner-directory-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:12px}.owner-directory-cards>article{max-width:560px;min-width:0}
 .owner-directory-card{padding:17px!important}
 .owner-directory-head{display:grid;grid-template-columns:58px minmax(0,1fr);gap:13px;align-items:center}
 .owner-directory-title{min-width:0}
@@ -2248,13 +2275,13 @@ ${ownerManagement}
 .owner-directory-bottom small{margin-top:3px;color:var(--muted);font-size:11px;overflow-wrap:anywhere}
 .owner-directory-actions{display:flex;flex-wrap:wrap;gap:8px}
 .owner-directory-actions form{margin:0}
-.owner-directory-actions .btn.primary{flex:1;min-width:190px}
+.owner-directory-actions .btn.primary{flex:none}
 .owner-directory-tools{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
 .owner-directory-tools>summary{cursor:pointer;color:var(--muted);font-size:12px;font-weight:750}
 .owner-directory-tools .owner-server-actions{margin-top:12px}
 .owner-directory-tools .owner-server-actions form{margin:0}
 @media(max-width:850px){.owner-directory-layout{grid-template-columns:1fr}.owner-directory-filter{position:static}.owner-directory-bottom{grid-template-columns:1fr 1fr}}
-@media(max-width:520px){.owner-directory-filter,.owner-directory-results{padding:14px}.owner-directory-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.owner-directory-bottom{grid-template-columns:1fr}.owner-directory-actions{display:grid}.owner-directory-actions .btn.primary{min-width:0}}
+@media(max-width:520px){.owner-directory-filter,.owner-directory-results{padding:14px}.owner-directory-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.owner-directory-bottom{grid-template-columns:1fr}.owner-directory-actions .btn.primary{min-width:0}}
 </style>
 <div id="servers" class="owner-directory-layout section" style="margin-top:20px">
   <aside class="owner-directory-filter"><div class="section-kicker">KÖZÖSSÉGEK</div><h3>Szerver keresése</h3><p>Szűrj név, azonosító, csomag vagy kitűzés szerint.</p>
@@ -2707,60 +2734,46 @@ async function ownerErlcPage(guild, session, options = {}) {
 }
 
 async function dashboardList(client, session, filters = new URLSearchParams()) {
-  const en = (session?.language || 'en') !== 'hu';
-  const allGuilds = await manageableGuilds(client, session);
-  const search = String(filters.get('q') || '').trim().slice(0, 100).toLocaleLowerCase(en ? 'en-US' : 'hu-HU');
-  const selectedPlan = String(filters.get('plan') || '').toLowerCase();
-  const guilds = allGuilds.filter(({ oauthGuild, botGuild }) => (!search || oauthGuild.name.toLocaleLowerCase(en ? 'en-US' : 'hu-HU').includes(search) || oauthGuild.id.includes(search)) && (!selectedPlan || getGuildPlan(botGuild.id) === selectedPlan));
-  const duplicateNameCounts = guilds.reduce((counts, { oauthGuild }) => {
-    const key = String(oauthGuild.name || '').trim().toLocaleLowerCase(en ? 'en-US' : 'hu-HU');
-    counts.set(key, (counts.get(key) || 0) + 1);
-    return counts;
-  }, new Map());
-  const cards = guilds.length
-    ? guilds.map(({ oauthGuild, botGuild }) => {
-      const plan = getGuildPlan(botGuild.id);
-      const duplicateName = duplicateNameCounts.get(String(oauthGuild.name || '').trim().toLocaleLowerCase(en ? 'en-US' : 'hu-HU')) > 1;
-      const serverIdLabel = duplicateName ? `<span class="server-id-chip" title="${en ? 'Discord server ID' : 'Discord-szerverazonosító'}: ${escapeHtml(oauthGuild.id)}">ID · ${escapeHtml(oauthGuild.id.slice(-8))}</span>` : '';
-      const guildConfig = getGuildConfig(botGuild.id);
-      const activeModules = Object.values(guildConfig.modules || {}).filter(Boolean).length;
-      return `<article class="card server dashboard-server" data-server-card><div class="server-card-glow" aria-hidden="true"></div>${guildIcon(oauthGuild)}<div class="server-body"><h3><span class="server-name">${escapeHtml(oauthGuild.name)}</span><span class="badge ${plan}">${planName(plan)}</span></h3>${serverIdLabel ? `<div class="server-id-meta">${serverIdLabel}</div>` : ''}<div class="server-health"><i aria-hidden="true"></i><strong>${en ? 'Connected' : 'Csatlakoztatva'}</strong><span>•</span><span>${activeModules} ${en ? 'active features' : 'aktív funkció'}</span><span>•</span><span>${Number(botGuild.memberCount || 0)} ${en ? 'members' : 'tag'}</span></div></div><div class="server-card-actions"><a class="btn primary" href="/dashboard/guild/${escapeHtml(oauthGuild.id)}/control">${en ? 'Open server' : 'Szerver megnyitása'} <span aria-hidden="true">></span></a><a class="server-card-subscription" href="/billing?guild=${escapeHtml(oauthGuild.id)}">${en ? 'Plan and billing' : 'Csomag és számlázás'}</a></div></article>`;
-    }).join('')
-    : `<div class="card"><h2>${en ? 'No manageable server' : 'Nincs kezelhető szerver'}</h2><p class="muted">${en ? 'Invite NEXA Bot to a server where you are the owner, an administrator or an authorized role member.' : 'Hívd meg a NexaBotot egy olyan szerverre, ahol tulajdonos, adminisztrátor vagy kijelölt rangú tag vagy.'}</p><a class="btn" href="${escapeHtml(inviteUrl())}">${en ? 'Invite bot' : 'Bot meghívása'}</a></div>`;
-  const persistence = isPersistentStore() ? '' : `<div class="notice warn">⚠️ ${en ? 'DATABASE_URL is not configured. Changes may be lost after a restart.' : 'Nincs DATABASE_URL beállítva. A módosítások újraindításkor elveszhetnek.'}</div>`;
-  const members = allGuilds.reduce((sum, item) => sum + Number(item.botGuild.memberCount || 0), 0);
-  const modules = allGuilds.reduce((sum, item) => sum + Object.values(getGuildConfig(item.botGuild.id).modules).filter(Boolean).length, 0);
-  const searchForm = `<form class="server-network-filter" method="get" action="/dashboard"><label class="server-network-search"><span aria-hidden="true">⌕</span><input type="search" name="q" maxlength="100" value="${escapeHtml(search)}" placeholder="${en ? 'Search server name or ID…' : 'Szerver keresése név vagy ID alapján…'}"></label><select name="plan" aria-label="${en ? 'Filter by plan' : 'Szűrés csomag szerint'}"><option value="">${en ? 'All subscriptions' : 'Összes előfizetés'}</option><option value="free"${selectedPlan==='free'?' selected':''}>FREE</option><option value="pro"${selectedPlan==='pro'?' selected':''}>PRO</option><option value="ultimate"${selectedPlan==='ultimate'?' selected':''}>ULTIMATE</option></select><button class="btn secondary" type="submit">${en ? 'Filter' : 'Szűrés'}</button></form>`;
-  const resultLabel = en ? 'Showing ' + guilds.length + ' of ' + allGuilds.length + ' servers' : guilds.length + ' / ' + allGuilds.length + ' szerver megjelenítve';
-  const directoryTitle = en ? 'Your server workspace' : 'Szerver-munkaterületed';
-  const directoryIntro = en ? 'Pick a community to open its control room. Active features and connection status are shown on every card.' : 'Válaszd ki a szervert. Minden kártyán látod a kapcsolat és a bekapcsolt funkciók állapotát.';
-  const content = `<style>
-.server-picker-page{max-width:1450px;margin:0 auto}
-.server-picker-heading{margin:8px 0 22px}
-.server-picker-heading .section-kicker{display:block;margin-bottom:8px}
-.server-picker-heading h1{margin:0 0 8px;font-size:clamp(28px,4vw,42px);letter-spacing:-.04em}
-.server-picker-heading p{margin:0;color:var(--muted)}
-.server-picker-toolbar{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:20px 0 16px}
-.server-picker-toolbar .server-network-filter{flex:1;display:grid;grid-template-columns:minmax(200px,1fr) minmax(150px,.35fr) auto;gap:10px;margin:0;padding:0;border:0;background:transparent}
-.server-picker-count{white-space:nowrap;color:var(--muted);font-size:12px}
-.server-picker-page .server-card-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:15px}
-.server-picker-page .dashboard-server{display:grid;grid-template-columns:50px minmax(0,1fr);grid-template-rows:minmax(62px,auto) auto;align-content:start;gap:12px;padding:17px!important;min-height:160px}
-.server-picker-page .dashboard-server .server-body{min-width:0}
-.server-picker-page .dashboard-server .server-health{display:flex;flex-wrap:wrap;gap:5px 7px;font-size:10px}
-.server-picker-page .dashboard-server .server-card-actions{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px}
-.server-picker-page .dashboard-server .server-card-actions .btn{width:100%;min-height:40px}
-.server-picker-page .dashboard-server .server-card-subscription{font-size:10px;text-align:center}
-@media(max-width:1120px){.server-picker-page .server-card-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:680px){.server-picker-toolbar{align-items:stretch;flex-direction:column}.server-picker-toolbar .server-network-filter{grid-template-columns:minmax(0,1fr) auto}.server-picker-toolbar .server-network-search{grid-column:1/-1}.server-picker-page .server-card-grid{grid-template-columns:1fr}}
-@media(max-width:420px){.server-picker-toolbar .server-network-filter{grid-template-columns:1fr}.server-picker-toolbar .server-network-search{grid-column:auto}.server-picker-page .dashboard-server .server-card-actions{grid-template-columns:1fr}}
+  const hu = session.language === 'hu';
+  const label = (english, hungarian) => hu ? hungarian : english;
+  const query = String(filters.get('q') || '').trim().slice(0, 100);
+  const search = query.toLocaleLowerCase();
+  const guilds = (await manageableGuilds(client, session)).filter(({ oauthGuild }) =>
+    oauthGuild.name.toLocaleLowerCase().includes(search) || oauthGuild.id.includes(search));
+  const cards = guilds.map(({ oauthGuild }) => {
+    const plan = getGuildPlan(oauthGuild.id);
+    return `<article class="nexa-picker-card">
+      ${guildIcon(oauthGuild)}
+      <div class="nexa-picker-details"><h2>${escapeHtml(oauthGuild.name)}</h2><span class="badge ${plan}">${planName(plan)}</span></div>
+      <a class="nexa-picker-link" href="/dashboard/guild/${escapeHtml(oauthGuild.id)}/control">${label('Open server', 'Szerver megnyitása')} <span aria-hidden="true">→</span></a>
+    </article>`;
+  }).join('');
+  const title = label('My servers', 'Szervereim');
+  return layout(title, `<style>
+.nexa-picker{max-width:1070px;margin:0 auto}
+.nexa-picker h1{font-size:clamp(28px,4vw,40px);margin:0 0 16px}
+.nexa-picker-search{display:flex;align-items:center;gap:8px;max-width:380px;margin:0 0 22px}
+.nexa-picker-search input{min-width:0}
+.nexa-picker-search button{flex:none}
+
+.nexa-picker-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.nexa-picker-card{display:grid;grid-template-columns:38px minmax(0,1fr);align-items:center;gap:8px 11px;padding:13px;border:1px solid #303e63;border-radius:12px;background:linear-gradient(145deg,#17223b,#111929)}
+.nexa-picker-card .server-icon,.nexa-picker-card>img{width:38px;height:38px;object-fit:cover;border-radius:10px}
+.nexa-picker-details h2{margin:0 0 3px;overflow-wrap:anywhere;font-size:15px;line-height:1.3}
+.nexa-picker-link{grid-column:2;justify-self:start;display:inline-flex;align-items:center;gap:6px;min-height:36px;color:#c4caff;background:#262d54;padding:4px 9px;border-radius:7px;font-size:13px;text-decoration:none}
+.nexa-picker-link:is(:hover,:focus-visible){color:#fff;background:#393d75}
+@media(min-width:761px) and (max-width:1100px){.nexa-picker-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){.nexa-picker-grid{grid-template-columns:minmax(0,1fr)}.nexa-picker-card{max-width:470px}.nexa-picker-link{min-height:44px}}
+@media(prefers-reduced-motion:no-preference){.nexa-picker-link{transition:background .16s ease,color .16s ease}}
 </style>
-<div class="server-picker-page">
-  <header class="server-picker-heading"><span class="section-kicker">NEXA CONTROL • ${en ? 'WORKSPACE' : 'MUNKATERÜLET'}</span><h1>${en ? 'My servers' : 'Szervereim'}</h1><p>${en ? 'Choose a server to open its settings.' : 'Válassz szervert a beállítások megnyitásához.'}</p></header>
-  ${persistence}
-  <div class="server-picker-toolbar">${searchForm}<span class="server-picker-count">${escapeHtml(resultLabel)}</span></div>
-  <div class="server-card-grid">${cards}</div>
-</div>`;
-  return layout(en ? 'My servers' : 'Szervereim', content, session);
+<section class="nexa-picker">
+  <h1>${title}</h1>
+  <form class="nexa-picker-search" action="/dashboard">
+    <input type="search" name="q" maxlength="100" value="${escapeHtml(query)}" aria-label="${label('Server name or ID', 'Szervernév vagy azonosító')}" placeholder="${label('Server name or ID', 'Szervernév vagy azonosító')}">
+    <button class="btn secondary" type="submit">${label('Search', 'Keresés')}</button>
+  </form>
+  ${cards ? `<div class="nexa-picker-grid">${cards}</div>` : `<p class="muted">${query ? label('No matching servers.', 'Nincs találat.') : label('You have no manageable servers yet.', 'Még nincs kezelhető szervered.')}</p>${query ? '<a href="/dashboard">'+label('Clear search', 'Keresés törlése')+'</a>' : `<a class="btn primary" href="${escapeHtml(inviteUrl())}">${label('Invite NEXA', 'NEXA meghívása')}</a>`}`}
+</section>`, session);
 }
 
 async function profilePage(client, session) {
@@ -3303,7 +3316,7 @@ function configFromForm(guild, form) {
   const panelChannelTypes=Object.fromEntries(panelTypeEntries);
   const panelDescriptions=Object.fromEntries(panelChannelIds.map(channelId=>[channelId,String(form.get('ticket_panel_description_'+channelId)||'').trim().slice(0,1000)]).filter(([,description])=>description));
   const selectedPanelTypes=new Set(panelTypeEntries.flatMap(([,types])=>types));
-  const enabledTicketTypes=[...BASE_TICKET_TYPES].filter(type=>selectedPanelTypes.has(type)).concat(advancedTickets.customTypes.map(item=>item.key));
+  const enabledTicketTypes = panelChannelIds.length ? [...selectedPanelTypes] : getGuildConfig(guild.id).tickets.enabledTypes;
   return {
     language: form.get('language') === 'en' ? 'en' : 'hu',
     commandLanguage: ['auto', 'hu', 'en'].includes(form.get('commandLanguage')) ? form.get('commandLanguage') : 'en',
@@ -3535,7 +3548,7 @@ async function syncTicketPanels(guild, config, botUser) {
     const inferredTypes=/partner/i.test(channel.name||'')&&BASE_TICKET_TYPES.includes('partnership')?['partnership']:config.tickets.enabledTypes;
     const panelLanguage=config.language==='hu'||String(guild.preferredLocale||'').toLowerCase().startsWith('hu')?'hu':'en';
     const explicitTypes=Object.prototype.hasOwnProperty.call(config.tickets.panelChannelTypes||{},channelId);
-    const payload=ticketPanel(config.tickets.panelDescriptions?.[channelId]||config.messages.ticket, panelLanguage, explicitTypes?selectedTypes:(selectedTypes.length?selectedTypes:inferredTypes), config.tickets.labels,config.tickets.customTypes,guild.id);
+    const payload=ticketPanel(config.tickets.panelDescriptions?.[channelId]||config.messages.ticket, panelLanguage, explicitTypes ? selectedTypes : inferredTypes, config.tickets.labels,config.tickets.customTypes,guild.id);
     await upsertPanel(channel,botUser.id,[panelLanguage==='en'?'📨 Contact center':'📨 Ügyintézési központ','🎫 Segítségkérés','🎫 Support tickets'],payload);
   }
 }
@@ -3704,10 +3717,11 @@ async function handleRequest(client, request, response, healthProvider = null) {
   }
   const session = sessionFor(request);
   if (session) {
-    const referencedGuildId=url.pathname.match(/(?:^|\/)(\d{16,22})(?=\/|$)/)?.[1];
+    const referencedGuildId=url.pathname.match(/(?:^|\/)(\d{16,22})(?=\/|$)/)?.[1] || url.searchParams.get('guild') || url.searchParams.get('guildId');
     if(referencedGuildId){
       const referencedGuild=client.guilds.cache.get(referencedGuildId);
-      if(guildHiddenFromUser(getOwnerSettings(),referencedGuildId,session.user.id,referencedGuild?.ownerId))return sendHtml(response,404,errorPage('A szerver nem található','Ez a szerver ezen a fiókon nem érhető el.',session));
+      const settings = getOwnerSettings();
+      if(guildHiddenFromUser(settings,referencedGuildId,session.user.id,referencedGuild?.ownerId) || (referencedGuild && isOwnerUser(session.user.id) && !ownerCanSeeGuild(session.user.id,referencedGuildId,settings,referencedGuild.ownerId)))return sendHtml(response,404,errorPage('A szerver nem található','Ez a szerver ezen a fiókon nem érhető el.',session));
     }
     const requestedLanguage = url.searchParams.get('lang');
     if (requestedLanguage === 'en' || requestedLanguage === 'hu') session.language = requestedLanguage;
@@ -3941,7 +3955,7 @@ async function handleRequest(client, request, response, healthProvider = null) {
       return sendHtml(response, 403, errorPage('Tulajdonosi hozzáférés szükséges', 'Ezt az oldalt kizárólag a BOT_OWNER_ID fiók nyithatja meg.', session));
     }
     const scopedOwnerRoute=url.pathname.match(/^\/owner\/(?:guild|architect|documents|document-studio|tgf-forge|chronoguard|aegis|shifts|erlc)\/(\d{16,22})(?:\/|$)/);
-    if(scopedOwnerRoute&&!ownerCanSeeGuild(session.user.id,scopedOwnerRoute[1])){
+    if(scopedOwnerRoute&&!ownerCanSeeGuild(session.user.id,scopedOwnerRoute[1],getOwnerSettings(),client.guilds.cache.get(scopedOwnerRoute[1])?.ownerId)){
       return sendHtml(response,404,errorPage('A szerver nem található','Ehhez a szerverhez nincs Owner Center-hozzáférésed.',session));
     }
     if(url.pathname.startsWith('/owner/support')&&!isBotOwner(session.user.id)){
@@ -4537,7 +4551,7 @@ async function handleRequest(client, request, response, healthProvider = null) {
       if (!/^\d{16,22}$/.test(guildId)) return sendHtml(response, 400, errorPage('Érvénytelen szerver ID', 'Adj meg egy érvényes Discord szerver ID-t.', session));
       const guild = client.guilds.cache.get(guildId);
       if (!guild) return sendHtml(response, 404, errorPage('A szerver nem található', 'A NEXA Bot nincs ezen a szerveren.', session));
-      if(!ownerCanSeeGuild(session.user.id,guildId))return sendHtml(response,403,errorPage('Nincs hozzáférésed','Ehhez a szerverhez nincs Owner Center-hozzáférésed.',session));
+      if(!ownerCanSeeGuild(session.user.id,guildId,getOwnerSettings(),guild.ownerId))return sendHtml(response,403,errorPage('Nincs hozzáférésed','Ehhez a szerverhez nincs Owner Center-hozzáférésed.',session));
       const settings = getOwnerSettings();
       const rpGuilds = new Set(settings.rpGuilds);
       const enabled = !rpGuilds.has(guildId);
@@ -4601,18 +4615,33 @@ async function handleRequest(client, request, response, healthProvider = null) {
       const selectedGuildIds=[...new Set(form.getAll('guild_ids').map((value)=>String(value||'').trim()).filter(Boolean))];
       const allowedIds=settings.ownerGuildAccess?.[ownerId];
       const allowedGuildIds=new Set(Array.isArray(allowedIds)?allowedIds:[...client.guilds.cache.keys()]);
-      if(selectedGuildIds.some((id)=>!/^d{16,22}$/.test(id)||!client.guilds.cache.has(id)||!allowedGuildIds.has(id)))return sendHtml(response,400,errorPage('Érvénytelen szerver','Csak a fő Owner által engedélyezett szervereket választhatod.',session));
+      if(selectedGuildIds.some((id)=>!/^\d{16,22}$/.test(id)||!client.guilds.cache.has(id)||!allowedGuildIds.has(id)||guildHiddenFromUser(settings,id,ownerId,client.guilds.cache.get(id)?.ownerId)))return sendHtml(response,400,errorPage('Érvénytelen szerver','Csak a fő Owner által engedélyezett szervereket választhatod.',session));
       const ownerSelfGuildAccess={...(settings.ownerSelfGuildAccess||{}),[ownerId]:selectedGuildIds};
       await setOwnerSettings({...settings,ownerSelfGuildAccess});
       await recordAudit('owner_self_server_visibility_update',{actorId:session.user.id,targetId:ownerId,metadata:{guildCount:selectedGuildIds.length}});
       return redirect(response,'/owner?view=servers&saved=1');
     }
     if (request.method === 'POST' && url.pathname === '/owner/global') {
-      if(!isBotOwner(session.user.id))return sendHtml(response,403,errorPage('Fő owner jogosultság szükséges','A globális beállításokat csak a fő owner módosíthatja.',session));
       const form = await readBody(request);
       if (form.get('csrf') !== session.csrf) return sendHtml(response, 403, errorPage('Lejárt munkamenet', 'Frissítsd az oldalt.', session));
       const settings = getOwnerSettings();
       const operation = String(form.get('operation') || 'save');
+      const ownerId = session.user.id;
+      if (operation === 'pin_guild_toggle') {
+        const guild = client.guilds.cache.get(String(form.get('pinned_guild') || '').trim());
+        if (!guild || !ownerCanSeeGuild(ownerId, guild.id, settings, guild.ownerId)) {
+          return sendHtml(response,404,errorPage('A szerver nem található','A szerver ezen a fiókon nem érhető el.',session));
+        }
+        const primary = isBotOwner(ownerId);
+        const pins = new Set((primary ? settings.pinnedGuilds : settings.ownerPinnedGuilds?.[ownerId]) || []);
+        if (pins.has(guild.id)) pins.delete(guild.id);
+        else pins.add(guild.id);
+        const patch = primary ? { pinnedGuilds: [...pins] } : { ownerPinnedGuilds: { ...settings.ownerPinnedGuilds, [ownerId]: [...pins] } };
+        await setOwnerSettings({ ...settings, ...patch });
+        await recordAudit(pins.has(guild.id) ? 'owner_guild_pinned' : 'owner_guild_unpinned', { actorId: ownerId, targetId: guild.id });
+        return redirect(response,'/owner?view=servers&saved=1',null,303);
+      }
+      if (!isBotOwner(ownerId)) return sendHtml(response,403,errorPage('Fő owner jogosultság szükséges','A globális beállításokat csak a fő owner módosíthatja.',session));
       const guildId = String(form.get('blacklist_guild') || form.get('premium_guild') || '').trim();
       const userId = String(form.get('blacklist_user') || '').trim();
       if (operation === 'owner_guild_visibility_toggle') {
@@ -4634,18 +4663,10 @@ async function handleRequest(client, request, response, healthProvider = null) {
         if(!/^\d{16,22}$/.test(hiddenGuildId)||!client.guilds.cache.has(hiddenGuildId))return sendHtml(response,404,errorPage('A szerver nem található','A NEXA Bot nincs ezen a szerveren.',session));
         const hiddenGuilds=new Set(settings.hiddenGuilds||[]);
         const wasHidden=hiddenGuilds.has(hiddenGuildId);
+        if(hiddenGuildId===PROTECTED_GUILD_ID)return sendHtml(response,400,errorPage('Védett szerver','Ennek a szervernek a láthatósága rögzített.',session));
         if(wasHidden)hiddenGuilds.delete(hiddenGuildId);else hiddenGuilds.add(hiddenGuildId);
         await setOwnerSettings({...settings,hiddenGuilds:[...hiddenGuilds]});
         await recordAudit(wasHidden?'owner_guild_made_visible':'owner_guild_hidden',{actorId:session.user.id,targetId:hiddenGuildId});
-        return redirect(response,'/owner?view=servers&saved=1');
-      }
-      if (operation === 'pin_guild_toggle') {
-        const pinnedGuildId=String(form.get('pinned_guild')||'').trim();
-        if(!/^\d{16,22}$/.test(pinnedGuildId)||!client.guilds.cache.has(pinnedGuildId))return sendHtml(response,404,errorPage('A szerver nem található','A NEXA Bot nincs ezen a szerveren.',session));
-        const pinnedGuilds=new Set(settings.pinnedGuilds||[]);
-        if(pinnedGuilds.has(pinnedGuildId))pinnedGuilds.delete(pinnedGuildId);else pinnedGuilds.add(pinnedGuildId);
-        await setOwnerSettings({...settings,pinnedGuilds:[...pinnedGuilds]});
-        await recordAudit(pinnedGuilds.has(pinnedGuildId)?'owner_guild_pinned':'owner_guild_unpinned',{actorId:session.user.id,targetId:pinnedGuildId});
         return redirect(response,'/owner?view=servers&saved=1');
       }
       const blacklistedGuilds = new Set(settings.blacklistedGuilds);
@@ -4687,7 +4708,7 @@ async function handleRequest(client, request, response, healthProvider = null) {
         if (String(form.get('premium_plan')) === 'free') await revokeGuildPlan(guildId);
         else await grantGuildPlan(guildId, form.get('premium_plan'), { days: null, grantedBy: session.user.id, note: 'Owner gyorsbeállítás' });
       }
-      if (operation === 'announcement') {
+      if (operation === 'announcement' || operation === 'nexa_introduction') {
         if (!/^\d{16,22}$/.test(guildId)) return sendHtml(response, 400, errorPage('Érvénytelen szerver ID', 'A közleményhez add meg a cél szerver ID-jét.', session));
         const guild = client.guilds.cache.get(guildId);
         if (!guild) return sendHtml(response, 404, errorPage('A szerver nem található', 'A NEXA Bot nincs ezen a szerveren.', session));
@@ -4695,7 +4716,7 @@ async function handleRequest(client, request, response, healthProvider = null) {
         const channel = (config.channels.announcements && guild.channels.cache.get(config.channels.announcements)) || guild.systemChannel;
         if (!channel?.isTextBased()) return sendHtml(response, 400, errorPage('Nincs küldhető csatorna', 'Állíts be bejelentési csatornát a szerver dashboardján.', session));
         const title = String(form.get('announcement_title') || 'NEXA Bot közlemény').trim().slice(0, 200);
-        const text = String(form.get('announcement_text') || '').trim().slice(0, 3000);
+        const text = operation === 'nexa_introduction' ? nexaIntroduction() : String(form.get('announcement_text') || '').trim().slice(0, 1800);
         if (!text) return sendHtml(response, 400, errorPage('Üres közlemény', 'Írd be a közlemény szövegét.', session));
         await channel.send({ content: `## ${title}\n${text}`, allowedMentions: { parse: [] } });
       }

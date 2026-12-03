@@ -15,6 +15,7 @@ let ownerSettings = {
   ownerGuildAccess: {},
   ownerSelfVisibility: {},
   ownerSelfGuildAccess: {},
+  ownerPinnedGuilds: {},
   hiddenGuilds: ['1461695326409719966'],
   guildPrivacyVersion: 1,
   rpGuilds: [],
@@ -230,6 +231,7 @@ function sanitizeOwnerSettings(input = {}) {
       if(id&&ownerUsers.includes(id))ownerSelfGuildAccess[id]=ids(guildIds,5000);
     }
   }
+  const ownerPinnedGuilds = Object.fromEntries(ownerUsers.map(id => [id, ids(input.ownerPinnedGuilds?.[id], 5000)]));
   const hiddenGuilds=ids(input.hiddenGuilds,5000);
   if(Number(input.guildPrivacyVersion)!==1&&!hiddenGuilds.includes('1461695326409719966'))hiddenGuilds.push('1461695326409719966');
   return {
@@ -239,6 +241,7 @@ function sanitizeOwnerSettings(input = {}) {
     ownerGuildAccess,
     ownerSelfVisibility,
     ownerSelfGuildAccess,
+    ownerPinnedGuilds,
     hiddenGuilds,
     guildPrivacyVersion: 1,
     rpGuilds: ids(input.rpGuilds, 250),

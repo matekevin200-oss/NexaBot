@@ -74,7 +74,7 @@ function l(language, hu, en) {
 }
 
 function ticketPanel(customDescription = null, language = 'hu', enabledTypes = null, customLabels = {}, customTypes = [], guildId = null) {
-  const allowedTypes = new Set(Array.isArray(enabledTypes) && enabledTypes.length
+  const allowedTypes = new Set(Array.isArray(enabledTypes)
     ? enabledTypes
     : ['support', 'application', 'report', 'purchase', 'partnership', 'other']);
   const defaults = {
@@ -249,7 +249,7 @@ function unbanPicker(bans) {
 }
 
 function ticketControls(language = 'hu',guildId=null) {
- return row(new ButtonBuilder().setCustomId('ticket_claim').setLabel('Claim').setStyle(ButtonStyle.Primary));
+ return row(new ButtonBuilder().setCustomId('ticket_claim').setLabel(l(language, 'Ügy átvétele', 'Claim')).setStyle(ButtonStyle.Primary));
 }
 
 function ticketManagement(language = 'hu') {

@@ -32,7 +32,7 @@ async function syncGenericTicket(channel,ticket){return withTicketLease('generic
  if(name!==channel.name)try{await channel.setName(name.slice(0,100));}catch(error){problems.push('Csatornanév: '+error.message);}
  try{
   let message=null;if(ticket.control_message_id){try{message=await channel.messages.fetch(ticket.control_message_id);}catch(error){if(Number(error.code)!==10008)throw error;}}
-  const components=[ticketControls(getGuildConfig(ticket.guild_id).language,ticket.guild_id),ticketExtraControls(ticket.status,policy,ticketLanguage(channel.guild,getGuildConfig(ticket.guild_id)))];
+  const components=[ticketControls(ticketLanguage(channel.guild),ticket.guild_id),ticketExtraControls(ticket.status,policy,ticketLanguage(channel.guild,getGuildConfig(ticket.guild_id)))];
   if(message?.author?.id===channel.guild.members.me?.id&&!ticket.form_data?.content&&message.embeds?.length){const original=message.embeds.map(e=>(e.toJSON?e.toJSON():e).description||'').filter(Boolean).join('\n\n');if(original){ticket.form_data={...ticket.form_data,content:original};await query("UPDATE nexabot_tickets SET form_data=$1 WHERE id=$2",[ticket.form_data,ticket.id]);}}
   await require('./next-design').load(ticket.guild_id);const payload=require('./next-design').ticket(ticket,channel.guild,components);
   if(message&&message.author?.id===channel.guild.members.me?.id)await message.edit(require('./next-design').prepareEdit(message,payload,ticket.guild_id));
@@ -52,7 +52,18 @@ function form(customId, title, inputs) {
   for (const input of inputs) modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId(input.id).setLabel(input.label).setStyle(input.paragraph ? TextInputStyle.Paragraph : TextInputStyle.Short).setRequired(input.required !== false).setMaxLength(input.max || 1000)));
   return modal;
 }
-function ticketLanguage(guild,config){return config?.language==='hu'||String(guild?.preferredLocale||'').toLowerCase().startsWith('hu')?'hu':'en';}
+function ticketLanguage(guild, config = getGuildConfig(guild.id)) {
+  return config.language === 'hu' || String(guild?.preferredLocale || '').toLowerCase().startsWith('hu') ? 'hu' : 'en';
+}
+
+function panelAllowsType(config, interaction, type, mode) {
+  if (!moduleEnabled(interaction.guildId, 'tickets')) return false;
+  if (mode === 'gateway') return interaction.guildId === SUPPORT_GUILD_ID;
+  const panelTypes = config.tickets.panelChannelTypes?.[interaction.channelId];
+  if (Array.isArray(panelTypes)) return panelTypes.includes(type);
+  return type === 'order' || config.tickets.enabledTypes.includes(type)
+    || (type === 'partnership' && /partner/i.test(interaction.channel?.name || ''));
+}
 function ticketOpeningModal(type,mode,policy,language='hu'){const hu=language==='hu';return form(`ticket_open:${type}:${mode}`,hu?'NEXA • Új ügy':'NEXA • New case',[{id:'content',label:hu?'Miben segíthetünk?':'How can we help?',paragraph:true,max:3000}]);}
 function ticketQuestionPrompt(type,policy,language,questions=policy.questions){const hu=language!=='en',embed=baseEmbed(hu?'NEXA · Ügy megnyitása':'NEXA · Open a case',hu?'A kérdések teljes szövege itt látható. A válaszűrlapban külön válaszmezőt találsz mindegyikhez.':'Read every question in full here. The form has a separate answer field for each one.');embed.addFields(questions.map((q,i)=>({name:`${i+1}. ${hu?'Kérdés':'Question'}`,value:String(q.label).slice(0,1000)})));return embed;}
 function isTicketStaff(member,category=null) {
@@ -79,29 +90,38 @@ async function handleTicketOperations(interaction, createTicket) {
   if (['ticket_support', 'center_ticket', 'support_ticket_open'].includes(id)) type = 'support';
   if (type) {
     const config = getGuildConfig(interaction.guildId), policy=ticketOptions(config.tickets);
-    if (!moduleEnabled(interaction.guildId, 'tickets')) { await interaction.reply({ content: 'A ticketmodul ki van kapcsolva.', flags: MessageFlags.Ephemeral }); return true; }
-    const mode=['support_ticket_category_select','support_ticket_open'].includes(id)?'gateway':'guild';
-    const panelTypes=config.tickets.panelChannelTypes?.[interaction.channelId]||[];
-    const partnerPanel=type==='partnership'&&/partner/i.test(interaction.channel?.name||'');
-    const typeEnabled=config.tickets.enabledTypes.includes(type)||panelTypes.includes(type)||partnerPanel;
-    if(mode==='gateway'&&interaction.guildId!==SUPPORT_GUILD_ID||mode==='guild'&&type!=='order'&&!typeEnabled){await interaction.reply({content:'Ez a ticket-típus jelenleg nem használható ezen a szerveren.',flags:MessageFlags.Ephemeral});return true;}
+    const mode = ['support_ticket_category_select', 'support_ticket_open'].includes(id) ? 'gateway' : 'guild';
+    if (!panelAllowsType(config, interaction, type, mode)) {
+      await interaction.reply({ content: ticketLanguage(interaction.guild, config) === 'hu' ? 'Ez az ügytípus nem érhető el ezen a panelen.' : 'This category is unavailable on this panel.', flags: MessageFlags.Ephemeral });
+      return true;
+    }
     await interaction.showModal(ticketOpeningModal(type,mode,policy,ticketLanguage(interaction.guild,config)));
     return true;
   }
   const begin=id.match(/^ticket_begin:([a-z][a-z0-9_-]{0,31}):(gateway|guild)$/);
-  if(begin){const config=getGuildConfig(interaction.guildId),policy=ticketOptions(config.tickets),panelTypes=config.tickets.panelChannelTypes?.[interaction.channelId]||[],partnerPanel=begin[1]==='partnership'&&/partner/i.test(interaction.channel?.name||''),typeEnabled=config.tickets.enabledTypes.includes(begin[1])||panelTypes.includes(begin[1])||partnerPanel;if(!moduleEnabled(interaction.guildId,'tickets')||begin[2]==='gateway'&&interaction.guildId!==SUPPORT_GUILD_ID||begin[2]==='guild'&&begin[1]!=='order'&&!typeEnabled){await interaction.reply({content:'Ez a ticket-típus már nem használható.',flags:MessageFlags.Ephemeral});return true;}await interaction.showModal(ticketOpeningModal(begin[1],begin[2],policy,ticketLanguage(interaction.guild,config)));return true;}
+  if (begin) {
+    const config = getGuildConfig(interaction.guildId);
+    const language = ticketLanguage(interaction.guild, config);
+    if (!panelAllowsType(config, interaction, begin[1], begin[2])) {
+      await interaction.reply({ content: language === 'hu' ? 'Ez az ügytípus már nem érhető el.' : 'This category is no longer available.', flags: MessageFlags.Ephemeral });
+    } else {
+      await interaction.showModal(ticketOpeningModal(begin[1], begin[2], ticketOptions(config.tickets), language));
+    }
+    return true;
+  }
   const opening = id.match(/^ticket_open:([a-z][a-z0-9_-]{0,31}):(gateway|guild)$/);
   if (opening) {
     const content=interaction.fields.getTextInputValue('content').trim();
     const submitConfig=getGuildConfig(interaction.guildId),submitPolicy=ticketOptions(submitConfig.tickets);
     const customType=submitPolicy.customTypes.find(item=>item.key===opening[1]);
-    const typeLabels={support:'Segítségkérés',application:'Jelentkezés',report:'Bejelentés',purchase:'Vásárlás',partnership:'Partnerség',other:'Egyéb ügy'};
+    const hu = ticketLanguage(interaction.guild, submitConfig) === 'hu';
+    const typeLabels=hu?{support:'Segítségkérés',application:'Jelentkezés',report:'Bejelentés',purchase:'Vásárlás',partnership:'Partnerség',other:'Egyéb ügy'}:{support:'Help request',application:'Application',report:'Report',purchase:'Purchase',partnership:'Partnership',other:'Other case'};
     const subject=String(submitConfig.tickets.labels?.[opening[1]]||customType?.label||typeLabels[opening[1]]||opening[1]).slice(0,100);
     const priority='normal',extra={};
-    if (content.length < 5 || opening[2] === 'gateway' && interaction.guildId !== SUPPORT_GUILD_ID) {
-      await interaction.reply({ content: 'Írd le röviden, miben kérsz segítséget.', flags: MessageFlags.Ephemeral }); return true;
+    if (content.length < 5 || !panelAllowsType(submitConfig, interaction, opening[1], opening[2])) {
+      await interaction.reply({ content: hu ? 'Az ügytípus nem érhető el, vagy túl rövid a leírás.' : 'The category is unavailable or the description is too short.', flags: MessageFlags.Ephemeral }); return true;
     }
-    await createTicket(interaction, opening[1], [{ name: 'Ügy típusa', value: subject }, { name: 'Leírás', value: content.slice(0, 1000) }, { name: 'Prioritás', value: priority.toUpperCase() }], { supportGateway: opening[2] === 'gateway', metadata: { subject, content, priority, extra } });
+    await createTicket(interaction, opening[1], [{ name: hu ? 'Ügy típusa' : 'Category', value: subject }, { name: hu ? 'Leírás' : 'Description', value: content.slice(0, 1000) }], { supportGateway: opening[2] === 'gateway', metadata: { subject, content, priority, extra } });
     return true;
   }
   const supported = ['ticket_delete','ticket_delete_submit','ticket_claim', 'ticket_unclaim', 'ticket_close', 'ticket_close_confirm', 'ticket_priority', 'ticket_reopen', 'ticket_rate', 'ticket_status', 'ticket_close_submit', 'ticket_priority_submit', 'ticket_rate_submit', 'ticket_sync', 'ticket_pending', 'ticket_assign', 'ticket_assign_submit', 'ticket_note', 'ticket_note_submit', 'ticket_notes', 'ticket_events', 'ticket_manage', 'ticket_reply_select','ticket_rename','ticket_rename_submit','ticket_user_add','ticket_user_remove'];
@@ -239,7 +259,7 @@ async function captureTicketFirstResponse(message) {
   await dbQuery("UPDATE nexabot_tickets SET first_response_at=COALESCE(first_response_at,NOW()) WHERE guild_id=$1 AND channel_id=$2 AND status IN('open','pending') AND owner_id<>$3",[message.guild.id,message.channel.id,message.author.id]);
 }
 
-module.exports = { isTicketStaff, handleTicketOperations, ticketExtraControls, captureTicketFirstResponse, ticketOpeningModal, ticketQuestionPrompt };
+module.exports = { ticketLanguage, isTicketStaff, handleTicketOperations, ticketExtraControls, captureTicketFirstResponse, ticketOpeningModal, ticketQuestionPrompt };
 
 function buildTicketCommand(){return new SlashCommandBuilder().setName('ticket').setDescription('NEXA ticket állapota, kezelése és javítása.').setDMPermission(false).setDefaultMemberPermissions(null).addSubcommand(sub=>sub.setName('allapot').setDescription('A jelenlegi ticket állapota.')).addSubcommand(sub=>sub.setName('kezeles').setDescription('Privát staff-kezelőpanel, jegyzetek és gyors válaszok.')).addSubcommand(sub=>sub.setName('torles').setDescription('Lezárt ticket megerősített törlése staffként.')).addSubcommand(sub=>sub.setName('javitas').setDescription('Ticketjogok és vezérlők helyreállítása.')).addSubcommand(sub=>sub.setName('panel').setDescription('Külön ticketpanel létrehozása ebben a csatornában.').addChannelOption(option=>option.setName('csatorna').setDescription('Szöveges csatorna; üresen hagyva ez a csatorna.').addChannelTypes(ChannelType.GuildText,ChannelType.GuildAnnouncement)).addStringOption(option=>option.setName('tipus').setDescription('Válassz egy típust; kihagyva az összes engedélyezett típus megjelenik.').setAutocomplete(true))).addSubcommand(sub=>sub.setName('panel-torles').setDescription('Ticketpanel eltávolítása egy csatornából.').addChannelOption(option=>option.setName('csatorna').setDescription('A panel csatornája; üresen hagyva ez a csatorna.').addChannelTypes(ChannelType.GuildText,ChannelType.GuildAnnouncement)));}
 async function handleTicketAutocomplete(interaction){
@@ -291,7 +311,7 @@ async function syncAllTicketMessages(client){
    const guild=client.guilds.cache.get(String(ticket.guild_id));if(!guild)continue;
    const channel=guild.channels.cache.get(String(ticket.channel_id))||await guild.channels.fetch(String(ticket.channel_id)).catch(()=>null);if(!channel)continue;
    const message=await channel.messages.fetch(String(ticket.control_message_id)).catch(()=>null);if(!message||message.author?.id!==client.user.id)continue;
-   const config=getGuildConfig(ticket.guild_id),policy=ticketOptions(config.tickets),rows=[ticketControls(config.language,ticket.guild_id),ticketExtraControls(ticket.status,policy,ticketLanguage(guild,config))];
+   const config=getGuildConfig(ticket.guild_id),policy=ticketOptions(config.tickets),rows=[ticketControls(ticketLanguage(guild,config),ticket.guild_id),ticketExtraControls(ticket.status,policy,ticketLanguage(guild,config))];
    await require('./next-design').load(ticket.guild_id);
    const payload=require('./next-design').ticket(ticket,guild,rows);
    await message.edit(require('./next-design').prepareEdit(message,payload,ticket.guild_id));checked++;
