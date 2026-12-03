@@ -32,7 +32,7 @@ async function syncGenericTicket(channel,ticket){return withTicketLease('generic
  if(name!==channel.name)try{await channel.setName(name.slice(0,100));}catch(error){problems.push('Csatornanév: '+error.message);}
  try{
   let message=null;if(ticket.control_message_id){try{message=await channel.messages.fetch(ticket.control_message_id);}catch(error){if(Number(error.code)!==10008)throw error;}}
-  const components=[ticketControls(getGuildConfig(ticket.guild_id).language,ticket.guild_id),ticketExtraControls(ticket.status,policy)];
+  const components=[ticketControls(getGuildConfig(ticket.guild_id).language,ticket.guild_id),ticketExtraControls(ticket.status,policy,getGuildConfig(ticket.guild_id).language)];
   if(message?.author?.id===channel.guild.members.me?.id&&!ticket.form_data?.content&&message.embeds?.length){const original=message.embeds.map(e=>(e.toJSON?e.toJSON():e).description||'').filter(Boolean).join('\n\n');if(original){ticket.form_data={...ticket.form_data,content:original};await query("UPDATE nexabot_tickets SET form_data=$1 WHERE id=$2",[ticket.form_data,ticket.id]);}}
   await require('./next-design').load(ticket.guild_id);const payload=require('./next-design').ticket(ticket,channel.guild,components);
   if(message&&message.author?.id===channel.guild.members.me?.id)await message.edit(require('./next-design').prepareEdit(message,payload,ticket.guild_id));
@@ -42,14 +42,9 @@ async function syncGenericTicket(channel,ticket){return withTicketLease('generic
  await query('UPDATE nexabot_tickets SET discord_state=$1 WHERE id=$2',[problems.length?'failed':'synced',ticket.id]);
  return{synced:!problems.length,warning:problems.length?'Az ügy mentve van; a Discord-helyreállítás javításra vár. '+problems.join(' · ').slice(0,500):null};
 });}
-function ticketExtraControls(status = 'open', options = {}) {
-  const policy=ticketOptions(options);
+function ticketExtraControls(status = 'open', options = {}, language = 'hu') {
   return new ActionRowBuilder().addComponents(
-    status==='closed'?new ButtonBuilder().setCustomId('ticket_delete').setLabel('Ticket törlése').setStyle(ButtonStyle.Danger):new ButtonBuilder().setCustomId('ticket_priority').setLabel('Prioritás').setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId('ticket_unclaim').setLabel('Visszaadás / Unclaim').setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId('ticket_reopen').setLabel('Újranyitás').setStyle(ButtonStyle.Success).setDisabled(status !== 'closed'),
-    new ButtonBuilder().setCustomId('ticket_rate').setLabel('Értékelés').setStyle(ButtonStyle.Secondary).setDisabled(status !== 'closed'||!policy.ratingEnabled),
-    new ButtonBuilder().setCustomId('ticket_sync').setLabel('Javítás').setStyle(ButtonStyle.Secondary)
+    new ButtonBuilder().setCustomId('ticket_delete').setLabel(language==='en'?'Delete ticket':'Ticket törlése').setEmoji('🗑️').setStyle(ButtonStyle.Danger)
   );
 }
 function form(customId, title, inputs) {
@@ -112,7 +107,7 @@ async function handleTicketOperations(interaction, createTicket) {
   }
   const supported = ['ticket_delete','ticket_delete_submit','ticket_claim', 'ticket_unclaim', 'ticket_close', 'ticket_close_confirm', 'ticket_priority', 'ticket_reopen', 'ticket_rate', 'ticket_status', 'ticket_close_submit', 'ticket_priority_submit', 'ticket_rate_submit', 'ticket_sync', 'ticket_pending', 'ticket_assign', 'ticket_assign_submit', 'ticket_note', 'ticket_note_submit', 'ticket_notes', 'ticket_events', 'ticket_manage', 'ticket_reply_select','ticket_rename','ticket_rename_submit','ticket_user_add','ticket_user_remove'];
   if (!supported.includes(id)) return false;
-  if(id==='ticket_delete'){await interaction.showModal(form('ticket_delete_submit','Lezárt ticket törlése',[{id:'value',label:'Megerősítés: írd be, hogy TORLES',max:6}]));return true;}
+  if(id==='ticket_delete'){const hu=getGuildConfig(interaction.guildId).language!=='en';await interaction.showModal(form('ticket_delete_submit',hu?'Ticket törlése':'Delete ticket',[{id:'value',label:hu?'Megerősítés: írd be, hogy TORLES':'Confirmation: type DELETE',max:6}]));return true;}
   if (['ticket_close', 'ticket_close_confirm', 'ticket_priority', 'ticket_rate','ticket_assign','ticket_note','ticket_rename'].includes(id)) {
     // The modal itself exposes no ticket data. Submission rechecks current membership and record access.
     const options = id==='ticket_rename'?['ticket_rename_submit','Ticket átnevezése',[{id:'ticket_new_name',label:'Új csatornanév',max:80}]]
@@ -142,7 +137,7 @@ async function handleTicketOperations(interaction, createTicket) {
       await interaction.editReply('✅ Köszönjük az értékelést.'); return true;
     }
     if (!staff && !(own&&id==='ticket_close_submit'&&policy.allowCreatorClose) && !(own&&id==='ticket_reopen'&&policy.allowCreatorReopen)) throw new Error('Ehhez staff-jogosultság szükséges.');
-    if(id==='ticket_delete_submit'){if(interaction.fields.getTextInputValue('value').trim().toUpperCase()!=='TORLES')throw new Error('A törléshez írd be: TORLES.');const result=await deleteGenericTicket(interaction,ticket);await interaction.editReply(result.warning?'⚠️ '+result.warning:'✅ A ticketcsatorna törölve; az archív előzmény megmaradt.').catch(()=>null);return true;}
+    if(id==='ticket_delete_submit'){const hu=getGuildConfig(interaction.guildId).language!=='en',confirmation=hu?'TORLES':'DELETE';if(interaction.fields.getTextInputValue('value').trim().toUpperCase()!==confirmation)throw new Error(hu?'A törléshez írd be: TORLES.':'Type DELETE to confirm.');const result=await deleteGenericTicket(interaction,ticket);await interaction.editReply(result.warning?'⚠️ '+result.warning:'✅ A ticketcsatorna törölve; az archív előzmény megmaradt.').catch(()=>null);return true;}
     if(id==='ticket_rename_submit') {
       const requested=interaction.fields.getTextInputValue('ticket_new_name').trim();if(!requested)throw new Error('Adj meg csatornanevet.');
       const name=safeChannelName(requested).replace(/^lezart-/,'');await interaction.channel.setName((ticket.status==='closed'?'lezart-':'')+name);
@@ -230,9 +225,9 @@ async function handleTicketOperations(interaction, createTicket) {
 async function deleteGenericTicket(interaction,ticket){return withTicketLease('generic-repair:'+ticket.guild_id+':'+ticket.id,async()=>{
  const {member}=await ticketActor(interaction);if(!isTicketStaff(member,ticket.category))throw new Error('Ticketet csak staff törölhet.');
  const current=(await query('SELECT * FROM nexabot_tickets WHERE id=$1 AND guild_id=$2',[ticket.id,interaction.guildId])).rows[0];
- if(!current||current.channel_id!==interaction.channelId||!['closed','deleting'].includes(current.status))throw new Error('A ticketet törlés előtt le kell zárni.');
+ if(!current||current.channel_id!==interaction.channelId||!['open','pending','closed','deleting'].includes(current.status))throw new Error('A ticket már nem törölhető.');
  await saveTranscript(interaction.channel,{strict:true});
- const reserved=await query("UPDATE nexabot_tickets SET status='deleting',revision=revision+1,updated_by=$1 WHERE id=$2 AND revision=$3 AND status IN('closed','deleting') RETURNING id",[interaction.user.id,current.id,current.revision]);if(!reserved.rowCount)throw new Error('A ticket időközben megváltozott. Frissítsd az állapotot.');
+ const reserved=await query("UPDATE nexabot_tickets SET status='deleting',revision=revision+1,updated_by=$1 WHERE id=$2 AND revision=$3 AND status IN('open','pending','closed','deleting') RETURNING id",[interaction.user.id,current.id,current.revision]);if(!reserved.rowCount)throw new Error('A ticket időközben megváltozott. Frissítsd az állapotot.');
  try{await interaction.channel.delete('NEXA: megerősített staff tickettörlés');}catch(error){if(Number(error.code)!==10003){await query("UPDATE nexabot_tickets SET status='closed',discord_state='failed',revision=revision+1 WHERE id=$1 AND status='deleting'",[current.id]);throw new Error('A csatorna törlése nem sikerült; a ticket megmaradt. '+error.message);}}
  const warnings=[];
  try{await query("UPDATE nexabot_tickets SET status='deleted',discord_state='synced',revision=revision+1 WHERE id=$1",[current.id]);}catch(error){warnings.push('A csatorna törölve; az adatbázis állapotát ellenőrizni kell.');}
@@ -290,9 +285,25 @@ async function handleTicketCommand(interaction){
  if(!customId)return interaction.reply({content:'Ismeretlen ticketművelet.',flags:MessageFlags.Ephemeral});
  return handleTicketOperations({customId,guild:interaction.guild,guildId:interaction.guildId,user:interaction.user,channel:interaction.channel,channelId:interaction.channelId,client:interaction.client,showModal:interaction.showModal?.bind(interaction),deferReply:interaction.deferReply.bind(interaction),editReply:interaction.editReply.bind(interaction),reply:interaction.reply.bind(interaction)});
 }
+async function syncAllTicketMessages(client){
+ const tickets=(await query("SELECT * FROM nexabot_tickets WHERE status IN('open','pending','closed') AND channel_id IS NOT NULL AND control_message_id IS NOT NULL ORDER BY updated_at DESC LIMIT 500")).rows;
+ let checked=0,failed=0;
+ for(const ticket of tickets){
+  try{
+   const guild=client.guilds.cache.get(String(ticket.guild_id));if(!guild)continue;
+   const channel=guild.channels.cache.get(String(ticket.channel_id))||await guild.channels.fetch(String(ticket.channel_id)).catch(()=>null);if(!channel)continue;
+   const message=await channel.messages.fetch(String(ticket.control_message_id)).catch(()=>null);if(!message||message.author?.id!==client.user.id)continue;
+   const config=getGuildConfig(ticket.guild_id),policy=ticketOptions(config.tickets),rows=[ticketControls(config.language,ticket.guild_id),ticketExtraControls(ticket.status,policy,config.language)];
+   await require('./next-design').load(ticket.guild_id);
+   const payload=require('./next-design').ticket(ticket,guild,rows);
+   await message.edit(require('./next-design').prepareEdit(message,payload,ticket.guild_id));checked++;
+  }catch(error){failed++;console.warn('Ticketüzenet-szinkron sikertelen:',ticket.id,error.message);}
+ }
+ return{checked,failed};
+}
 module.exports.buildTicketCommand=buildTicketCommand;module.exports.handleTicketCommand=handleTicketCommand;
 module.exports.handleTicketAutocomplete=handleTicketAutocomplete;
 
-module.exports.withTicketLease=withTicketLease;module.exports.syncGenericTicket=syncGenericTicket;
+module.exports.withTicketLease=withTicketLease;module.exports.syncGenericTicket=syncGenericTicket;module.exports.syncAllTicketMessages=syncAllTicketMessages;
 
 module.exports.deleteGenericTicket=deleteGenericTicket;

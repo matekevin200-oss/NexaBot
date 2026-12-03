@@ -252,7 +252,7 @@ async function createTicketPrepared(interaction,type,details,options) {
     return interaction.editReply('A ticket mentése nem sikerült. Próbáld újra később.');
   }
   let controlMessage;
-  try{await require('./next-design').load(guild.id);controlMessage=await channel.send(require('./next-design').ticket(savedTicket.rows[0],guild,[ticketControls(guildConfig.language,guild.id),ticketExtraControls('open',policy)]));
+  try{await require('./next-design').load(guild.id);controlMessage=await channel.send(require('./next-design').ticket(savedTicket.rows[0],guild,[ticketControls(guildConfig.language,guild.id),ticketExtraControls('open',policy,guildConfig.language)]));
   await dbQuery("UPDATE nexabot_tickets SET control_message_id=$1,discord_state='synced' WHERE channel_id=$2",[controlMessage.id,channel.id]);
   }catch(error){await dbQuery("UPDATE nexabot_tickets SET discord_state='failed' WHERE channel_id=$1",[channel.id]).catch(()=>null);await recordError(error,{command:'ticket_open_controls',guildId:guild.id,userId:interaction.user.id}).catch(()=>null);return interaction.editReply(`A ticket és a kérés mentve van: ${channel}. A vezérlőket a ticket-staff a /ticket javitas paranccsal állíthatja helyre.`);}
   await recordAudit('ticket_open', { actorId: interaction.user.id, guildId: guild.id, targetId: channel.id, metadata: { type } });

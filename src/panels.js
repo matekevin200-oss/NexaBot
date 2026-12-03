@@ -86,10 +86,10 @@ function ticketPanel(customDescription = null, language = 'hu', enabledTypes = n
     other: ['Egyéb ügy', 'Other case', '📨']
   };
   const customTypeMap = new Map(customTypes.map(item => [item.key, item.label]));
-  const typeLabel = type => String(customLabels?.[type] || customTypeMap.get(type) || (defaults[type] ? l(language, defaults[type][0], defaults[type][1]) : type)).slice(0, 100);
+  const typeLabel = type => { const configured=customLabels?.[type]||customTypeMap.get(type); if(defaults[type]&&(!configured||configured===defaults[type][0]||configured===defaults[type][1]))return l(language,defaults[type][0],defaults[type][1]); return String(configured||type).slice(0,100); };
   const typeEmoji = type => defaults[type]?.[2] || '📨';
   const configuredDescription=String(customDescription||'').trim();
-  const isDefaultDescription=!configuredDescription||configuredDescription==='Choose the category of your request. The bot will open a private ticket for you and the assigned staff.'||configuredDescription==='Válaszd ki az ügyed típusát, és az ügyintézőink hamarosan segítenek.';
+  const isDefaultDescription=!configuredDescription||configuredDescription==='Choose the category of your request. The bot will open a private ticket for you and the assigned staff.'||configuredDescription==='Válaszd ki az ügyed típusát, és az ügyintézőink hamarosan segítenek.'||configuredDescription==='Choose the category of your request. Our staff will help you as soon as possible.';
   const description=(isDefaultDescription
     ? l(language,'Kattints az alábbi gombra, és írd le röviden az ügyedet.','Click the button below and briefly describe your request.')
     : configuredDescription).slice(0,4000);
@@ -249,13 +249,7 @@ function unbanPicker(bans) {
 }
 
 function ticketControls(language = 'hu',guildId=null) {
- const s=require('./next-design').get(guildId);return row(
-  new ButtonBuilder().setCustomId('ticket_claim').setLabel(s.claim||l(language,'Átvétel','Claim')).setStyle(ButtonStyle.Primary),
-  new ButtonBuilder().setCustomId('ticket_assign').setLabel(s.transfer||l(language,'Átadás','Assign')).setStyle(ButtonStyle.Secondary),
-  new ButtonBuilder().setCustomId('ticket_manage').setLabel(s.participant||l(language,'Résztvevők','Participants')).setStyle(ButtonStyle.Secondary),
-  new ButtonBuilder().setCustomId('ticket_transcript').setLabel('Transcript').setStyle(ButtonStyle.Secondary),
-  new ButtonBuilder().setCustomId('ticket_close').setLabel(s.close||l(language,'Lezárás','Close')).setStyle(ButtonStyle.Danger)
- );
+ return row(new ButtonBuilder().setCustomId('ticket_claim').setLabel('Claim').setStyle(ButtonStyle.Primary));
 }
 
 function ticketManagement(language = 'hu') {

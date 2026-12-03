@@ -246,6 +246,9 @@ client.once(Events.ClientReady, async (readyClient) => {
     await require('./dashboard').syncAllTicketPanels(readyClient).then(({ checked, failed }) => {
       console.log(`Ticketpanelek megjelenésének szinkronja: ${checked} szerver ellenőrizve, ${failed} hibás.`);
     }).catch((error) => recordError(error, { command: 'ticket_panel_sync_all' }));
+    await require('./ticket-operations').syncAllTicketMessages(readyClient).then(({ checked, failed }) => {
+      console.log(`Aktív ticketüzenetek szinkronja: ${checked} frissítve, ${failed} hibás.`);
+    }).catch((error) => recordError(error, { command: 'ticket_message_sync_all' }));
     await require('./amsz-setup').run(readyClient).then((result) => {
       if (result?.completed) console.log(`AMSZ teljes mentőszolgálati szerverbeállítása kész: ${JSON.stringify(result.report)}`);
       else if (result?.skipped) console.log(`AMSZ beállítás kihagyva: ${result.reason}`);
