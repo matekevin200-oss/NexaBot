@@ -92,6 +92,7 @@ async function registerCommands(readyClient) {
         buildSecurityCommand(),
         buildAiCommand(),
         buildShiftCommand(),
+        require('./emergency-hamburg-discord').buildCommand(),
         buildHelpCommand(),
         buildTicketCommand(),
         buildChronoGuardCommand(),
@@ -187,6 +188,7 @@ async function registerCommands(readyClient) {
 
 client.once(Events.ClientReady, async (readyClient) => {
   networkReminders = require('./network-events').startReminders(readyClient);
+  hamburgReports = require('./emergency-hamburg-reports').startReports(readyClient);
   require('./voice-rooms').restore(readyClient).catch((error) => console.error('Hangszobák visszaállítása sikertelen:', error));
   const updatePresence = () => {
     const users = readyClient.guilds.cache.reduce((sum, guild) => sum + Number(guild.memberCount || 0), 0);
@@ -302,6 +304,7 @@ let engagementJobs = null;
 let chronoGuardJobs = null;
 let rewindJobs = null;
 let networkReminders = null;
+let hamburgReports = null;
 let stopping = false;
 let restartRequested = false;
 
@@ -330,6 +333,7 @@ async function terminate(code, reason) {
   chronoGuardJobs?.stop();
   rewindJobs?.stop();
   networkReminders?.stop();
+  hamburgReports?.stop();
   runtimeSupervisor?.stop();
   client.destroy();
   const forcedExit = setTimeout(() => process.exit(code), 5_000);

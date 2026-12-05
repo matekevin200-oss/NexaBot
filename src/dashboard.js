@@ -120,6 +120,7 @@ const {assets:mdtWebAssets}=require('./mdt-web-assets');
 const oauthStates = new Map();
 const SESSION_AGE_MS = 12 * 60 * 60 * 1000;
 const MAX_BODY_BYTES = 100_000;
+const HAMBURG_PAGE = /^\/dashboard\/guild\/\d{16,22}\/emergency-hamburg$/;
 const requestWindows = new Map();
 const sessionSigningKey = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 
@@ -4210,6 +4211,7 @@ body.nexa-settings-page .guild-console .settings>section .switch>input:disabled{
       <a class="guild-console-action" href="/billing?guild=${guildId}">${en ? 'Subscription' : 'Előfizetés'}</a>
       ${options.showBtk ? `<a class="guild-console-action" href="/dashboard/guild/${guildId}/btk">BTK</a>` : ''}
       <a class="guild-console-action" href="/dashboard/guild/${guildId}/network/mirror">NEXA MIRROR</a>
+      <a class="guild-console-action" href="/dashboard/guild/${guildId}/emergency-hamburg">Emergency Hamburg</a>
       ${session.user.id === guild.ownerId ? `<a class="guild-console-action" href="/dashboard/guild/${guildId}/rewind">NEXA REWIND</a>
         <a class="guild-console-action" href="/dashboard/guild/${guildId}/discover">NEXA Discover</a>
         <a class="guild-console-action" href="/dashboard/guild/${guildId}/network/events">${en ? 'Events' : 'Események'}</a>
@@ -4823,7 +4825,8 @@ async function handleRequest(client, request, response, healthProvider = null) {
     if(mdtFlow&&!/^[a-zA-Z0-9_-]{32}$/.test(mdtFlow))return sendJson(response,400,{error:'Érvénytelen MDT-belépési folyamat.'});
     for(const[key,value]of oauthStates)if((typeof value==='object'?value.expiresAt:value)<Date.now())oauthStates.delete(key);
     const returnTo=url.searchParams.get('returnTo')||'';
-    oauthStates.set(state, {expiresAt:Date.now() + 10 * 60 * 1000,mdtFlow:mdtFlow||null,returnTo:/^(?:\/helpdesk(?:\/\d{16,22}(?:\/\d{1,19})?)?|\/case\/\d{16,22}\/\d{1,19}|\/network\/events\/[a-f0-9]{16})$/.test(returnTo)?returnTo:null});
+    const canReturn = HAMBURG_PAGE.test(returnTo) || /^(?:\/helpdesk(?:\/\d{16,22}(?:\/\d{1,19})?)?|\/case\/\d{16,22}\/\d{1,19}|\/network\/events\/[a-f0-9]{16})$/.test(returnTo);
+    oauthStates.set(state, {expiresAt:Date.now() + 10 * 60 * 1000,mdtFlow:mdtFlow||null,returnTo:canReturn?returnTo:null});
     const authorize = new URL('https://discord.com/oauth2/authorize');
     authorize.search = new URLSearchParams({
       client_id: process.env.CLIENT_ID,
@@ -4863,7 +4866,9 @@ async function handleRequest(client, request, response, healthProvider = null) {
     if (sid) sessions.delete(sid);
     return redirect(response, '/', sessionCookie('', 0));
   }
-  if ((url.pathname.startsWith('/dashboard') || url.pathname.startsWith('/owner') || url.pathname.startsWith('/billing') || url.pathname.startsWith('/support') || url.pathname.startsWith('/notifications') || url.pathname.startsWith('/profile')) && !session) return redirect(response, '/login');
+  if ((url.pathname.startsWith('/dashboard') || url.pathname.startsWith('/owner') || url.pathname.startsWith('/billing') || url.pathname.startsWith('/support') || url.pathname.startsWith('/notifications') || url.pathname.startsWith('/profile')) && !session) {
+    return redirect(response, HAMBURG_PAGE.test(url.pathname) ? `/login?returnTo=${encodeURIComponent(url.pathname)}` : '/login');
+  }
   const networkHelpers = {
     sendHtml: (res, code, body, headers = {}) => sendHtml(res, code, body, { ...publicLanguageHeaders(url), ...headers }),
     sendJson, readBody, redirect, errorPage, escapeHtml,
@@ -4877,6 +4882,7 @@ async function handleRequest(client, request, response, healthProvider = null) {
   if (await require('./network-events').route(client, request, response, url, session, networkHelpers)) return;
   if (await require('./network-mirror').route(client, request, response, url, session, networkHelpers)) return;
   if (await require('./network-partner').handlePartnerStudioRequest(client, request, response, url, session, networkHelpers)) return;
+  if (HAMBURG_PAGE.test(url.pathname) && await require('./emergency-hamburg-web').route(client, request, response, url, session, networkHelpers)) return;
   const caseEntry=url.pathname.match(/^\/case\/(\d{16,22})\/(\d{1,19})$/);if(caseEntry){if(!session)return redirect(response,'/login?returnTo='+encodeURIComponent(url.pathname));try{if(request.method!=='GET')return sendHtml(response,405,errorPage('Method not allowed','Use GET.',session));const guild=client.guilds.cache.get(caseEntry[1]);if(!guild)throw Object.assign(new Error('Server unavailable'),{status:404});await require('./platform-core').member(guild,session.user.id);const ticket=(await require('./platform-core').query('SELECT owner_id FROM nexabot_tickets WHERE guild_id=$1 AND id=$2',[guild.id,caseEntry[2]])).rows[0];if(!ticket)throw Object.assign(new Error('Ticket not found'),{status:404});if(ticket.owner_id===session.user.id)return redirect(response,'/helpdesk/'+guild.id+'/'+caseEntry[2]);await require('./platform-tickets').get(guild,session.user.id,caseEntry[2]);return redirect(response,'/dashboard/guild/'+guild.id+'/operations/tickets/'+caseEntry[2]);}catch(error){return sendHtml(response,error.status||503,errorPage('NEXA case',error.status?error.message:'Case unavailable.',session));}}
   if(await require('./next-community-web').route(client,request,response,url,session,{sendHtml,readBody,redirect,layout,errorPage}))return;
   if(url.pathname==='/owner/templates'&&await require('./next-marketplace').route(client,request,response,url,session,{sendHtml,readBody,redirect,layout,errorPage}))return;

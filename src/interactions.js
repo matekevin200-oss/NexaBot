@@ -1325,6 +1325,11 @@ async function handleInteraction(interaction) {
     if(String(interaction.customId||'').startsWith('n5:'))return await require('./next-discord').handle(interaction);
     if ((interaction.isButton() || interaction.isModalSubmit() || interaction.isStringSelectMenu()) && String(interaction.customId || '').startsWith('nexa_music:')) return await require('./music').handleMusicComponent(interaction);
     if ((interaction.isStringSelectMenu() || interaction.isModalSubmit()) && String(interaction.customId || '').startsWith('nexa_update:')) return await require('./update-announcements').handleComponent(interaction);
+    const hamburg = require('./emergency-hamburg-discord');
+    if (((interaction.isChatInputCommand() || interaction.isAutocomplete()) && interaction.commandName === hamburg.COMMAND)
+      || (interaction.isButton() && interaction.customId.startsWith('eh:duty:'))) {
+      return await hamburg.handleInteraction(interaction);
+    }
     if (interaction.isChatInputCommand()) { await require('./platform-moderation').commandAccess(interaction);if(await require('./next-commands').handle(interaction))return;return await handleCommand(interaction); }
     if ((interaction.isButton() || interaction.isModalSubmit() || interaction.isStringSelectMenu()) && String(interaction.customId || '').startsWith('eco:')) return await interaction.reply({ content: 'Ez a funkció már nem érhető el.', flags: require('discord.js').MessageFlags.Ephemeral });
     if(interaction.isButton()&&['platform_mod_pause','platform_mod_resume'].includes(interaction.customId))return require('./platform-moderation').panel(interaction);

@@ -41,6 +41,11 @@ src/network-discover.js
 src/network-events.js
 src/network-mirror.js
 src/network-partner.js
+src/emergency-hamburg.js
+src/emergency-hamburg-duty.js
+src/emergency-hamburg-reports.js
+src/emergency-hamburg-discord.js
+src/emergency-hamburg-web.js
 src/help.js
 src/i18n.js
 src/support-moderation.js
