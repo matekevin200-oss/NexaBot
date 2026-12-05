@@ -89,7 +89,11 @@ const SCOPED_STYLE = `<style>
 .network-discover label:not(.discover-confirm){display:grid;gap:5px}
 .network-discover input,.network-discover select,.network-discover textarea{width:100%;min-width:0}
 .network-discover input[type=checkbox]{width:auto;margin:0}
-.network-discover .discover-filters{grid-template-columns:repeat(3,minmax(0,1fr))}
+.network-discover .discover-filters{grid-template-columns:minmax(0,1fr) auto}
+.network-discover .discover-filters .discover-actions{margin-top:0}
+.network-discover .discover-advanced{grid-column:1/-1;border-top:1px solid #334463;padding-top:8px;min-width:0}
+.network-discover .discover-advanced summary{width:fit-content;padding:6px 0;cursor:pointer;color:#c5d3f0}
+.network-discover .discover-advanced .discover-fields{margin-top:8px;grid-template-columns:repeat(3,minmax(0,1fr))}
 .network-discover .discover-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}
 .network-discover .discover-actions :is(a,button){min-height:44px}
 .network-discover .discover-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
@@ -110,7 +114,7 @@ const SCOPED_STYLE = `<style>
 .network-discover .discover-url{padding:7px 9px;border:1px solid #455579;border-radius:8px;overflow-wrap:anywhere}
 .network-discover .discover-section{display:grid;gap:10px}
 @media(max-width:940px){.network-discover .discover-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:650px){.network-discover .discover-grid,.network-discover .discover-filters,.network-discover .discover-fields{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:650px){.network-discover .discover-grid,.network-discover .discover-fields,.network-discover .discover-advanced .discover-fields{grid-template-columns:minmax(0,1fr)}}
 </style>`;
 
 function publicGuildAllowed(client, guildId) {
@@ -330,12 +334,14 @@ async function directoryPage(client, url, context) {
   const eventGuildIds = hasFilters
     ? (await findListings(client, filters)).map(listing => listing.guild_id)
     : undefined;
+  const advancedActive = Object.entries(filters).some(([key, value]) => key !== 'q' && value);
   const events = await require('./network-events').upcomingForDiscover(client, { guildIds: eventGuildIds, query: filters.event, limit: 6 });
   const resultCards = listings.map(listing => `<article class="discover-panel discover-card">
     ${coverMarkup(listing, esc)}
     <div class="discover-identity">${iconMarkup(client, listing, esc)}<h3><a href="${localizedPath(`/discover/server/${listing.slug}`, language)}">${esc(listing.display_name)}</a></h3></div>
     ${listing.description ? `<p>${esc(listing.description.slice(0, 170))}${listing.description.length > 170 ? '…' : ''}</p>` : ''}
     ${profileTags(client, listing, context)}
+    ${publicInvite(listing) ? `<div class="discover-actions"><a class="btn secondary" href="${localizedPath(`/discover/server/${listing.slug}/join`, language)}">${t('Join on Discord', 'Csatlakozás Discordon')}</a></div>` : ''}
   </article>`).join('');
   const eventCards = events.map(event => `<article class="discover-panel discover-card">
     <h3><a href="${localizedPath(`/network/events/${event.slug}`, language)}">${esc(event.title)}</a></h3>
@@ -345,15 +351,22 @@ async function directoryPage(client, url, context) {
   <form class="discover-filters discover-panel" action="/discover">
     <input type="hidden" name="lang" value="${language}">
     <label>${t('Server name or description', 'Szerver neve vagy leírása')}<input type="search" name="q" maxlength="80" value="${esc(filters.q)}"></label>
-    <label>${t('Game', 'Játék')}<input type="search" name="game" maxlength="80" value="${esc(filters.game)}"></label>
-    <label>${t('Category', 'Kategória')}<select name="category">${optionList(CATEGORY_OPTIONS, filters.category, hu, t('All categories', 'Minden kategória'))}</select></label>
-    <label>${t('Community language', 'Közösség nyelve')}<select name="language">${optionList(LANGUAGE_OPTIONS, filters.language, hu, t('All languages', 'Minden nyelv'))}</select></label>
-    <label>${t('Profile type', 'Profil típusa')}<select name="type">${optionList(TYPE_OPTIONS, filters.type, hu, t('All types', 'Minden típus'))}</select></label>
-    <label>${t('Upcoming event name', 'Közelgő esemény neve')}<input type="search" name="event" maxlength="80" value="${esc(filters.event)}"></label>
-    <label class="discover-confirm"><input type="checkbox" name="upcoming" value="1"${filters.upcoming ? ' checked' : ''}>${t('Only communities with upcoming events', 'Csak közelgő eseményt hirdető közösségek')}</label>
-    <div class="discover-actions"><button class="btn primary" type="submit">${t('Filter', 'Szűrés')}</button>${hasFilters ? `<a href="${localizedPath('/discover', language)}">${t('Clear filters', 'Szűrők törlése')}</a>` : ''}</div>
+    <div class="discover-actions"><button class="btn primary" type="submit">${t('Search', 'Keresés')}</button></div>
+    <details class="discover-advanced"${advancedActive ? ' open' : ''}>
+      <summary>${t('More filters', 'További szűrők')}</summary>
+      <div class="discover-fields">
+        <label>${t('Game', 'Játék')}<input type="search" name="game" maxlength="80" value="${esc(filters.game)}"></label>
+        <label>${t('Category', 'Kategória')}<select name="category">${optionList(CATEGORY_OPTIONS, filters.category, hu, t('All categories', 'Minden kategória'))}</select></label>
+        <label>${t('Community language', 'Közösség nyelve')}<select name="language">${optionList(LANGUAGE_OPTIONS, filters.language, hu, t('All languages', 'Minden nyelv'))}</select></label>
+        <label>${t('Profile type', 'Profil típusa')}<select name="type">${optionList(TYPE_OPTIONS, filters.type, hu, t('All types', 'Minden típus'))}</select></label>
+        <label>${t('Upcoming event name', 'Közelgő esemény neve')}<input type="search" name="event" maxlength="80" value="${esc(filters.event)}"></label>
+        <label class="discover-confirm"><input type="checkbox" name="upcoming" value="1"${filters.upcoming ? ' checked' : ''}>${t('Only communities with upcoming events', 'Csak közelgő eseményt hirdető közösségek')}</label>
+        <div class="discover-actions discover-span"><button class="btn primary" type="submit">${t('Apply filters', 'Szűrők alkalmazása')}</button></div>
+      </div>
+    </details>
+    ${hasFilters ? `<a class="discover-span" href="${localizedPath('/discover', language)}">${t('Clear filters', 'Szűrők törlése')}</a>` : ''}
   </form>
-  <section class="discover-section"><h2>${t('Community profiles', 'Közösségi profilok')}</h2>${resultCards ? `<div class="discover-grid">${resultCards}</div>` : `<p class="muted">${t('No public profiles match these filters.', 'Egyetlen nyilvános profil sem felel meg a szűrőknek.')}</p>`}
+  <section class="discover-section"><h2>${t('Community profiles', 'Közösségi profilok')}</h2>${resultCards ? `<div class="discover-grid">${resultCards}</div>` : `<p class="muted">${hasFilters ? t('No public profiles match these filters.', 'Egyetlen nyilvános profil sem felel meg a szűrőknek.') : t('No communities have published a profile yet.', 'Még nincs közzétett közösségi profil.')}</p>`}
     ${page > 1 || rows.length > PROFILE_PAGE_SIZE ? `<nav class="discover-actions" aria-label="${t('Profile pages', 'Profiloldalak')}">
       ${page > 1 ? `<a class="btn secondary" href="${esc(discoverPageHref(filters, language, page - 1))}">${t('Previous', 'Előző')}</a>` : ''}
       ${rows.length > PROFILE_PAGE_SIZE ? `<a class="btn secondary" href="${esc(discoverPageHref(filters, language, page + 1))}">${t('Next', 'Következő')}</a>` : ''}
