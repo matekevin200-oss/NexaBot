@@ -31,6 +31,12 @@ const TYPE_OPTIONS = [
 ];
 
 const SCHEMA = `
+CREATE TABLE IF NOT EXISTS nexabot_home_servers (
+  guild_id TEXT PRIMARY KEY,
+  invite_code TEXT NOT NULL,
+  expires_at TIMESTAMPTZ,
+  published_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 CREATE TABLE IF NOT EXISTS nexabot_network_profiles (
   guild_id TEXT PRIMARY KEY,
   publication_owner_id TEXT NOT NULL,
@@ -793,4 +799,4 @@ async function route(client, request, response, url, session, helpers) {
   return true;
 }
 
-module.exports = { SCHEMA, route, publicGuildAllowed, publicListing, shareMetadata };
+module.exports = { SCHEMA, route, inviteCode, publicGuildAllowed, publicListing, shareMetadata };

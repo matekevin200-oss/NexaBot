@@ -452,6 +452,40 @@ async function submitBillingForm(form,event){
     form.dataset.submitting='0';button.disabled=false;button.classList.remove('is-loading');button.textContent=original;billingError(form,message);toast(message,'warn',8000);
   }finally{clearTimeout(timeout);}
 }
+function wireServerCarousel(){
+  const root=qs('[data-server-carousel]');
+  if(!root)return;
+  const slides=qsa('[data-server-slide]',root);
+  if(slides.length<2)return;
+  const controls=qs('[data-server-controls]',root);
+  const viewport=qs('[data-server-slides]',root);
+  const toggle=qs('[data-server-toggle]',root);
+  const counter=qs('[data-server-count]',root);
+  const motion=window.matchMedia('(prefers-reduced-motion: reduce)');
+  let index=0,playing=!motion.matches,timer;
+  const show=(next)=>{
+    index=(next+slides.length)%slides.length;
+    slides.forEach((slide,position)=>{slide.hidden=position!==index;});
+    counter.textContent=(index+1)+' / '+slides.length;
+  };
+  const rotation=()=>{
+    clearInterval(timer);
+    viewport.setAttribute('aria-live',playing?'off':'polite');
+    toggle.textContent=playing?toggle.dataset.pause:toggle.dataset.play;
+    if(playing&&!document.hidden)timer=setInterval(()=>show(index+1),6500);
+  };
+  const pause=()=>{playing=false;rotation();};
+  qs('[data-server-prev]',root).addEventListener('click',()=>{pause();show(index-1);});
+  qs('[data-server-next]',root).addEventListener('click',()=>{pause();show(index+1);});
+  toggle.addEventListener('click',()=>{playing=!playing;rotation();});
+  root.addEventListener('focusin',(event)=>{if(event.target!==toggle)pause();});
+  root.addEventListener('mouseenter',pause);
+  document.addEventListener('visibilitychange',rotation);
+  motion.addEventListener?.('change',()=>{if(motion.matches)pause();});
+  controls.hidden=false;
+  show(0);
+  rotation();
+}
 function wireHomeDemo(){
   const demo=qs('[data-home-demo]');
   if(!demo)return;
@@ -464,7 +498,7 @@ function wireHomeDemo(){
     });
   }
 }
-document.addEventListener('DOMContentLoaded',()=>{markNavigation();focusRequestedField();wireSidebar();wireHomeDemo();wireModuleStates();wireBtkSearch();qsa('form[data-smart-settings]').forEach((form)=>{wireDraft(form);form.addEventListener('submit',(event)=>{if(!validateSettings(form)){event.preventDefault();return;}const state=qs('[data-draft-state]',form);if(state){state.textContent=document.documentElement.lang==='hu'?'Mentés…':'Saving…';state.classList.remove('unsaved');}});});wireTicketPanelTypes();wireTicketDefaults();qsa('form[data-billing-form]').forEach((form)=>form.addEventListener('submit',(event)=>submitBillingForm(form,event)));if(new URLSearchParams(location.search).get('saved')==='1')toast(document.documentElement.lang==='hu'?'A beállítások sikeresen mentve.':'Settings saved successfully.','success');qsa('[data-live-support]').forEach((root)=>{refreshSupport(root);setInterval(()=>refreshSupport(root),1800);});});
+document.addEventListener('DOMContentLoaded',()=>{markNavigation();focusRequestedField();wireSidebar();wireHomeDemo();wireServerCarousel();wireModuleStates();wireBtkSearch();qsa('form[data-smart-settings]').forEach((form)=>{wireDraft(form);form.addEventListener('submit',(event)=>{if(!validateSettings(form)){event.preventDefault();return;}const state=qs('[data-draft-state]',form);if(state){state.textContent=document.documentElement.lang==='hu'?'Mentés…':'Saving…';state.classList.remove('unsaved');}});});wireTicketPanelTypes();wireTicketDefaults();qsa('form[data-billing-form]').forEach((form)=>form.addEventListener('submit',(event)=>submitBillingForm(form,event)));if(new URLSearchParams(location.search).get('saved')==='1')toast(document.documentElement.lang==='hu'?'A beállítások sikeresen mentve.':'Settings saved successfully.','success');qsa('[data-live-support]').forEach((root)=>{refreshSupport(root);setInterval(()=>refreshSupport(root),1800);});});
 window.addEventListener('hashchange',markNavigation);
 })();`;
 }
@@ -1905,7 +1939,7 @@ function compactNumber(value, language) {
   }).format(Number(value) || 0);
 }
 
-function landing(client, session, language = 'hu') {
+function landing(client, session, language = 'hu', promoted = []) {
   const en = language === 'en';
   const t = (english, hungarian) => en ? english : hungarian;
   const settings = getOwnerSettings();
@@ -1969,6 +2003,7 @@ function landing(client, session, language = 'hu') {
     <div class="start-actions"><a class="start-button start-primary" href="/discover?lang=${language}">NEXA Discover</a>
       <a class="start-button start-secondary" href="/network/events?lang=${language}">${t('Events calendar', 'Eseménynaptár')}</a></div>
   </section>
+  ${require('./home-servers').carousel(promoted, language, escapeHtml)}
   <section class="start-section" id="features" aria-labelledby="start-features-title">
     <header class="start-section-head">
       <h2 id="start-features-title">${t('What you can manage', 'Mit kezelhetsz a NEXA-val?')}</h2>
@@ -2925,7 +2960,7 @@ ${ownerManagement}
   ] : [
     ['overview', 'Áttekintés'], ['servers', 'Szervereim'], ['activity', 'NEXA-aktivitás']
   ];
-  const nav = `<nav class="owner-workspace-nav" aria-label="Owner Center">${navItems.map(([key, label]) => `<a${view === key ? ' class="active" aria-current="page"' : ''} href="/owner?view=${key}">${label}</a>`).join('')}</nav>`;
+  const nav = `<nav class="owner-workspace-nav" aria-label="Owner Center">${navItems.map(([key, label]) => `<a${view === key ? ' class="active" aria-current="page"' : ''} href="/owner?view=${key}">${label}</a>`).join('')}${primaryOwner ? '<a href="/owner/home-servers">Szerverhirdetések</a>' : ''}</nav>`;
   const notice = saved ? '<div class="notice">A tulajdonosi beállítás mentve.</div>' : '';
   const heading = view === 'overview' && (session.user.global_name || session.user.username)
     ? 'Üdvözlünk, ' + escapeHtml(session.user.global_name || session.user.username)
@@ -3049,6 +3084,7 @@ ${ownerManagement}
       ['▤', 'Szerverhálózat', '/owner?view=servers'],
       ...(primaryOwner ? [
         ['◈', 'Rendszerfelügyelet', '/owner?view=system'],
+        ['◇', 'Kezdőlapi szerverhirdetések', '/owner/home-servers'],
         ['◇', 'Csomagok és számlázás', '/owner?view=plans']
       ] : [['⊞', 'Normál vezérlőpult', '/dashboard']])
     ].map(([icon, label, href]) => `<li><a href="${href}"><span class="owner-hub-icon" aria-hidden="true">${icon}</span><b>${label}</b><span aria-hidden="true">→</span></a></li>`).join('');
@@ -4764,7 +4800,13 @@ async function handleRequest(client, request, response, healthProvider = null) {
     return sendJson(response, current.healthy ? 200 : 503, safeHealth);
   }
   if (!rateAllowed(request)) return sendHtml(response, 429, errorPage('Túl sok kérés', 'Várj egy percet, majd próbáld újra.', session));
-  if (request.method === 'GET' && url.pathname === '/') return sendHtml(response, 200, landing(client, session, publicLanguage(url, request)), publicLanguageHeaders(url));
+  if (request.method === 'GET' && url.pathname === '/') {
+    const promoted = await require('./home-servers').list(client).catch((error) => {
+      recordError(error, { command: 'home_server_list' }).catch(() => null);
+      return [];
+    });
+    return sendHtml(response, 200, landing(client, session, publicLanguage(url, request), promoted), publicLanguageHeaders(url));
+  }
   if (request.method === 'GET' && url.pathname === '/platform') return sendHtml(response, 200, publicInfoPage('platform', session, publicLanguage(url, request)), publicLanguageHeaders(url));
   if (request.method === 'GET' && url.pathname === '/commands') return sendHtml(response, 200, publicInfoPage('commands', session, publicLanguage(url, request)), publicLanguageHeaders(url));
   if (request.method === 'GET' && url.pathname === '/pricing') return redirect(response, `/subscriptions${url.search || ''}`, null, 301);
@@ -4829,6 +4871,7 @@ async function handleRequest(client, request, response, healthProvider = null) {
     guildHiddenFromUser, ownerCanSeeGuild, userCanManageGuild, planName,
     pageLanguage: url.searchParams.has('lang') ? publicLanguage(url, request) : session?.language || publicLanguage(url, request)
   };
+  if (await require('./home-servers').route(client, request, response, url, session, networkHelpers)) return;
   if (await require('./network-owner').route(client, request, response, url, session, networkHelpers)) return;
   if (await require('./network-discover').route(client, request, response, url, session, networkHelpers)) return;
   if (await require('./network-events').route(client, request, response, url, session, networkHelpers)) return;
