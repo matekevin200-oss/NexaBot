@@ -31,6 +31,16 @@ CREATE TABLE IF NOT EXISTS nexabot_btk_panels(
   message_id TEXT NOT NULL,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+CREATE TABLE IF NOT EXISTS nexabot_btk_installations(
+  guild_id TEXT PRIMARY KEY
+);
+-- Keep installation scope after removing old public panel messages.
+INSERT INTO nexabot_btk_installations(guild_id)
+SELECT guild_id FROM nexabot_btk_panels
+UNION
+SELECT guild_id FROM nexabot_audit_logs
+WHERE action='btk_panel_published' AND guild_id IS NOT NULL AND target_id IS NOT NULL
+ON CONFLICT(guild_id) DO NOTHING;
 CREATE TABLE IF NOT EXISTS nexabot_btk_calculations(
   id UUID PRIMARY KEY,
   guild_id TEXT NOT NULL,

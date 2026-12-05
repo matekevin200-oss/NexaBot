@@ -68,6 +68,11 @@ async function getSettings(guildId) {
   return mergeSettings(row?.settings);
 }
 
+async function isInstalled(guildId) {
+  const result = await query('SELECT 1 FROM nexabot_btk_installations WHERE guild_id=$1', [String(guildId)]);
+  return result.rows.length > 0;
+}
+
 async function saveSettings(guildId, actorId, patch) {
   const current = await getSettings(guildId);
   const next = mergeSettings({ ...current, ...patch, roles: { ...current.roles, ...(patch.roles || {}) } });
@@ -83,6 +88,7 @@ function can(interaction) {
 
 async function requireAccess(interaction) {
   if (!can(interaction)) fail('A BTK a NexaBot tulajdonosának érhető el.', 403);
+  if (!await isInstalled(interaction.guildId)) fail('Ezen a szerveren korábban nem lett BTK-panel közzétéve.', 403);
   const settings = await getSettings(interaction.guildId);
   if (!settings.enabled) fail('A BTK-modul ezen a Discord-szerveren ki van kapcsolva.', 403);
   return settings;
@@ -162,6 +168,8 @@ async function showPanel(interaction) {
 
 async function removePublishedMessages(client) {
   if (!isPersistentStore()) return;
+  const installed = await query('SELECT COUNT(*)::int AS total FROM nexabot_btk_installations WHERE guild_id=ANY($1::text[])', [[...client.guilds.cache.keys()]]);
+  console.log(`BTK telepítési kör: ${installed.rows[0].total} csatlakozott szerver korábban közzétett panellel.`);
   const rows = (await query(`SELECT guild_id,channel_id,message_id,NULL AS case_id FROM nexabot_btk_panels
     UNION ALL SELECT guild_id,report_channel_id,report_message_id,id FROM nexabot_btk_sentences
     WHERE report_channel_id IS NOT NULL AND report_message_id IS NOT NULL`)).rows;
@@ -467,4 +475,4 @@ async function restoreArticleVersion(guildId, actorId, paragraph, version, reaso
   return saveArticle(guildId, actorId, { ...snapshot, number: Number(paragraph), active: true }, reason || `Visszaállítás a ${version}. verzióból`);
 }
 
-module.exports = { DATA, openPanel, handleButton, handleModal, removePublishedMessages, getArticles, getArticle, getSettings, saveSettings, saveArticle, restoreArticleVersion, seedCanonicalDataset };
+module.exports = { DATA, openPanel, handleButton, handleModal, removePublishedMessages, isInstalled, getArticles, getArticle, getSettings, saveSettings, saveArticle, restoreArticleVersion, seedCanonicalDataset };

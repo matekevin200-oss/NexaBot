@@ -126,12 +126,22 @@ async function route(client, request, response, url, session, helpers) {
   }
   const guild = match ? client.guilds.cache.get(match[1]) : null;
   if (match && !guild) return helpers.sendHtml(response, 404, helpers.errorPage('Szerver nem található', 'A bot nem érhető el ezen a szerveren.', session));
+  if (guild) {
+    try {
+      if (!await btk.isInstalled(guild.id)) {
+        return helpers.sendHtml(response, 404, helpers.errorPage('BTK', 'Ezen a szerveren korábban nem lett BTK-panel közzétéve.', session));
+      }
+    } catch (error) {
+      return helpers.sendHtml(response, 503, helpers.errorPage('BTK', error.message, session));
+    }
+  }
   await handle(request, response, url, session, helpers, guild, ownerRoute);
   return true;
 }
 
-function canShow(guild, session) {
-  return Boolean(guild && isBotOwner(session?.user?.id));
+async function canShow(guild, session) {
+  if (!guild || !isBotOwner(session?.user?.id)) return false;
+  return btk.isInstalled(guild.id).catch(() => false);
 }
 
 module.exports = { route, canShow };
