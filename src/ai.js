@@ -191,7 +191,7 @@ function buildAiCommand() {
     .setDMPermission(false)
     .addSubcommand((subcommand) => subcommand
       .setName('panel')
-      .setDescription('Személyes Nexa-panel megnyitása.'))
+      .setDescription('A BTK-panel kihelyezése az aktuális csatornába.'))
     .addSubcommand((subcommand) => subcommand
       .setName('kerdes')
       .setDescription('Kérdezz a Nexa AI-tól.')

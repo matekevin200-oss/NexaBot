@@ -1,7 +1,7 @@
 'use strict';
 
 const crypto = require('node:crypto');
-const { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, MessageFlags, ModalBuilder, StringSelectMenuBuilder, TextInputBuilder, TextInputStyle } = require('discord.js');
+const { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, MessageFlags, ModalBuilder, PermissionFlagsBits, StringSelectMenuBuilder, TextInputBuilder, TextInputStyle } = require('discord.js');
 const { dbQuery, isPersistentStore, isBotOwner } = require('./config');
 const { recordAudit, recordError } = require('./telemetry');
 const { CATEGORIES, validateDataset, searchArticles, calculatePenalty, formatDuration } = require('./btk-core');
@@ -82,16 +82,27 @@ async function saveSettings(guildId, actorId, patch) {
   return next;
 }
 
-function can(interaction) {
-  return Boolean(interaction.guildId && isBotOwner(interaction.user.id));
+async function publishedPanel(guildId) {
+  return (await query('SELECT channel_id,message_id FROM nexabot_btk_panels WHERE guild_id=$1', [guildId])).rows[0];
+}
+
+async function enabledSettings(guildId) {
+  const settings = await getSettings(guildId);
+  if (!settings.enabled) fail('A BTK-modul ezen a Discord-szerveren ki van kapcsolva.', 403);
+  return settings;
 }
 
 async function requireAccess(interaction) {
-  if (!can(interaction)) fail('A BTK a NexaBot tulajdonosának érhető el.', 403);
-  if (!await isInstalled(interaction.guildId)) fail('Ezen a szerveren korábban nem lett BTK-panel közzétéve.', 403);
-  const settings = await getSettings(interaction.guildId);
-  if (!settings.enabled) fail('A BTK-modul ezen a Discord-szerveren ki van kapcsolva.', 403);
-  return settings;
+  if (!interaction.guildId || !interaction.memberPermissions?.has(PermissionFlagsBits.ViewChannel)) {
+    fail('Ehhez a BTK-művelethez látnod kell a panel csatornáját.', 403);
+  }
+  const panel = await publishedPanel(interaction.guildId);
+  const message = interaction.message;
+  if (panel?.channel_id !== interaction.channelId ||
+      (message && !message.flags.has(EPHEMERAL) && message.id !== panel.message_id)) {
+    fail('A szerver aktuális BTK-paneljéről indítsd a műveletet.', 403);
+  }
+  return enabledSettings(interaction.guildId);
 }
 
 function formatArticle(article, { compact = false } = {}) {
@@ -147,7 +158,7 @@ async function replySearch(interaction, queryText, category = null, page = 0, fi
   return interaction.reply({ embeds: [resultsEmbed(result.results, queryText || category || '', page, result.total)], components: [resultButtons(id, page, result.total)], flags: EPHEMERAL });
 }
 
-async function showPanel(interaction) {
+function panelPayload() {
   const row1 = new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId('btk:search').setLabel('🔍 Keresés').setStyle(ButtonStyle.Primary),
     new ButtonBuilder().setCustomId('btk:categories').setLabel('📚 Kategóriák').setStyle(ButtonStyle.Secondary),
@@ -159,43 +170,53 @@ async function showPanel(interaction) {
     new ButtonBuilder().setCustomId('btk:rules').setLabel('📖 Szabályzat').setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId('btk:manage').setLabel('⚙️ BTK kezelése').setStyle(ButtonStyle.Secondary)
   );
-  const payload = { embeds: [new EmbedBuilder().setColor(COLOR).setTitle('⚖️ NEXA | BTK Center')
+  return { embeds: [new EmbedBuilder().setColor(COLOR).setTitle('⚖️ NEXA | BTK Center')
     .setDescription('Alföld RP • Egységes Büntető Törvénykönyv 2026\n\nKeresd meg a paragrafusokat, böngéssz kategóriánként, vagy számítsd ki több tétel összesített büntetését. A BTK és az előzmények az adatbázisban tárolódnak.')
     .addFields({ name: 'Tételek', value: `${DATA.articleCount} paragrafus · 0–149. §`, inline: true }, { name: 'Tételenkénti bírságmaximum', value: `${DATA.maxFineEuros.toLocaleString('hu-HU')} €`, inline: true })
     .setFooter({ text: `${DATA.documentId} • ${DATA.version}` })], components: [row1, row2], allowedMentions: { parse: [] } };
-  return interaction.reply({ ...payload, flags: EPHEMERAL });
 }
 
-async function removePublishedMessages(client) {
-  if (!isPersistentStore()) return;
-  const installed = await query('SELECT COUNT(*)::int AS total FROM nexabot_btk_installations WHERE guild_id=ANY($1::text[])', [[...client.guilds.cache.keys()]]);
-  console.log(`BTK telepítési kör: ${installed.rows[0].total} csatlakozott szerver korábban közzétett panellel.`);
-  const rows = (await query(`SELECT guild_id,channel_id,message_id,NULL AS case_id FROM nexabot_btk_panels
-    UNION ALL SELECT guild_id,report_channel_id,report_message_id,id FROM nexabot_btk_sentences
-    WHERE report_channel_id IS NOT NULL AND report_message_id IS NOT NULL`)).rows;
-  for (const row of rows) {
-    const guild = client.guilds.cache.get(String(row.guild_id));
-    if (!guild) continue;
+async function publishPanel(interaction) {
+  const { guild, guildId, channel } = interaction;
+  const previous = await publishedPanel(guildId);
+  const payload = panelPayload();
+  let message;
+  if (previous?.channel_id === channel.id) {
     try {
-      const channel = await guild.channels.fetch(String(row.channel_id));
-      if (channel?.isTextBased()) {
-        const message = await channel.messages.fetch({ message: String(row.message_id), force: true });
-        if (message.author.id === client.user.id) await message.delete();
-      }
+      message = await channel.messages.fetch({ message: previous.message_id, force: true });
     } catch (error) {
-      // Discord reports these codes when the channel or message was already removed.
-      if (![10003, 10008].includes(error.code)) {
-        await recordError(error, { command: 'btk_message_cleanup', guildId: guild.id }).catch(() => null);
-        continue;
-      }
-    }
-    if (row.case_id) {
-      await query('UPDATE nexabot_btk_sentences SET report_message_id=NULL WHERE id=$1 AND report_message_id=$2', [row.case_id, row.message_id]);
-    } else {
-      await query('DELETE FROM nexabot_btk_panels WHERE guild_id=$1 AND channel_id=$2 AND message_id=$3',
-        [row.guild_id, row.channel_id, row.message_id]);
+      if (error.code !== 10008) throw error;
     }
   }
+  if (message?.author.id === interaction.client.user.id) return message.edit(payload);
+
+  const created = await channel.send(payload);
+  try {
+    const saved = await query(`INSERT INTO nexabot_btk_panels(guild_id,channel_id,message_id)
+      VALUES($1,$2,$3) ON CONFLICT(guild_id) DO UPDATE SET
+      channel_id=EXCLUDED.channel_id,message_id=EXCLUDED.message_id,updated_at=NOW()
+      WHERE nexabot_btk_panels.message_id=$4 RETURNING message_id`,
+    [guildId, channel.id, created.id, previous?.message_id || null]);
+    if (!saved.rowCount) fail('A panel közben máshová került. Próbáld újra.', 409);
+  } catch (error) {
+    await created.delete().catch(() => null);
+    throw error;
+  }
+
+  if (previous) {
+    try {
+      const oldChannel = await guild.channels.fetch(previous.channel_id);
+      const oldMessage = await oldChannel?.messages?.fetch(previous.message_id);
+      if (oldMessage?.author.id === interaction.client.user.id) await oldMessage.delete();
+    } catch (error) {
+      if (![10003, 10008].includes(error.code)) {
+        await recordError(error, { command: 'btk_old_panel_cleanup', guildId }).catch(() => null);
+      }
+    }
+  }
+  await recordAudit('btk_panel_published', { guildId, actorId: interaction.user.id, targetId: created.id,
+    metadata: { channelId: channel.id } }).catch(() => null);
+  return created;
 }
 
 async function openSearchModal(interaction) {
@@ -369,17 +390,28 @@ async function showRules(interaction) {
 async function showManagement(interaction, settings) {
   const count = await query('SELECT COUNT(*)::int AS total,COUNT(*) FILTER(WHERE active=TRUE)::int AS active FROM nexabot_btk_articles');
   const embed = new EmbedBuilder().setColor(COLOR).setTitle('⚙️ BTK-kezelés')
-    .setDescription(`**Állapot:** ${settings.enabled ? 'bekapcsolva' : 'kikapcsolva'}\n**Betöltött paragrafusok:** ${count.rows[0]?.active || 0}/150\n**Maximum összesített börtönidő:** ${formatDuration(settings.maxPrisonMinutes)}\n**Büntetési napló:** BTK-előzmények\n\nHozzáférés: a NexaBot tulajdonosa\n\nA jogszabály szövegének kezelése az Owner Center BTK-felületén történik.`);
+    .setDescription(`**Állapot:** ${settings.enabled ? 'bekapcsolva' : 'kikapcsolva'}\n**Betöltött paragrafusok:** ${count.rows[0]?.active || 0}/150\n**Maximum összesített börtönidő:** ${formatDuration(settings.maxPrisonMinutes)}\n**Büntetési napló:** BTK-előzmények\n\nA panelt a csatornát látó tagok használhatják.\n\nA jogszabály szövegének kezelése az Owner Center BTK-felületén történik.`);
   return interaction.reply({ embeds: [embed], flags: EPHEMERAL });
 }
 
 async function openPanel(interaction) {
   try {
-    await requireAccess(interaction);
-    return await showPanel(interaction);
+    if (!interaction.guildId || !isBotOwner(interaction.user.id)) {
+      fail('A BTK-panelt a NexaBot tulajdonosa helyezheti ki.', 403);
+    }
+    if (!interaction.channel?.isSendable?.() || interaction.channel.isThread?.()) {
+      fail('A BTK-panelt egy szervercsatornában helyezd ki.', 400);
+    }
+    await interaction.deferReply({ flags: EPHEMERAL });
+    if (!await isInstalled(interaction.guildId)) fail('Ezen a szerveren korábban nem lett BTK-panel közzétéve.', 403);
+    await enabledSettings(interaction.guildId);
+    const message = await publishPanel(interaction);
+    return interaction.editReply(`✅ A BTK-panel elérhető ebben a csatornában. ${message.url}`);
   } catch (error) {
-    if (!error.status) throw error;
-    return interaction.reply({ content: error.status === 403 && !can(interaction) ? '🔒 Ehhez a panelhez nincs hozzáférésed.' : '❌ ' + error.message, flags: EPHEMERAL });
+    if (!error.status) await recordError(error, { command: 'btk_panel_publish', guildId: interaction.guildId, userId: interaction.user.id }).catch(() => null);
+    const content = error.status ? `❌ ${error.message}` : '❌ A panel kihelyezése nem sikerült. Ellenőrizd a bot csatornajogosultságait.';
+    if (interaction.deferred) return interaction.editReply(content);
+    return interaction.reply({ content, flags: EPHEMERAL });
   }
 }
 
@@ -399,7 +431,10 @@ async function handleButton(interaction) {
       return await replySearch(interaction, '');
     }
     if (action === 'history') return await showHistory(interaction);
-    if (action === 'manage') return await showManagement(interaction, settings);
+    if (action === 'manage') {
+      if (!isBotOwner(interaction.user.id)) fail('A BTK beállításait a NexaBot tulajdonosa kezelheti.', 403);
+      return await showManagement(interaction, settings);
+    }
     if (action === 'rules') return await showRules(interaction);
     if (action === 'page') {
       const result = await searchSession(parts[2], interaction.guildId, interaction.user.id, Number(parts[3]));
@@ -475,4 +510,4 @@ async function restoreArticleVersion(guildId, actorId, paragraph, version, reaso
   return saveArticle(guildId, actorId, { ...snapshot, number: Number(paragraph), active: true }, reason || `Visszaállítás a ${version}. verzióból`);
 }
 
-module.exports = { DATA, openPanel, handleButton, handleModal, removePublishedMessages, isInstalled, getArticles, getArticle, getSettings, saveSettings, saveArticle, restoreArticleVersion, seedCanonicalDataset };
+module.exports = { DATA, openPanel, handleButton, handleModal, isInstalled, getArticles, getArticle, getSettings, saveSettings, saveArticle, restoreArticleVersion, seedCanonicalDataset };
