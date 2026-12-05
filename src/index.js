@@ -102,7 +102,6 @@ async function registerCommands(readyClient) {
         ...engagementCommands(),
         require('./platform-moderation').command(),
         ...require('./music').buildMusicCommands(),
-        require('./btk').buildCommand(),
         ...require('./voice-rooms').buildCommands(),
         ...moderationCommands(),
         ...communityCommands()
@@ -133,6 +132,10 @@ async function registerCommands(readyClient) {
     try {
       const route = Routes.applicationGuildCommands(process.env.CLIENT_ID, guild.id);
       const registered = await rest.get(route);
+      const legacyBtk = Array.isArray(registered) ? registered.find((command) => command.name === 'btk') : null;
+      if (legacyBtk?.id) {
+        await rest.delete(Routes.applicationGuildCommand(process.env.CLIENT_ID, guild.id, legacyBtk.id));
+      }
       const existing = Array.isArray(registered) ? registered.find((command) => command.name === 'rangpanel') : null;
       if (existing?.id) {
         await rest.patch(Routes.applicationGuildCommand(process.env.CLIENT_ID, guild.id, existing.id), { body: rolePanelCommand });
@@ -233,7 +236,7 @@ client.once(Events.ClientReady, async (readyClient) => {
     await require('./btk').seedCanonicalDataset().then((count) => {
       console.log(`BTK-2026 betöltve: ${count} új paragrafus, 150 ellenőrzött forrástétel.`);
     }).catch((error) => recordError(error, { command: 'btk_seed' }));
-    await require('./btk').ensurePanels(readyClient).catch((error) => recordError(error, { command: 'btk_panel_restore' }));
+    void require('./btk').removePublishedMessages(readyClient).catch((error) => recordError(error, { command: 'btk_message_cleanup' }));
     await require('./belv-divisions').ensureOnStartup(readyClient);
     await require('./setup').syncRpApplicationPanels(readyClient).then((result) => {
       console.log(`BELV TGF csak a BELV-szerveren: ${result.updated} panel frissítve, ${result.created} közzétéve, ${result.removedElsewhere} más szerverről eltávolítva, ${result.missing} szerver nem érhető el, ${result.failed} hiba.`);

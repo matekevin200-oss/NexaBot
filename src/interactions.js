@@ -284,7 +284,6 @@ async function handleCommand(interaction) {
   if (interaction.commandName === 'help') return handleHelpCommand(interaction);
   if (interaction.commandName === 'chronoguard') return handleChronoGuardCommand(interaction);
   if (interaction.commandName === 'aegis') return handleAegisCommand(interaction);
-  if (interaction.commandName === 'btk') return require('./btk').handleCommand(interaction);
   if (interaction.commandName === 'szobeli') return require('./belv-oral-exam').handleCommand(interaction);
   if (interaction.commandName === 'mdt') return handleMdtCommand(interaction);
   if (interaction.commandName === 'allomany') return require('./belv-mdt').handleBelvRosterCommand(interaction);
@@ -606,7 +605,10 @@ async function handleCommand(interaction) {
   if (interaction.commandName === 'vedelem') {
     return handleSecurityCommand(interaction);
   }
-  if (interaction.commandName === 'nexa') return handleAiCommand(interaction);
+  if (interaction.commandName === 'nexa') {
+    if (interaction.options.getSubcommand() === 'panel') return require('./btk').openPanel(interaction);
+    return handleAiCommand(interaction);
+  }
   if (interaction.commandName === 'szolgalat') return handleShiftCommand(interaction);
   if (['szint', 'szint-ranglista', 'rank', 'leaderboard', 'otlet', 'szavazas', 'bejelentes', 'rangpanel', 'auto-valasz', 'afk', 'nyeremenyjatek', 'giveaway'].includes(interaction.commandName)) {
     return handleCommunityCommand(interaction);
@@ -1310,7 +1312,6 @@ async function handleInteraction(interaction) {
     if (isSupportModerationPaused(interaction.guildId) && /^(?:mod_|moderation_)/.test(String(interaction.customId || ''))) {
       return ephemeralError(interaction, 'A Support moderációja szünetel; ez a moderációs művelet nem hajtható végre.');
     }
-    if (interaction.isAutocomplete() && interaction.commandName === 'btk') return await require('./btk').autocomplete(interaction);
     if (interaction.isAutocomplete() && interaction.commandName === 'ticket') return await require('./ticket-operations').handleTicketAutocomplete(interaction);
     if ((interaction.isStringSelectMenu() || interaction.isModalSubmit()) && String(interaction.customId || '').startsWith('nexa_status:')) return await require('./support-status').handleInteraction(interaction);
     if ((interaction.isButton() || interaction.isModalSubmit()) && String(interaction.customId || '').startsWith('belv_div:')) return await require('./belv-divisions').handleInteraction(interaction);

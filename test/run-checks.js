@@ -84,8 +84,7 @@ const all150 = Array.from({ length: 150 }, (_, number) => ({ number, title: `Té
 assert.equal(btk.validateDataset(all150).length, 150, 'BTK dataset validator accepts every numbered paragraph 0–149');
 assert.throws(() => btk.validateDataset(all150.slice(1)), /150 tételt/);
 assert.equal(btk.formatDuration(125), '2 óra 5 perc');
-const btkDiscord = require('../src/btk.js');
-assert.equal(btkDiscord.buildCommand().toJSON().name, 'btk', 'BTK slash command can be serialized for Discord registration');
+assert.ok(require('../src/ai.js').buildAiCommand().toJSON().options.some((option) => option.name === 'panel'), 'the private panel entry point is registered');
 assert.ok(order.includes('src/btk-web.js'), 'BTK web center is packaged into the Render bundle');
 
 const { AuditLogEvent, PermissionFlagsBits } = require('discord.js');

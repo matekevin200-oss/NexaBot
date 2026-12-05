@@ -1,7 +1,7 @@
 'use strict';
 
 const crypto = require('node:crypto');
-const { ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelType, EmbedBuilder, MessageFlags, ModalBuilder, PermissionFlagsBits, SlashCommandBuilder, StringSelectMenuBuilder, TextInputBuilder, TextInputStyle } = require('discord.js');
+const { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, MessageFlags, ModalBuilder, StringSelectMenuBuilder, TextInputBuilder, TextInputStyle } = require('discord.js');
 const { dbQuery, isPersistentStore, isBotOwner } = require('./config');
 const { recordAudit, recordError } = require('./telemetry');
 const { CATEGORIES, validateDataset, searchArticles, calculatePenalty, formatDuration } = require('./btk-core');
@@ -77,55 +77,15 @@ async function saveSettings(guildId, actorId, patch) {
   return next;
 }
 
-function hasAnyRole(member, roleIds) {
-  return (roleIds || []).some((id) => member?.roles?.cache?.has(String(id)));
+function can(interaction) {
+  return Boolean(interaction.guildId && isBotOwner(interaction.user.id));
 }
 
-function hasGuildLeadership(interaction) {
-  return Boolean(interaction.memberPermissions?.has(PermissionFlagsBits.Administrator) || interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild) || interaction.guild?.ownerId === interaction.user.id);
-}
-
-async function can(interaction, action) {
-  if (!interaction.guildId) return false;
-  if (isBotOwner(interaction.user.id) || hasGuildLeadership(interaction)) return true;
-  const settings = await getSettings(interaction.guildId);
-  if (action === 'manage') return hasAnyRole(interaction.member, settings.roles.manage);
-  if (action === 'history') return hasAnyRole(interaction.member, settings.roles.history) || hasAnyRole(interaction.member, settings.roles.manage);
-  const allowed = settings.roles[action] || [];
-  return allowed.length > 0 && hasAnyRole(interaction.member, allowed);
-}
-
-async function requireAccess(interaction, action) {
+async function requireAccess(interaction) {
+  if (!can(interaction)) fail('A BTK a NexaBot tulajdonosának érhető el.', 403);
   const settings = await getSettings(interaction.guildId);
   if (!settings.enabled) fail('A BTK-modul ezen a Discord-szerveren ki van kapcsolva.', 403);
-  if (!await can(interaction, action)) {
-    const labels = { search: 'keresés', calculate: 'kalkulátor', history: 'büntetési előzmények', record: 'jelentés rögzítése', manage: 'BTK-kezelés' };
-    fail(`Nincs jogosultságod a BTK ${labels[action] || action} funkciójához.`, 403);
-  }
   return settings;
-}
-
-function buildCommand() {
-  return new SlashCommandBuilder().setName('btk').setDescription('Alföld RP 2026 egységes Büntető Törvénykönyv.')
-    .setDMPermission(false).setDefaultMemberPermissions(null)
-    .addSubcommand((sub) => sub.setName('kereses').setDescription('Bűncselekmény vagy kulcsszó keresése.')
-      .addStringOption((option) => option.setName('szoveg').setDescription('Paragrafus, bűncselekmény vagy kulcsszó').setRequired(true).setMaxLength(80).setAutocomplete(true))
-      .addIntegerOption((option) => option.setName('min_borton').setDescription('Minimum börtönidő percben').setMinValue(0).setMaxValue(9999))
-      .addIntegerOption((option) => option.setName('max_borton').setDescription('Maximum börtönidő percben').setMinValue(0).setMaxValue(9999))
-      .addIntegerOption((option) => option.setName('min_birsag').setDescription('Minimum bírság euróban').setMinValue(0).setMaxValue(8000))
-      .addIntegerOption((option) => option.setName('max_birsag').setDescription('Maximum bírság euróban').setMinValue(0).setMaxValue(8000)))
-    .addSubcommand((sub) => sub.setName('paragrafus').setDescription('Paragrafus megtekintése.')
-      .addIntegerOption((option) => option.setName('szam').setDescription('Paragrafusszám: 0–149').setMinValue(0).setMaxValue(149).setRequired(true)))
-    .addSubcommand((sub) => sub.setName('kategoria').setDescription('BTK-kategória böngészése.')
-      .addStringOption((option) => option.setName('nev').setDescription('Kategória').setRequired(true).addChoices(...CATEGORIES.map((name) => ({ name, value: name }))))
-      .addIntegerOption((option) => option.setName('oldal').setDescription('Találati oldal').setMinValue(1).setMaxValue(20)))
-    .addSubcommand((sub) => sub.setName('kalkulator').setDescription('Több paragrafus összesített büntetésének kiszámítása.'))
-    .addSubcommand((sub) => sub.setName('panel').setDescription('A tartós BTK-panel közzététele vagy frissítése.'))
-    .addSubcommand((sub) => sub.setName('szabalyzat').setDescription('Büntetéskiszabási, felügyeleti és záró rendelkezések.'))
-    .addSubcommand((sub) => sub.setName('elozmenyek').setDescription('Jogosultsághoz kötött, korábban rögzített büntetések.')
-      .addStringOption((option) => option.setName('keresett').setDescription('Roblox-név vagy ügyazonosító').setMaxLength(80))
-      .addIntegerOption((option) => option.setName('oldal').setDescription('Találati oldal').setMinValue(1).setMaxValue(100)))
-    .addSubcommand((sub) => sub.setName('kezeles').setDescription('BTK-panel, jogosultságok és beállítások kezelése.'));
 }
 
 function formatArticle(article, { compact = false } = {}) {
@@ -190,50 +150,53 @@ async function showPanel(interaction) {
   const row2 = new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId('btk:book').setLabel('📜 Teljes törvénykönyv').setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId('btk:history').setLabel('📋 Büntetési előzmények').setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId('btk:rules').setLabel('📖 Szabályzat').setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId('btk:manage').setLabel('⚙️ BTK kezelése').setStyle(ButtonStyle.Secondary)
   );
   const payload = { embeds: [new EmbedBuilder().setColor(COLOR).setTitle('⚖️ NEXA | BTK Center')
     .setDescription('Alföld RP • Egységes Büntető Törvénykönyv 2026\n\nKeresd meg a paragrafusokat, böngéssz kategóriánként, vagy számítsd ki több tétel összesített büntetését. A BTK és az előzmények az adatbázisban tárolódnak.')
     .addFields({ name: 'Tételek', value: `${DATA.articleCount} paragrafus · 0–149. §`, inline: true }, { name: 'Tételenkénti bírságmaximum', value: `${DATA.maxFineEuros.toLocaleString('hu-HU')} €`, inline: true })
     .setFooter({ text: `${DATA.documentId} • ${DATA.version}` })], components: [row1, row2], allowedMentions: { parse: [] } };
-  if (!await can(interaction, 'manage')) fail('A BTK-panel közzétételéhez kezelői jogosultság kell.', 403);
-  const channelId = interaction.channelId;
-  const prior = (await query('SELECT channel_id,message_id FROM nexabot_btk_panels WHERE guild_id=$1', [interaction.guildId])).rows[0];
-  let message = null;
-  if (prior?.channel_id === channelId) message = await interaction.channel.messages.fetch(prior.message_id).catch(() => null);
-  if (message) await message.edit(payload);
-  else {
-    message = await interaction.channel.send(payload);
-    await query(`INSERT INTO nexabot_btk_panels(guild_id,channel_id,message_id) VALUES($1,$2,$3) ON CONFLICT(guild_id) DO UPDATE SET channel_id=EXCLUDED.channel_id,message_id=EXCLUDED.message_id,updated_at=NOW()`, [interaction.guildId, channelId, message.id]);
-  }
-  await interaction.reply({ content: `✅ A BTK-panel itt érhető el: ${message.url}`, flags: EPHEMERAL });
-  await recordAudit('btk_panel_published', { guildId: interaction.guildId, actorId: interaction.user.id, targetId: message.id });
-  return;
+  return interaction.reply({ ...payload, flags: EPHEMERAL });
 }
 
-async function ensurePanels(client) {
+async function removePublishedMessages(client) {
   if (!isPersistentStore()) return;
-  const rows = (await query('SELECT guild_id,channel_id,message_id FROM nexabot_btk_panels')).rows;
+  const rows = (await query(`SELECT guild_id,channel_id,message_id,NULL AS case_id FROM nexabot_btk_panels
+    UNION ALL SELECT guild_id,report_channel_id,report_message_id,id FROM nexabot_btk_sentences
+    WHERE report_channel_id IS NOT NULL AND report_message_id IS NOT NULL`)).rows;
   for (const row of rows) {
     const guild = client.guilds.cache.get(String(row.guild_id));
     if (!guild) continue;
-    const channel = await guild.channels.fetch(String(row.channel_id)).catch(() => null);
-    if (!channel?.isTextBased()) continue;
-    const message = await channel.messages.fetch(String(row.message_id)).catch(() => null);
-    if (!message) continue;
-    // Discord component custom IDs remain active after restart; the stable panel is left untouched.
+    try {
+      const channel = await guild.channels.fetch(String(row.channel_id));
+      if (channel?.isTextBased()) {
+        const message = await channel.messages.fetch({ message: String(row.message_id), force: true });
+        if (message.author.id === client.user.id) await message.delete();
+      }
+    } catch (error) {
+      // Discord reports these codes when the channel or message was already removed.
+      if (![10003, 10008].includes(error.code)) {
+        await recordError(error, { command: 'btk_message_cleanup', guildId: guild.id }).catch(() => null);
+        continue;
+      }
+    }
+    if (row.case_id) {
+      await query('UPDATE nexabot_btk_sentences SET report_message_id=NULL WHERE id=$1 AND report_message_id=$2', [row.case_id, row.message_id]);
+    } else {
+      await query('DELETE FROM nexabot_btk_panels WHERE guild_id=$1 AND channel_id=$2 AND message_id=$3',
+        [row.guild_id, row.channel_id, row.message_id]);
+    }
   }
 }
 
 async function openSearchModal(interaction) {
-  await requireAccess(interaction, 'search');
   const modal = new ModalBuilder().setCustomId('btk:search:submit').setTitle('BTK-paragrafus keresése')
     .addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('query').setLabel('Paragrafusszám, bűncselekmény vagy kulcsszó').setStyle(TextInputStyle.Short).setMaxLength(80).setRequired(true).setPlaceholder('Például: 27, menekülés, fegyver')));
   return interaction.showModal(modal);
 }
 
-async function beginCalculator(interaction) {
-  const settings = await requireAccess(interaction, 'calculate');
+async function beginCalculator(interaction, settings) {
   const id = crypto.randomUUID();
   await query(`DELETE FROM nexabot_btk_calculations WHERE expires_at<NOW()`);
   await query(`INSERT INTO nexabot_btk_calculations(id,guild_id,user_id,paragraphs,expires_at) VALUES($1,$2,$3,'[]'::jsonb,NOW()+INTERVAL '2 hours')`, [id, interaction.guildId, interaction.user.id]);
@@ -275,8 +238,8 @@ async function renderCalculator(interaction, id, settings, update) {
   return interaction.reply({ ...payload, flags: EPHEMERAL });
 }
 
-async function categoryPicker(interaction, action, calcId = null) {
-  const menu = new StringSelectMenuBuilder().setCustomId(`btk:${action}:category${calcId ? `:${calcId}` : ''}`)
+async function categoryPicker(interaction, calcId = null) {
+  const menu = new StringSelectMenuBuilder().setCustomId(calcId ? `btk:calc:category:${calcId}` : 'btk:category')
     .setPlaceholder('Válassz egy BTK-kategóriát').setMinValues(1).setMaxValues(1)
     .addOptions(CATEGORIES.map((category, index) => ({ label: category.slice(0, 100), value: String(index) })));
   return interaction.reply({ content: 'Válassz kategóriát:', components: [new ActionRowBuilder().addComponents(menu)], flags: EPHEMERAL });
@@ -327,11 +290,8 @@ async function openRemovalPicker(interaction, id) {
 }
 
 async function openReportModal(interaction, id) {
-  await requireAccess(interaction, 'record');
   const numbers = await loadCalculator(id, interaction);
   if (!numbers.length) fail('Előbb adj legalább egy paragrafust a kalkulátorhoz.');
-  const settings = await getSettings(interaction.guildId);
-  if (!settings.reportChannelId) fail('A büntetési naplócsatorna nincs beállítva. A szerver vezetője használja a /btk kezelés parancsot.');
   const modal = new ModalBuilder().setCustomId(`btk:report:${id}`).setTitle('Büntetési jelentés rögzítése')
     .addComponents(
       new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('roblox').setLabel('Elkövető Roblox-neve').setStyle(TextInputStyle.Short).setMaxLength(80).setRequired(true)),
@@ -348,9 +308,8 @@ function reportId(sequence) {
   return `BTK-${date}-${String(sequence).padStart(6, '0')}`;
 }
 
-async function recordSentence(interaction) {
+async function recordSentence(interaction, settings) {
   const id = interaction.customId.split(':')[2];
-  const settings = await requireAccess(interaction, 'record');
   const numbers = await loadCalculator(id, interaction);
   const all = await getArticles();
   const penalty = calculatePenalty(all, numbers, settings.maxPrisonMinutes);
@@ -368,28 +327,14 @@ async function recordSentence(interaction) {
   const snapshot = { documentId: DATA.documentId, dataVersion: DATA.version, articleVersions: penalty.articles.map((article) => ({ ...article })), prisonMinutes: penalty.prisonMinutes, fineEuros: penalty.fineEuros, confiscations: penalty.confiscations, measures: penalty.measures, overlaps: penalty.overlaps };
   const insert = await query(`INSERT INTO nexabot_btk_sentences(id,guild_id,request_key,offender_roblox,offender_discord,officer_name,officer_discord_id,badge_number,faction,paragraphs,penalty_snapshot,reason,evidence,report_channel_id)
     VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11::jsonb,$12,$13::jsonb,$14)
-    ON CONFLICT(guild_id,request_key) DO NOTHING RETURNING id`, [caseId, interaction.guildId, interaction.id, offender, offenderDiscord, interaction.member?.displayName || interaction.user.globalName || interaction.user.username, interaction.user.id, badge, faction, JSON.stringify(numbers), JSON.stringify(snapshot), reason, JSON.stringify(evidence), settings.reportChannelId]);
+    ON CONFLICT(guild_id,request_key) DO NOTHING RETURNING id`, [caseId, interaction.guildId, interaction.id, offender, offenderDiscord, interaction.member?.displayName || interaction.user.globalName || interaction.user.username, interaction.user.id, badge, faction, JSON.stringify(numbers), JSON.stringify(snapshot), reason, JSON.stringify(evidence), null]);
   if (!insert.rows.length) fail('Ezt a jelentést már rögzítettük.', 409);
-  const channel = await interaction.guild.channels.fetch(settings.reportChannelId).catch(() => null);
-  if (!channel?.isTextBased()) {
-    await recordError(new Error('A beállított BTK naplócsatorna nem található.'), { command: 'btk_report_log', guildId: interaction.guildId, userId: interaction.user.id });
-    fail(`A jelentés adatbázisba került (${caseId}), de a naplócsatorna nem elérhető.`, 503);
-  }
-  const embed = new EmbedBuilder().setColor(COLOR).setTitle(`📋 Büntetési jelentés • ${caseId}`)
-    .setDescription(`**Elkövető:** ${offender}${offenderDiscord ? ` (${offenderDiscord})` : ''}\n**Intézkedő:** ${interaction.member?.displayName || interaction.user.username} · ${badge}\n**Frakció:** ${faction}\n**Jogszabályhely:** ${penalty.articles.map((article) => `§${article.number} ${article.title}`).join('; ')}`.slice(0, 4000))
-    .addFields({ name: 'Összesített büntetés', value: `${formatDuration(penalty.prisonMinutes)} · ${penalty.fineEuros.toLocaleString('hu-HU')} €`, inline: true }, { name: 'Indoklás', value: reason.slice(0, 1024) || '—' })
-    .addFields({ name: 'Elkobzás és intézkedések', value: [...penalty.confiscations.map((x) => `📦 ${x}`), ...penalty.measures.map((x) => `🚫 ${x}`)].join('\n').slice(0, 1024) || '—' })
-    .addFields({ name: 'Bizonyítékok', value: evidence.join('\n').slice(0, 1024) || 'Nincs megadva' })
-    .setFooter({ text: `NEXA BTK • ${new Date().toLocaleString('hu-HU', { timeZone: 'Europe/Budapest' })}` });
-  const logMessage = await channel.send({ embeds: [embed], allowedMentions: { parse: [] } });
-  await query('UPDATE nexabot_btk_sentences SET report_message_id=$1 WHERE id=$2', [logMessage.id, caseId]);
   await query('DELETE FROM nexabot_btk_calculations WHERE id=$1 AND guild_id=$2 AND user_id=$3', [id, interaction.guildId, interaction.user.id]);
   await recordAudit('btk_sentence_recorded', { guildId: interaction.guildId, actorId: interaction.user.id, targetId: caseId, metadata: { paragraphCount: numbers.length, fineEuros: penalty.fineEuros, prisonMinutes: penalty.prisonMinutes } }).catch(() => null);
-  return interaction.reply({ content: `✅ A büntetési jelentés rögzítve: **${caseId}**\n${formatDuration(penalty.prisonMinutes)} · ${penalty.fineEuros.toLocaleString('hu-HU')} €\nNapló: ${channel}`, flags: EPHEMERAL });
+  return interaction.reply({ content: `✅ A büntetési jelentés rögzítve: **${caseId}**\n${formatDuration(penalty.prisonMinutes)} · ${penalty.fineEuros.toLocaleString('hu-HU')} €`, flags: EPHEMERAL });
 }
 
 async function showHistory(interaction, page = 0, filter = '') {
-  await requireAccess(interaction, 'history');
   const offset = Math.max(0, Math.min(99, page)) * 10;
   const search = `%${String(filter || '').slice(0, 80)}%`;
   const result = await query(`SELECT id,offender_roblox,offender_discord,officer_name,badge_number,faction,paragraphs,penalty_snapshot,created_at
@@ -404,7 +349,6 @@ async function showHistory(interaction, page = 0, filter = '') {
 }
 
 async function showRules(interaction) {
-  await requireAccess(interaction, 'search');
   const sections = [
     ['Büntetéskiszabási és eljárási szabályzat', DATA.sentencingRules],
     ['Felügyeleti és záró rendelkezések', DATA.supervisionRules]
@@ -414,62 +358,20 @@ async function showRules(interaction) {
   return interaction.reply({ embeds: [embed], flags: EPHEMERAL });
 }
 
-async function showManagement(interaction) {
-  const settings = await requireAccess(interaction, 'manage');
+async function showManagement(interaction, settings) {
   const count = await query('SELECT COUNT(*)::int AS total,COUNT(*) FILTER(WHERE active=TRUE)::int AS active FROM nexabot_btk_articles');
-  const roles = Object.entries(settings.roles).map(([key, ids]) => `**${key}:** ${ids.map((id) => `<@&${id}>`).join(', ') || 'csak szervertulajdonos / admin'}`).join('\n');
   const embed = new EmbedBuilder().setColor(COLOR).setTitle('⚙️ BTK-kezelés')
-    .setDescription(`**Állapot:** ${settings.enabled ? 'bekapcsolva' : 'kikapcsolva'}\n**Betöltött paragrafusok:** ${count.rows[0]?.active || 0}/150\n**Maximum összesített börtönidő:** ${formatDuration(settings.maxPrisonMinutes)}\n**Büntetési napló:** ${settings.reportChannelId ? `<#${settings.reportChannelId}>` : 'nincs beállítva'}\n\n${roles}\n\nA jogszabály szövegének kezelése az Owner Center BTK-felületén történik.`);
+    .setDescription(`**Állapot:** ${settings.enabled ? 'bekapcsolva' : 'kikapcsolva'}\n**Betöltött paragrafusok:** ${count.rows[0]?.active || 0}/150\n**Maximum összesített börtönidő:** ${formatDuration(settings.maxPrisonMinutes)}\n**Büntetési napló:** BTK-előzmények\n\nHozzáférés: a NexaBot tulajdonosa\n\nA jogszabály szövegének kezelése az Owner Center BTK-felületén történik.`);
   return interaction.reply({ embeds: [embed], flags: EPHEMERAL });
 }
 
-async function handleCommand(interaction) {
+async function openPanel(interaction) {
   try {
-    const action = interaction.options.getSubcommand();
-    if (action === 'panel') return showPanel(interaction);
-    if (action === 'kalkulator') { await requireAccess(interaction, 'calculate'); return beginCalculator(interaction); }
-    if (action === 'kereses') {
-      await requireAccess(interaction, 'search');
-      return replySearch(interaction, interaction.options.getString('szoveg', true), null, 0, {
-        prisonMin: interaction.options.getInteger('min_borton'), prisonMax: interaction.options.getInteger('max_borton'),
-        fineMin: interaction.options.getInteger('min_birsag'), fineMax: interaction.options.getInteger('max_birsag')
-      });
-    }
-    if (action === 'paragrafus') {
-      await requireAccess(interaction, 'search');
-      const article = await getArticle(interaction.options.getInteger('szam', true));
-      if (!article) fail('A megadott paragrafus nem található.');
-      return interaction.reply({ embeds: [articleEmbed(article)], flags: EPHEMERAL });
-    }
-    if (action === 'kategoria') {
-      await requireAccess(interaction, 'search');
-      const page = Math.max(0, (interaction.options.getInteger('oldal') || 1) - 1);
-      return replySearch(interaction, '', interaction.options.getString('nev', true), page);
-    }
-    if (action === 'szabalyzat') return showRules(interaction);
-    if (action === 'elozmenyek') return showHistory(interaction, Math.max(0, (interaction.options.getInteger('oldal') || 1) - 1), interaction.options.getString('keresett') || '');
-    if (action === 'kezeles') return showManagement(interaction);
-    fail('Ismeretlen BTK-parancs.');
+    await requireAccess(interaction);
+    return await showPanel(interaction);
   } catch (error) {
-    if (!error.status) await recordError(error, { command: 'btk_command', guildId: interaction.guildId, userId: interaction.user.id }).catch(() => null);
-    const message = error.status ? error.message : 'A BTK-művelet nem sikerült. A hiba naplózva lett.';
-    if (interaction.deferred || interaction.replied) return interaction.followUp({ content: `❌ ${message}`, flags: EPHEMERAL });
-    return interaction.reply({ content: `❌ ${message}`, flags: EPHEMERAL });
-  }
-}
-
-async function autocomplete(interaction) {
-  try {
-    const focused = interaction.options.getFocused(true);
-    if (focused.name !== 'szoveg') return interaction.respond([]);
-    const q = String(focused.value || '').trim();
-    if (q.length < 1) return interaction.respond([]);
-    const articles = await getArticles();
-    const matches = searchArticles(articles, q, { limit: 25 }).results.map((article) => ({ name: `§${article.number} · ${article.title}`.slice(0, 100), value: String(article.number) }));
-    return interaction.respond(matches);
-  } catch (error) {
-    await recordError(error, { command: 'btk_autocomplete', guildId: interaction.guildId, userId: interaction.user.id }).catch(() => null);
-    return interaction.respond([]).catch(() => null);
+    if (!error.status) throw error;
+    return interaction.reply({ content: error.status === 403 && !can(interaction) ? '🔒 Ehhez a panelhez nincs hozzáférésed.' : '❌ ' + error.message, flags: EPHEMERAL });
   }
 }
 
@@ -477,34 +379,32 @@ async function handleButton(interaction) {
   const parts = String(interaction.customId || '').split(':');
   const action = parts[1];
   try {
-    if (action === 'search') return openSearchModal(interaction);
-    if (action === 'categories') return categoryPicker(interaction, 'category');
+    const settings = await requireAccess(interaction);
+    if (action === 'search') return await openSearchModal(interaction);
+    if (action === 'categories') return await categoryPicker(interaction);
     if (action === 'category') {
-      await requireAccess(interaction, 'search');
       const selected = interaction.values[0];
-      return replySearch(interaction, '', CATEGORIES[Number(selected)]);
+      return await replySearch(interaction, '', CATEGORIES[Number(selected)]);
     }
-    if (action === 'calculator') return beginCalculator(interaction);
+    if (action === 'calculator') return await beginCalculator(interaction, settings);
     if (action === 'book') {
-      await requireAccess(interaction, 'search');
-      return replySearch(interaction, '');
+      return await replySearch(interaction, '');
     }
-    if (action === 'history') return showHistory(interaction);
-    if (action === 'manage') return showManagement(interaction);
+    if (action === 'history') return await showHistory(interaction);
+    if (action === 'manage') return await showManagement(interaction, settings);
+    if (action === 'rules') return await showRules(interaction);
     if (action === 'page') {
-      await requireAccess(interaction, 'search');
       const result = await searchSession(parts[2], interaction.guildId, interaction.user.id, Number(parts[3]));
       return interaction.update({ embeds: [result.embed], components: result.components });
     }
     if (action === 'calc') {
       const operation = parts[2], id = parts[3];
-      await requireAccess(interaction, operation === 'report' ? 'record' : 'calculate');
-      if (operation === 'add') return categoryPicker(interaction, 'calc', id);
-      if (operation === 'remove') return openRemovalPicker(interaction, id);
-      if (operation === 'remove-select') return removeCalculationArticles(interaction, id, interaction.values);
-      if (operation === 'articles') return setCalculationArticles(interaction, id, interaction.values);
-      if (operation === 'category') return showCategoryArticles(interaction, interaction.values[0], id);
-      if (operation === 'report') return openReportModal(interaction, id);
+      if (operation === 'add') return await categoryPicker(interaction, id);
+      if (operation === 'remove') return await openRemovalPicker(interaction, id);
+      if (operation === 'remove-select') return await removeCalculationArticles(interaction, id, interaction.values);
+      if (operation === 'articles') return await setCalculationArticles(interaction, id, interaction.values);
+      if (operation === 'category') return await showCategoryArticles(interaction, interaction.values[0], id);
+      if (operation === 'report') return await openReportModal(interaction, id);
       if (operation === 'close') {
         await loadCalculator(id, interaction);
         await query('DELETE FROM nexabot_btk_calculations WHERE id=$1 AND guild_id=$2 AND user_id=$3', [id, interaction.guildId, interaction.user.id]);
@@ -522,12 +422,12 @@ async function handleButton(interaction) {
 
 async function handleModal(interaction) {
   try {
+    const settings = await requireAccess(interaction);
     const [, action] = String(interaction.customId || '').split(':');
     if (action === 'search') {
-      await requireAccess(interaction, 'search');
-      return replySearch(interaction, interaction.fields.getTextInputValue('query'));
+      return await replySearch(interaction, interaction.fields.getTextInputValue('query'));
     }
-    if (action === 'report') return recordSentence(interaction);
+    if (action === 'report') return await recordSentence(interaction, settings);
     return false;
   } catch (error) {
     if (!error.status) await recordError(error, { command: 'btk_modal', guildId: interaction.guildId, userId: interaction.user.id }).catch(() => null);
@@ -567,4 +467,4 @@ async function restoreArticleVersion(guildId, actorId, paragraph, version, reaso
   return saveArticle(guildId, actorId, { ...snapshot, number: Number(paragraph), active: true }, reason || `Visszaállítás a ${version}. verzióból`);
 }
 
-module.exports = { DATA, buildCommand, handleCommand, autocomplete, handleButton, handleModal, ensurePanels, getArticles, getArticle, getSettings, saveSettings, saveArticle, restoreArticleVersion, seedCanonicalDataset, can, requireAccess };
+module.exports = { DATA, openPanel, handleButton, handleModal, removePublishedMessages, getArticles, getArticle, getSettings, saveSettings, saveArticle, restoreArticleVersion, seedCanonicalDataset };

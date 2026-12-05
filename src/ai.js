@@ -190,6 +190,9 @@ function buildAiCommand() {
     .setDescription('Nexa AI asszisztens és biztonságos szervermemória.')
     .setDMPermission(false)
     .addSubcommand((subcommand) => subcommand
+      .setName('panel')
+      .setDescription('Személyes Nexa-panel megnyitása.'))
+    .addSubcommand((subcommand) => subcommand
       .setName('kerdes')
       .setDescription('Kérdezz a Nexa AI-tól.')
       .addStringOption((option) => option

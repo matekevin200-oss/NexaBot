@@ -5774,7 +5774,7 @@ async function handleRequest(client, request, response, healthProvider = null) {
 
   if(await require('./voice-rooms').route(client,request,response,url,session,{sendHtml,sendJson,readBody,redirect,layout,errorPage},userCanManageGuild))return;
   if(await require('./belv-divisions').route(client,request,response,url,session,{sendHtml,sendJson,readBody,redirect,layout,errorPage},userCanManageGuild))return;
-  if(await require('./btk-web').route(client,request,response,url,session,{sendHtml,sendJson,readBody,redirect,layout,errorPage},userCanManageGuild))return;
+  if(await require('./btk-web').route(client,request,response,url,session,{sendHtml,sendJson,readBody,redirect,layout,errorPage}))return;
   if(await require('./next-web').route(client,request,response,url,session,{sendHtml,sendJson,readBody,redirect,layout,errorPage}))return;
   if(await require('./platform-owner').route(client,request,response,url,session,{sendHtml,readBody,redirect,layout,errorPage}))return;
   if(await require('./platform-web').route(client,request,response,url,session,{sendHtml,sendJson,layout,readBody,redirect,errorPage}))return;
