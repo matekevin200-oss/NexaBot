@@ -99,11 +99,15 @@ function serializeChannel(channel) {
 }
 
 async function captureGuildState(guild, options = {}) {
+  let roleSource = guild.roles.cache;
+  let channelSource = guild.channels.cache;
   if (options.refresh !== false) {
-    await Promise.allSettled([guild.roles.fetch(), guild.channels.fetch()]);
+    const refresh = [guild.roles.fetch(), guild.channels.fetch()];
+    if (options.strict) [roleSource, channelSource] = await Promise.all(refresh);
+    else await Promise.allSettled(refresh);
   }
-  const roles = [...guild.roles.cache.values()].map(serializeRole).sort((a, b) => a.id.localeCompare(b.id));
-  const channels = [...guild.channels.cache.values()]
+  const roles = [...roleSource.values()].map(serializeRole).sort((a, b) => a.id.localeCompare(b.id));
+  const channels = [...channelSource.values()]
     .filter((channel) => !channel.isThread?.())
     .map(serializeChannel)
     .sort((a, b) => a.id.localeCompare(b.id));
@@ -151,7 +155,7 @@ function diffItem(kind, change, target, severity, detail, recoverable = true, pr
   };
 }
 
-function compareGuildStates(baseline, current, config = {}) {
+function compareGuildStates(baseline, current, config = {}, options = {}) {
   const changes = [];
   const baselineRoles = new Map((baseline.roles || []).map((role) => [role.id, role]));
   const currentRoles = new Map((current.roles || []).map((role) => [role.id, role]));
@@ -166,6 +170,7 @@ function compareGuildStates(baseline, current, config = {}) {
       continue;
     }
     const fields = ['name', 'color', 'hoist', 'mentionable', 'permissions'];
+    if (options.positions) fields.push('position');
     const changedFields = fields.filter((field) => String(role[field]) !== String(actual[field]));
     if (changedFields.length) {
       const lostPermissions = BigInt(role.permissions || '0') & ~BigInt(actual.permissions || '0');
@@ -187,6 +192,7 @@ function compareGuildStates(baseline, current, config = {}) {
       continue;
     }
     const fields = ['name', 'type', 'parentId', 'topic', 'nsfw', 'rateLimitPerUser', 'bitrate', 'userLimit'];
+    if (options.positions) fields.push('position');
     const changedFields = fields.filter((field) => String(channel[field] ?? '') !== String(actual[field] ?? ''));
     const overwritesChanged = stableJson(channel.permissionOverwrites || []) !== stableJson(actual.permissionOverwrites || []);
     if (overwritesChanged) changedFields.push('jogosultsági felülírások');
@@ -369,20 +375,28 @@ function channelEditPayload(channel, idMap = new Map()) {
   return payload;
 }
 
-async function restoreSnapshot(guild, snapshotId, options = {}) {
-  requirePersistence();
-  const snapshot = await getSnapshot(guild.id, snapshotId);
-  if (!snapshot) throw new Error('A helyreállítási pillanatkép nem található.');
-  const current = await captureGuildState(guild);
-  const diff = compareGuildStates(snapshot.snapshot, current, getGuildConfig(guild.id).chronoGuard);
+function checkChannelDependencies(channel, liveRoles, liveChannels, roleIds, channelIds) {
+  if (channel.parentId && !liveChannels.has(channel.parentId) && !channelIds.has(channel.parentId)) {
+    throw new Error('A szülőkategória nem elérhető.');
+  }
+  if (channel.permissionOverwrites.some((item) => item.type === 0 && !liveRoles.has(item.id) && !roleIds.has(item.id))) {
+    throw new Error('Egy jogosultsági felülíráshoz szükséges rang nem elérhető.');
+  }
+}
+
+async function applySnapshotChanges(guild, snapshot, diff, options = {}) {
   const results = { restoredRoles: 0, restoredChannels: 0, createdRoles: 0, createdChannels: 0, skipped: 0, errors: [] };
   const roleIdMap = new Map();
+  const selected = (kind, id) => !options.selected || options.selected.has(kind + ':' + id);
   const channelIdMap = new Map();
+  const liveRoles = options.liveRoles || guild.roles.cache;
+  const liveChannels = options.liveChannels || guild.channels.cache;
   const modifiedRoleIds = new Set(diff.changes.filter((change) => change.kind === 'role' && change.change === 'modified').map((change) => change.targetId));
   const modifiedChannelIds = new Set(diff.changes.filter((change) => change.kind === 'channel' && change.change === 'modified').map((change) => change.targetId));
 
   if (options.createMissing) {
-    for (const roleData of snapshot.snapshot.roles.filter((role) => !role.managed && role.id !== guild.id && !guild.roles.cache.has(role.id))) {
+    for (const roleData of snapshot.snapshot.roles.filter((role) => !role.managed && role.id !== guild.id && !liveRoles.has(role.id) && selected('role', role.id))) {
+      await options.beforeWrite?.();
       try {
         const role = await guild.roles.create({
           name: roleData.name,
@@ -396,17 +410,28 @@ async function restoreSnapshot(guild, snapshotId, options = {}) {
         results.createdRoles += 1;
       } catch (error) {
         results.errors.push(`Rang: ${roleData.name} – ${error.message}`);
+        continue;
+      }
+      await options.onCreated?.('role', roleData.id, roleIdMap.get(roleData.id));
+      if (options.restorePositions) {
+        await options.beforeWrite?.();
+        try {
+          await guild.roles.setPosition(roleIdMap.get(roleData.id), roleData.position, { reason: 'NEXA REWIND' });
+        } catch (error) {
+          results.errors.push(`Rang sorrendje: ${roleData.name} – ${error.message}`);
+        }
       }
     }
   }
 
   for (const roleData of snapshot.snapshot.roles) {
-    if (!modifiedRoleIds.has(roleData.id)) continue;
+    if (!modifiedRoleIds.has(roleData.id) || !selected('role', roleData.id)) continue;
     const role = guild.roles.cache.get(roleData.id);
     if (!role || role.managed || (role.id !== guild.id && !role.editable)) {
       results.skipped += 1;
       continue;
     }
+    await options.beforeWrite?.();
     try {
       await role.edit({
         name: roleData.id === guild.id ? undefined : roleData.name,
@@ -414,6 +439,7 @@ async function restoreSnapshot(guild, snapshotId, options = {}) {
         hoist: roleData.id === guild.id ? undefined : roleData.hoist,
         mentionable: roleData.id === guild.id ? undefined : roleData.mentionable,
         permissions: BigInt(roleData.permissions || '0'),
+        position: options.restorePositions && roleData.id !== guild.id && role.position !== roleData.position ? roleData.position : undefined,
         reason: `NEXA ChronoGuard snapshot #${snapshot.id}`
       });
       results.restoredRoles += 1;
@@ -423,10 +449,12 @@ async function restoreSnapshot(guild, snapshotId, options = {}) {
   }
 
   if (options.createMissing) {
-    const missing = snapshot.snapshot.channels.filter((channel) => !guild.channels.cache.has(channel.id));
+    const missing = snapshot.snapshot.channels.filter((channel) => !liveChannels.has(channel.id) && selected('channel', channel.id));
     const ordered = [...missing].sort((a, b) => Number(b.type === ChannelType.GuildCategory) - Number(a.type === ChannelType.GuildCategory));
     for (const channelData of ordered) {
+      await options.beforeWrite?.();
       try {
+        if (options.selected) checkChannelDependencies(channelData, liveRoles, liveChannels, roleIdMap, channelIdMap);
         const channel = await guild.channels.create({
           name: channelData.name,
           type: channelData.type,
@@ -438,25 +466,45 @@ async function restoreSnapshot(guild, snapshotId, options = {}) {
         results.createdChannels += 1;
       } catch (error) {
         results.errors.push(`Csatorna: ${channelData.name} – ${error.message}`);
+        continue;
       }
+      await options.onCreated?.('channel', channelData.id, channelIdMap.get(channelData.id));
     }
   }
 
   for (const channelData of snapshot.snapshot.channels) {
-    if (!modifiedChannelIds.has(channelData.id)) continue;
+    if (!modifiedChannelIds.has(channelData.id) || !selected('channel', channelData.id)) continue;
     const channel = guild.channels.cache.get(channelData.id);
     if (!channel || !channel.manageable) {
       results.skipped += 1;
       continue;
     }
+    await options.beforeWrite?.();
     try {
+      if (options.selected) checkChannelDependencies(channelData, liveRoles, liveChannels, roleIdMap, channelIdMap);
       const parent = channelIdMap.get(channelData.parentId) || (guild.channels.cache.has(channelData.parentId) ? channelData.parentId : null);
-      await channel.edit({ ...channelEditPayload(channelData, roleIdMap), parent, position: channelData.position });
+      const payload = channelEditPayload(channelData, roleIdMap);
+      if (options.selected && stableJson(serializeChannel(channel).permissionOverwrites) === stableJson(channelData.permissionOverwrites)) {
+        delete payload.permissionOverwrites;
+      }
+      const position = !options.selected || serializeChannel(channel).position !== channelData.position ? channelData.position : undefined;
+      await channel.edit({ ...payload, parent, position });
       results.restoredChannels += 1;
     } catch (error) {
       results.errors.push(`Csatorna: ${channelData.name} – ${error.message}`);
     }
   }
+
+  return results;
+}
+
+async function restoreSnapshot(guild, snapshotId, options = {}) {
+  requirePersistence();
+  const snapshot = await getSnapshot(guild.id, snapshotId);
+  if (!snapshot) throw new Error('A helyreállítási pillanatkép nem található.');
+  const current = await captureGuildState(guild);
+  const diff = compareGuildStates(snapshot.snapshot, current, getGuildConfig(guild.id).chronoGuard);
+  const results = await applySnapshotChanges(guild, snapshot, diff, options);
 
   const after = await createSnapshot(guild, { source: 'recovery', createdBy: options.createdBy || 'owner', force: true });
   await dbQuery(
@@ -646,6 +694,7 @@ module.exports = {
   getSnapshot,
   listSnapshots,
   shadowScan,
+  applySnapshotChanges,
   restoreSnapshot,
   buildIncidentCapsule,
   chronoguardOverview,

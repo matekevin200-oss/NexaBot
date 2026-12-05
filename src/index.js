@@ -301,6 +301,7 @@ let telemetryTimer = null;
 let platformJobs;
 let engagementJobs = null;
 let chronoGuardJobs = null;
+let rewindJobs = null;
 let networkReminders = null;
 let stopping = false;
 let restartRequested = false;
@@ -328,6 +329,7 @@ async function terminate(code, reason) {
   platformJobs?.stop?.();
   engagementJobs?.stop();
   chronoGuardJobs?.stop();
+  rewindJobs?.stop();
   networkReminders?.stop();
   runtimeSupervisor?.stop();
   client.destroy();
@@ -390,6 +392,7 @@ async function start() {
     });
   }, databaseRetryMs);
   databaseTimer.unref();
+  rewindJobs = require('./rewind').start(client);
   await client.login(process.env.DISCORD_TOKEN);
   engagementJobs = startEngagementJobs(client);
   platformJobs = require('./platform-jobs').start(client);

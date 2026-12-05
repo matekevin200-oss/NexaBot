@@ -4174,7 +4174,8 @@ body.nexa-settings-page .guild-console .settings>section .switch>input:disabled{
       <a class="guild-console-action" href="/billing?guild=${guildId}">${en ? 'Subscription' : 'Előfizetés'}</a>
       ${options.showBtk ? `<a class="guild-console-action" href="/dashboard/guild/${guildId}/btk">BTK</a>` : ''}
       <a class="guild-console-action" href="/dashboard/guild/${guildId}/network/mirror">NEXA MIRROR</a>
-      ${session.user.id === guild.ownerId ? `<a class="guild-console-action" href="/dashboard/guild/${guildId}/discover">NEXA Discover</a>
+      ${session.user.id === guild.ownerId ? `<a class="guild-console-action" href="/dashboard/guild/${guildId}/rewind">NEXA REWIND</a>
+        <a class="guild-console-action" href="/dashboard/guild/${guildId}/discover">NEXA Discover</a>
         <a class="guild-console-action" href="/dashboard/guild/${guildId}/network/events">${en ? 'Events' : 'Események'}</a>
         <a class="guild-console-action" href="/dashboard/guild/${guildId}/partner-consent">${en ? 'Partner messages' : 'Partnermegkeresések'}</a>` : ''}
     </div>
@@ -5774,6 +5775,7 @@ async function handleRequest(client, request, response, healthProvider = null) {
 
   if(await require('./voice-rooms').route(client,request,response,url,session,{sendHtml,sendJson,readBody,redirect,layout,errorPage},userCanManageGuild))return;
   if(await require('./belv-divisions').route(client,request,response,url,session,{sendHtml,sendJson,readBody,redirect,layout,errorPage},userCanManageGuild))return;
+  if(await require('./rewind-web').route(client,request,response,url,session,{sendHtml,readBody,redirect,layout,errorPage}))return;
   if(await require('./btk-web').route(client,request,response,url,session,{sendHtml,sendJson,readBody,redirect,layout,errorPage}))return;
   if(await require('./next-web').route(client,request,response,url,session,{sendHtml,sendJson,readBody,redirect,layout,errorPage}))return;
   if(await require('./platform-owner').route(client,request,response,url,session,{sendHtml,readBody,redirect,layout,errorPage}))return;
@@ -5812,7 +5814,7 @@ async function handleRequest(client, request, response, healthProvider = null) {
         }
         requestedConfig = configFromForm(guild, form);
         validateConfiguration(requestedConfig, guild.id);
-        const config = await setGuildConfig(guild.id, requestedConfig);
+        const config = await setGuildConfig(guild.id, requestedConfig, { actorId: session.user.id });
         await recordAudit('dashboard_settings_save', { actorId: session.user.id, guildId: guild.id });
         let ticketSyncError = false;
         try {

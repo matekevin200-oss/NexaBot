@@ -539,7 +539,7 @@ async function handleCommand(interaction) {
       const key = interaction.options.getString('modul', true);
       const enabled = interaction.options.getBoolean('aktiv', true);
       if (!MODULE_KEYS.includes(key) || key === 'bvi') return ephemeralError(interaction, 'Ez a modul itt nem állítható.');
-      await setGuildConfig(interaction.guildId, { ...config, modules: { ...config.modules, [key]: enabled } });
+      await setGuildConfig(interaction.guildId, { ...config, modules: { ...config.modules, [key]: enabled } }, { actorId: interaction.user.id });
       return interaction.reply({ content: `${enabled ? '✅ Bekapcsoltam' : '⏸️ Kikapcsoltam'} a **${key}** modult ezen a szerveren.`, flags: EPHEMERAL });
     }
 
@@ -577,7 +577,7 @@ async function handleCommand(interaction) {
         }
         next = { ...next, channels: { ...next.channels, ticketPanel: panelChannelIds[0] || null }, tickets: { ...config.tickets, panelChannelIds, panelChannelTypes } };
       }
-      const saved = await setGuildConfig(interaction.guildId, next);
+      const saved = await setGuildConfig(interaction.guildId, next, { actorId: interaction.user.id });
       if (key === 'ticketPanel' && moduleEnabled(interaction.guildId, 'tickets')) {
         await require('./dashboard').syncConfiguredPanels(interaction.guild, saved, interaction.client.user);
       }
@@ -588,7 +588,7 @@ async function handleCommand(interaction) {
       const key = interaction.options.getString('funkcio', true);
       const role = interaction.options.getRole('rang');
       if (!ROLE_KEYS.includes(key)) return ephemeralError(interaction, 'Ismeretlen rangtípus.');
-      await setGuildConfig(interaction.guildId, { ...config, roles: { ...config.roles, [key]: role?.id || null } });
+      await setGuildConfig(interaction.guildId, { ...config, roles: { ...config.roles, [key]: role?.id || null } }, { actorId: interaction.user.id });
       return interaction.reply({ content: role ? `✅ **${key}** rang beállítva: ${role}.` : `✅ Töröltem a **${key}** rang beállítását.`, flags: EPHEMERAL });
     }
 
@@ -596,7 +596,7 @@ async function handleCommand(interaction) {
       const key = interaction.options.getString('tipus', true);
       const value = interaction.options.getString('szoveg', true).trim();
       if (!['welcome', 'goodbye', 'levelUp', 'ticket'].includes(key) || !value) return ephemeralError(interaction, 'Adj meg egy érvényes, nem üres üzenetszöveget.');
-      await setGuildConfig(interaction.guildId, { ...config, messages: { ...config.messages, [key]: value } });
+      await setGuildConfig(interaction.guildId, { ...config, messages: { ...config.messages, [key]: value } }, { actorId: interaction.user.id });
       return interaction.reply({ content: `✅ A **${key}** üzenet elmentve ezen a szerveren.`, flags: EPHEMERAL });
     }
 
