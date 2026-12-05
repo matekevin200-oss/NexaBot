@@ -8,7 +8,7 @@ const {
   configuredRole,
   moduleEnabled,
   logEnabled,
-  dashboardUrl, dbQuery, getBotOwnerId
+  dashboardUrl, dbQuery
 } = require('./config');
 const { handleMessageXp, handleAutoResponse, handleAfkMessage, handleTempVoice, handleReactionRole } = require('./community');
 const { handleAiMessage } = require('./ai');
@@ -17,6 +17,7 @@ const { pick } = require('./i18n');
 const { handleStarboardReaction } = require('./engagement');
 const { captureDiscordSupportReply } = require('./web-support');
 const { captureTicketFirstResponse } = require('./ticket-operations');
+const { registerGuildMembershipNotifications } = require('./guild-membership');
 
 let cachedSupportInvite = null;
 async function getSupportInviteUrl(client) {
@@ -40,6 +41,7 @@ async function getSupportInviteUrl(client) {
 }
 
 function registerEvents(client) {
+  registerGuildMembershipNotifications(client);
   const listen=(event,handler)=>client.on(event,(...args)=>Promise.resolve().then(()=>handler(...args)).catch(error=>{
     const item=args[0];return recordError(error,{command:'event:'+event,guildId:item?.guild?.id||item?.guildId,userId:item?.user?.id||item?.author?.id}).catch(()=>null);
   }));
@@ -122,8 +124,7 @@ function registerEvents(client) {
     ).catch(() => null);
     if (supportInvite && !welcomePosted) console.info(`NEXA üdvözlő üzenet nem menthető a ${guild.id} szerverre; a tulajdonosnak küldött DM tartalmazza a Support meghívót.`);
     if (!supportInvite) console.warn('NEXA Support meghívó nem érhető el. Állítsd be a SUPPORT_SERVER_INVITE_URL változót vagy adj Create Instant Invite jogot a Support szerver nyilvános csatornájához.');
-    const primaryOwnerId=getBotOwnerId();
-    if(primaryOwnerId){const primaryOwner=await guild.client.users.fetch(primaryOwnerId).catch(()=>null);await primaryOwner?.send(`NEXA Bot csatlakozott egy szerverhez / NEXA Bot joined a server\n**Szerver / Server:** ${guild.name}\n**Szerver ID:** ${guild.id}\n**Szervertulajdonos / Server owner:** ${owner?.user?.tag||'unknown'} (${guild.ownerId})\n**Taglétszám / Members:** ${guild.memberCount||'—'}\nBeállítások / Dashboard: ${dashboardUrl(guild.id)}\n\nA szerverhez való csatlakozást a szerver tulajdonosa hagyja jóvá / Server membership must be approved by that server’s owner.`).catch(()=>null);}
+
   });
 
   listen(Events.GuildDelete, async (guild) => {

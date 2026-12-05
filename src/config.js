@@ -946,6 +946,38 @@ async function initializeConfigStore() {
       ALTER TABLE nexabot_tickets ADD COLUMN IF NOT EXISTS revision INTEGER NOT NULL DEFAULT 1;
       ALTER TABLE nexabot_tickets ADD COLUMN IF NOT EXISTS first_response_at TIMESTAMPTZ;
 
+      CREATE TABLE IF NOT EXISTS nexabot_guild_memberships (
+        guild_id TEXT PRIMARY KEY,
+        guild_name TEXT,
+        guild_owner_id TEXT,
+        member_count INTEGER,
+        present BOOLEAN NOT NULL,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE TABLE IF NOT EXISTS nexabot_guild_membership_sync (
+        bot_id TEXT PRIMARY KEY,
+        initialized_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE TABLE IF NOT EXISTS nexabot_guild_owner_alerts (
+        id BIGSERIAL PRIMARY KEY,
+        guild_id TEXT NOT NULL,
+        guild_name TEXT,
+        guild_owner_id TEXT,
+        member_count INTEGER,
+        present BOOLEAN NOT NULL,
+        recipient_id TEXT NOT NULL,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        lease_token TEXT,
+        lease_until TIMESTAMPTZ,
+        invite_url TEXT,
+        invite_expires_at TIMESTAMPTZ,
+        sent_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS nexabot_guild_owner_alerts_pending
+        ON nexabot_guild_owner_alerts (recipient_id,next_attempt_at,id) WHERE sent_at IS NULL;
+
       CREATE TABLE IF NOT EXISTS nexabot_web_notifications (
         id BIGSERIAL PRIMARY KEY,
         user_id TEXT NOT NULL,
@@ -1331,6 +1363,11 @@ async function initializeConfigStore() {
     await pool.query(PLATFORM_SCHEMA);
     await pool.query(require('./next-schema'));
     await pool.query(require('./btk-schema'));
+    await pool.query(require('./network-discover').SCHEMA);
+    await pool.query(require('./network-events').SCHEMA);
+    await pool.query(require('./network-mirror').SCHEMA);
+    await pool.query(require('./network-partner').partnerStudioSchema);
+
     const result = await pool.query('SELECT guild_id, config FROM nexabot_guild_configs');
     for (const row of result.rows) cache.set(row.guild_id, mergeStoredConfig(row.guild_id, row.config));
     const ownerResult = await pool.query("SELECT settings FROM nexabot_owner_settings WHERE settings_key = 'global'");
@@ -1641,6 +1678,7 @@ function dashboardUrl(guildId = null) {
 function inviteUrl() {
   const clientId = process.env.CLIENT_ID || '';
   const permissions = [
+    PermissionFlagsBits.CreateInstantInvite,
     PermissionFlagsBits.ViewAuditLog,
     PermissionFlagsBits.ManageChannels,
     PermissionFlagsBits.KickMembers,

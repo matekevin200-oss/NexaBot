@@ -183,6 +183,7 @@ async function registerCommands(readyClient) {
 }
 
 client.once(Events.ClientReady, async (readyClient) => {
+  networkReminders = require('./network-events').startReminders(readyClient);
   require('./voice-rooms').restore(readyClient).catch((error) => console.error('Hangszobák visszaállítása sikertelen:', error));
   const updatePresence = () => {
     const users = readyClient.guilds.cache.reduce((sum, guild) => sum + Number(guild.memberCount || 0), 0);
@@ -297,6 +298,7 @@ let telemetryTimer = null;
 let platformJobs;
 let engagementJobs = null;
 let chronoGuardJobs = null;
+let networkReminders = null;
 let stopping = false;
 let restartRequested = false;
 
@@ -323,6 +325,7 @@ async function terminate(code, reason) {
   platformJobs?.stop?.();
   engagementJobs?.stop();
   chronoGuardJobs?.stop();
+  networkReminders?.stop();
   runtimeSupervisor?.stop();
   client.destroy();
   const forcedExit = setTimeout(() => process.exit(code), 5_000);

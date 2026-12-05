@@ -35,6 +35,12 @@ src/documents.js
 src/engagement.js
 src/erlc.js
 src/events.js
+src/guild-membership.js
+src/network-owner.js
+src/network-discover.js
+src/network-events.js
+src/network-mirror.js
+src/network-partner.js
 src/help.js
 src/i18n.js
 src/support-moderation.js

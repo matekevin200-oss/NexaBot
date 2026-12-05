@@ -128,6 +128,76 @@ async function recentGuildEvents(type, guildId, limit = 25) {
     .slice(0, safeLimit);
 }
 
+const ACTIVITY_USAGE_TYPES = ['interaction', 'custom_command', 'ai', 'reminder_create'];
+const ACTIVITY_IGNORED_AUDIT = ['message_deleted', 'message_edited'];
+const ACTIVITY_STATES = ['success', 'failed', 'pending', 'recorded', 'uncertain', 'cancelled', 'open', 'closed', 'archived', 'deleted', 'completed', 'reopened'];
+const ACTIVITY_MODERATION_ACTIONS = ['ban', 'unban', 'kick', 'timeout', 'untimeout', 'warn', 'clearwarns', 'softban', 'purge'];
+
+async function queryServerActivity(guildIds, { actorId = '', action = '', limit = 26, offset = 0 } = {}) {
+  if (!guildIds.length) return { rows: [], limited: false };
+  const result = await dbQuery(`
+    WITH activity AS (
+      SELECT 'usage' AS source, id, guild_id, user_id AS actor_id, event_type AS event,
+        SUBSTRING(name FROM '^[[:alpha:]][[:alnum:]_-]{0,31}(?=:|$)') AS command,
+        CASE WHEN event_type IN ('custom_command', 'ai', 'reminder_create') THEN 'success' END AS outcome,
+        created_at
+      FROM nexabot_usage_events
+      WHERE guild_id = ANY($1::text[]) AND created_at >= NOW() - INTERVAL '30 days'
+        AND event_type = ANY($6::text[])
+      UNION ALL
+      SELECT 'audit' AS source, audit.id, audit.guild_id, audit.actor_id, audit.action AS event,
+        CASE WHEN audit.action = 'moderation_case' AND LOWER(audit.metadata->>'action') = ANY($9::text[]) THEN LOWER(audit.metadata->>'action') END AS command,
+        CASE
+          WHEN mod_case.outcome = ANY($8::text[]) THEN mod_case.outcome
+          WHEN audit.metadata->>'outcome' = ANY($8::text[]) THEN audit.metadata->>'outcome'
+          WHEN audit.metadata->>'status' = ANY($8::text[]) THEN audit.metadata->>'status'
+        END AS outcome,
+        audit.created_at
+      FROM nexabot_audit_logs audit
+      LEFT JOIN nexabot_moderation_cases mod_case ON audit.action = 'moderation_case'
+        AND mod_case.guild_id = audit.guild_id
+        AND mod_case.id = CASE
+          WHEN audit.metadata->>'caseId' ~ '^[0-9]{1,18}$' THEN (audit.metadata->>'caseId')::bigint
+        END
+      WHERE audit.guild_id = ANY($1::text[]) AND audit.created_at >= NOW() - INTERVAL '30 days'
+        AND audit.action <> ALL($7::text[]) AND audit.action ~ '^[A-Za-z0-9_-]{1,100}$'
+    )
+    SELECT source, guild_id, actor_id, event, command, outcome, created_at
+    FROM activity
+    WHERE ($2 = '' OR actor_id = $2)
+      AND ($3 = '' OR STRPOS(LOWER(CONCAT_WS(' ', event, REPLACE(event, '_', ' '), command)), $3) > 0)
+    ORDER BY created_at DESC, source, id DESC
+    LIMIT $4 OFFSET $5
+  `, [guildIds, actorId, action, limit, offset, ACTIVITY_USAGE_TYPES, ACTIVITY_IGNORED_AUDIT,
+    ACTIVITY_STATES, ACTIVITY_MODERATION_ACTIONS]).catch(() => null);
+  if (result) return { rows: result.rows, limited: false };
+
+  const allowedGuildIds = new Set(guildIds);
+  const from = Date.now() - 2_592_000_000;
+  const isRecent = item => allowedGuildIds.has(item.guildId) && new Date(item.createdAt).getTime() >= from;
+  const usage = memory.usage.filter(item => isRecent(item) && ACTIVITY_USAGE_TYPES.includes(item.eventType)).map(item => ({
+    source: 'usage', guild_id: item.guildId, actor_id: item.userId, event: item.eventType,
+    command: item.name?.match(/^\p{L}[\p{L}\p{N}_-]{0,31}(?=:|$)/u)?.[0],
+    outcome: item.eventType === 'interaction' ? null : 'success', created_at: item.createdAt
+  }));
+  const audit = memory.audit.filter(item => isRecent(item) && /^[A-Za-z0-9_-]{1,100}$/.test(item.action)
+    && !ACTIVITY_IGNORED_AUDIT.includes(item.action)).map(item => {
+    const moderationAction = String(item.metadata.action || '').toLowerCase();
+    return {
+      source: 'audit', guild_id: item.guildId, actor_id: item.actorId, event: item.action,
+      command: item.action === 'moderation_case' && ACTIVITY_MODERATION_ACTIONS.includes(moderationAction) ? moderationAction : null,
+      outcome: [item.metadata.outcome, item.metadata.status].find(state => ACTIVITY_STATES.includes(state)),
+      created_at: item.createdAt
+    };
+  });
+  const rows = [...usage, ...audit]
+    .filter(item => (!actorId || item.actor_id === actorId)
+      && (!action || [item.event, item.event.replaceAll('_', ' '), item.command].some(value => value?.toLowerCase().includes(action))))
+    .sort((a, b) => new Date(b.created_at) - new Date(a.created_at) || a.source.localeCompare(b.source))
+    .slice(offset, offset + limit);
+  return { rows, limited: true };
+}
+
 async function usageSummary() {
   const result = await dbQuery(
     `SELECT event_type, COUNT(*)::int AS count
@@ -219,6 +289,7 @@ module.exports = {
   safeMetadata,
   recentEvents,
   recentGuildEvents,
+  queryServerActivity,
   usageSummary,
   operationalSummary,
   pruneTelemetry,
