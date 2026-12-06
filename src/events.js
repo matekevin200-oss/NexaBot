@@ -84,6 +84,7 @@ function registerEvents(client) {
     if (logEnabled(member.guild.id, 'memberJoin')) await sendLog(member.guild, baseEmbed('📥 Tag csatlakozott', `${member.user.tag} (${member.id})`, COLORS.success));
   });
 
+  listen(Events.GuildCreate, (guild) => require('./game-voice-discord').syncGuildCommand(guild));
   listen(Events.GuildCreate, async (guild) => {
     await recordAudit('bot_guild_joined', {
       guildId: guild.id,

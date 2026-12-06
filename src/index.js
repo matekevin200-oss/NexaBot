@@ -44,6 +44,7 @@ const {
   SUPPORT_GUILD_ID
 } = require('./support-server');
 const { localizeCommandJson } = require('./command-localizations');
+const gameVoice = require('./game-voice-discord');
 
 const requiredVariables = ['DISCORD_TOKEN', 'CLIENT_ID'];
 const missingVariables = requiredVariables.filter((name) => !process.env[name]);
@@ -104,12 +105,24 @@ async function registerCommands(readyClient) {
         require('./platform-moderation').command(),
         ...require('./music').buildMusicCommands(),
         ...require('./voice-rooms').buildCommands(),
-        require('./game-voice-discord').buildCommand(),
+        gameVoice.buildCommand(),
         ...moderationCommands(),
         ...communityCommands()
       ].map((item) => [item.name, item])).values()].map((item) => localizeCommandJson(item.toJSON()))
     }
   );
+
+  let gameVoiceCount = 0;
+  for (const guild of readyClient.guilds.cache.values()) {
+    try {
+      await gameVoice.syncGuildCommand(guild);
+      gameVoiceCount++;
+    } catch (error) {
+      console.error(`A /jatekvc szerverregisztrációja sikertelen (${guild.id}):`, error.message);
+      await recordError(error, { command: 'game_voice_guild_registration', guildId: guild.id });
+    }
+  }
+  console.log(`A /jatekvc szerverregisztrációja kész (${gameVoiceCount}/${readyClient.guilds.cache.size}).`);
 
   // Global slash-command updates can take a while to propagate in Discord.
   // Publish the complete /nexa command at guild scope as well so `/nexa elo`

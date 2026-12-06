@@ -4662,8 +4662,10 @@ function forceCommandLocale(node, language, depth = 0) {
 
 async function syncGuildCommandLanguage(guild, language = 'auto') {
   if (!guild?.commands) return;
+  const gameVoice = require('./game-voice-discord').buildCommand({ guild: true }).toJSON();
+  const customCommands = await require('./next-commands').definitions(guild.id);
   if (language === 'auto') {
-    await guild.commands.set(await require('./next-commands').definitions(guild.id));
+    await guild.commands.set([gameVoice, ...customCommands]);
     await syncMdtGuildCommand(guild);
     return;
   }
@@ -4694,7 +4696,7 @@ async function syncGuildCommandLanguage(guild, language = 'auto') {
   } catch (error) { if (error.status !== 403) throw error; }
   if (guild.id === SUPPORT_GUILD_ID) commands.push(buildSupportSetupCommand());
   const payload = commands.map((command) => forceCommandLocale(localizeCommandJson(command.toJSON()), language));
-  payload.push(...await require('./next-commands').definitions(guild.id));
+  payload.push(forceCommandLocale(gameVoice, language), ...customCommands);
   await guild.commands.set(payload);
 }
 

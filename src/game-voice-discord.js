@@ -15,43 +15,50 @@ const COLOR = 0x6d63ed;
 const pickerKey = process.env.SESSION_SECRET || randomBytes(32);
 const english = value => ({ 'en-US': value, 'en-GB': value });
 
-function buildCommand() {
-  return new SlashCommandBuilder()
-    .setName(COMMAND).setNameLocalizations(english('gamevc'))
+function buildCommand({ guild = false } = {}) {
+  const command = new SlashCommandBuilder()
+    .setName(COMMAND).setNameLocalizations(null)
     .setDescription('Játékokhoz tartozó állandó hangcsatornák és rangok.')
-    .setDescriptionLocalizations(english('Permanent game voice channels and roles.'))
-    .setContexts(InteractionContextType.Guild)
-    .addSubcommand(sub => sub.setName('beallitas').setNameLocalizations(english('setup'))
+    .setDescriptionLocalizations(english('Permanent game voice channels and roles.'));
+  if (!guild) command.setContexts(InteractionContextType.Guild);
+  return command
+    .addSubcommand(sub => sub.setName('beallitas').setNameLocalizations(null)
       .setDescription('Kategória és játékhang-adminisztrátori rang beállítása.')
       .setDescriptionLocalizations(english('Configure the category and gaming administrator role.'))
-      .addChannelOption(option => option.setName('kategoria').setNameLocalizations(english('category'))
+      .addChannelOption(option => option.setName('kategoria').setNameLocalizations(null)
         .setDescription('A játékhangcsatornák kategóriája').setDescriptionLocalizations(english('The category for game voice rooms'))
         .setRequired(true).addChannelTypes(ChannelType.GuildCategory))
       .addRoleOption(option => option.setName('admin').setDescription('Opcionális Discord-rang a játékhangcsatornák kezeléséhez')
         .setDescriptionLocalizations(english('Optional Discord role that can manage game rooms')))
-      .addBooleanOption(option => option.setName('admin_torles').setNameLocalizations(english('clear_admin'))
+      .addBooleanOption(option => option.setName('admin_torles').setNameLocalizations(null)
         .setDescription('A kijelölt kezelői rang visszavonása').setDescriptionLocalizations(english('Remove the designated administrator role'))))
-    .addSubcommand(sub => sub.setName('jatek').setNameLocalizations(english('game'))
+    .addSubcommand(sub => sub.setName('jatek').setNameLocalizations(null)
       .setDescription('Játék, játékosrang és két csatornanév mentése.')
       .setDescriptionLocalizations(english('Save a game, its player role, and two room names.'))
-      .addStringOption(option => option.setName('nev').setNameLocalizations(english('name'))
+      .addStringOption(option => option.setName('nev').setNameLocalizations(null)
         .setDescription('Játék neve').setDescriptionLocalizations(english('Game name')).setRequired(true).setMinLength(2).setMaxLength(80))
-      .addRoleOption(option => option.setName('rang').setNameLocalizations(english('role'))
+      .addRoleOption(option => option.setName('rang').setNameLocalizations(null)
         .setDescription('A játékhoz tartozó Discord-rang').setDescriptionLocalizations(english('Discord role for this game')).setRequired(true))
-      .addStringOption(option => option.setName('azonosito').setNameLocalizations(english('existing'))
+      .addStringOption(option => option.setName('azonosito').setNameLocalizations(null)
         .setDescription('Meglévő játék kiválasztása a szerkesztéshez').setDescriptionLocalizations(english('Choose an existing game to edit')).setAutocomplete(true))
-      .addStringOption(option => option.setName('elso').setNameLocalizations(english('first'))
+      .addStringOption(option => option.setName('elso').setNameLocalizations(null)
         .setDescription('Az első hangcsatorna neve').setDescriptionLocalizations(english('Name of the first voice room')).setMaxLength(90))
-      .addStringOption(option => option.setName('masodik').setNameLocalizations(english('second'))
+      .addStringOption(option => option.setName('masodik').setNameLocalizations(null)
         .setDescription('A második hangcsatorna neve').setDescriptionLocalizations(english('Name of the second voice room')).setMaxLength(90)))
     .addSubcommand(sub => sub.setName('panel').setDescription('Játékválasztó panel kihelyezése egy Discord-csatornába.')
       .setDescriptionLocalizations(english('Publish the game picker in a Discord channel.'))
-      .addChannelOption(option => option.setName('csatorna').setNameLocalizations(english('channel'))
+      .addChannelOption(option => option.setName('csatorna').setNameLocalizations(null)
         .setDescription('A panel szöveges csatornája').setDescriptionLocalizations(english('Text channel where the panel will be posted'))
         .setRequired(true).addChannelTypes(ChannelType.GuildText)))
-    .addSubcommand(sub => sub.setName('lista').setNameLocalizations(english('list'))
+    .addSubcommand(sub => sub.setName('lista').setNameLocalizations(null)
       .setDescription('Az elérhető játékok és játékosrangok listája.')
       .setDescriptionLocalizations(english('List available games and their player roles.')));
+}
+
+async function syncGuildCommand(guild) {
+  const command = await guild.commands.create(buildCommand({ guild: true }));
+  console.log(`A /${COMMAND} parancs regisztrálva (${guild.id}, command=${command.id}).`);
+  return command;
 }
 
 function panelPayload(t) {
@@ -158,7 +165,7 @@ async function handleInteraction(interaction) {
         const clearAdmin = options.getBoolean('admin_torles');
         if (admin && clearAdmin) return reply(t('Choose an administrator role or remove the current role in this command.', 'A parancsban válassz kezelői rangot, vagy kérd a jelenlegi rang visszavonását.'));
         await store.configure(ctx, { categoryId: category.id, adminRoleId: clearAdmin ? null : admin?.id });
-        return reply(t(`Game category saved at <#${category.id}>. Add a game with \`/gamevc game\`.`, `A játékok kategóriája mentve itt: <#${category.id}>. Játék hozzáadásához használd a \`/jatekvc jatek\` parancsot.`));
+        return reply(t(`Game category saved at <#${category.id}>. Add a game with \`/jatekvc jatek\`.`, `A játékok kategóriája mentve itt: <#${category.id}>. Játék hozzáadásához használd a \`/jatekvc jatek\` parancsot.`));
       }
       case 'jatek': {
         const role = options.getRole('rang', true);
@@ -189,4 +196,4 @@ async function handleInteraction(interaction) {
   }
 }
 
-module.exports = { COMMAND, PREFIX, buildCommand, handleInteraction };
+module.exports = { COMMAND, PREFIX, buildCommand, syncGuildCommand, handleInteraction };
