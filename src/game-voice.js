@@ -1,0 +1,441 @@
+'use strict';
+
+const { randomUUID } = require('node:crypto');
+const { AuditLogEvent, ChannelType, OverwriteType, PermissionFlagsBits, PermissionsBitField, REST, Routes } = require('discord.js');
+const { dbQuery } = require('./config');
+const { recordAudit, recordError } = require('./telemetry');
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS nexabot_game_voice_settings (
+  guild_id TEXT PRIMARY KEY, category_id TEXT NOT NULL, admin_role_id TEXT,
+  panel_channel_id TEXT, panel_message_id TEXT, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS nexabot_game_voice_games (
+  id UUID PRIMARY KEY, guild_id TEXT NOT NULL REFERENCES nexabot_game_voice_settings(guild_id),
+  name TEXT NOT NULL, role_id TEXT NOT NULL, first_name TEXT NOT NULL, second_name TEXT NOT NULL,
+  UNIQUE (guild_id,id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS nexabot_game_voice_name ON nexabot_game_voice_games(guild_id,lower(name));
+CREATE TABLE IF NOT EXISTS nexabot_game_voice_slots (
+  guild_id TEXT NOT NULL, game_id UUID NOT NULL, slot SMALLINT NOT NULL CHECK (slot IN (1,2)),
+  channel_id TEXT UNIQUE, request_id UUID UNIQUE,
+  PRIMARY KEY (guild_id,game_id,slot),
+  FOREIGN KEY (guild_id,game_id) REFERENCES nexabot_game_voice_games(guild_id,id),
+  CHECK (channel_id IS NULL OR request_id IS NULL)
+);
+CREATE TABLE IF NOT EXISTS nexabot_game_voice_leases (
+  guild_id TEXT PRIMARY KEY, token UUID NOT NULL, expires_at TIMESTAMPTZ NOT NULL
+);`;
+
+const MAX_GAMES = 25;
+const ID = /^\d{16,22}$/;
+const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
+const VOICE_PERMISSIONS = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.Connect];
+const openings = new Map();
+const creationClients = new WeakMap();
+
+class GameVoiceError extends Error {
+  constructor(status, english, hungarian) {
+    super(english);
+    this.status = status;
+    this.hungarian = hungarian;
+  }
+}
+
+function fail(status, english, hungarian) {
+  throw new GameVoiceError(status, english, hungarian);
+}
+
+function busy() {
+  fail(409, 'Another game room operation is running. Try again shortly.', 'Már folyamatban van egy játékhangcsatorna-művelet. Próbáld újra rövidesen.');
+}
+
+async function query(sql, params = []) {
+  const result = await dbQuery(sql, params);
+  if (!result) fail(503, 'The game voice database is unavailable.', 'A játékos hangcsatornák adatbázisa nem érhető el.');
+  return result;
+}
+
+async function getSettings(guildId) {
+  return (await query('SELECT * FROM nexabot_game_voice_settings WHERE guild_id=$1', [guildId])).rows[0] || null;
+}
+
+async function context(guild, userId) {
+  if (!guild || guild.available === false || !ID.test(guild.id) || !ID.test(userId)) {
+    fail(403, 'Use this feature inside the Discord server.', 'Ezt a funkciót a Discord-szerveren használhatod.');
+  }
+  const [member, settings] = await Promise.all([
+    guild.members.fetch({ user: userId, force: true }).catch(error => {
+      if (Number(error.code) === 10007) return null;
+      throw error;
+    }),
+    getSettings(guild.id)
+  ]);
+  if (!member || member.user?.bot) fail(403, 'You must be a member of this Discord server.', 'A művelethez a Discord-szerver tagjának kell lenned.');
+  const owner = guild.ownerId === member.id;
+  const canSetup = owner || Boolean(member.permissions?.has(PermissionFlagsBits.Administrator));
+  const manages = canSetup || Boolean(settings?.admin_role_id && member.roles.cache.has(settings.admin_role_id));
+  return { guild, member, owner, canSetup, manages, settings };
+}
+
+function assertManagement(ctx) {
+  if (!ctx.manages) fail(403, 'You need the configured game voice admin role.', 'A művelethez a kijelölt játékhangcsatorna-admin rang kell.');
+}
+
+function assertConfigured(ctx) {
+  if (!ctx.settings) fail(404, 'Set up the game voice category first.', 'Előbb állítsd be a játékos hangcsatornák kategóriáját.');
+}
+
+async function withGuildLease(ctx, run) {
+  const guildId = ctx.guild.id;
+  const token = randomUUID();
+  const lease = await query(`INSERT INTO nexabot_game_voice_leases(guild_id,token,expires_at)
+    VALUES($1,$2,NOW()+INTERVAL '2 minutes') ON CONFLICT(guild_id) DO UPDATE
+    SET token=EXCLUDED.token,expires_at=EXCLUDED.expires_at WHERE nexabot_game_voice_leases.expires_at<=NOW()
+    RETURNING token`, [guildId, token]);
+  if (!lease.rows.length) busy();
+  const renew = async () => {
+    const updated = await query(`UPDATE nexabot_game_voice_leases SET expires_at=NOW()+INTERVAL '2 minutes'
+      WHERE guild_id=$1 AND token=$2 AND expires_at>NOW() RETURNING token`, [guildId, token]);
+    if (!updated.rows.length) busy();
+  };
+  try {
+    return await run(await context(ctx.guild, ctx.member.id), renew);
+  } finally {
+    await dbQuery('DELETE FROM nexabot_game_voice_leases WHERE guild_id=$1 AND token=$2', [guildId, token]).catch(() => null);
+  }
+}
+
+async function resolveChannel(guild, id) {
+  if (!ID.test(id || '')) return null;
+  return guild.channels.fetch(id, { force: true }).catch(error => {
+    if (Number(error.code) === 10003) return null;
+    throw error;
+  });
+}
+
+async function guildRole(guild, id) {
+  if (!ID.test(id || '') || id === guild.id) fail(400, 'Choose a role from this server.', 'Válassz érvényes rangot ezen a szerveren.');
+  const role = await guild.roles.fetch(id, { force: true }).catch(error => {
+    if (Number(error.code) === 10011) return null;
+    throw error;
+  });
+  if (!role || role.guild?.id && role.guild.id !== guild.id) fail(400, 'That Discord role is unavailable.', 'Ez a Discord-rang nem érhető el.');
+  return role.id;
+}
+
+async function categoryAndBot(guild, id) {
+  const [category, bot] = await Promise.all([resolveChannel(guild, id), guild.members.me || guild.members.fetchMe()]);
+  if (category?.type !== ChannelType.GuildCategory || category.guildId !== guild.id) {
+    fail(400, 'Choose a Discord category from this server.', 'Válassz kategóriát erről a Discord-szerverről.');
+  }
+  if (!bot || !category.permissionsFor(bot)?.has([...VOICE_PERMISSIONS, PermissionFlagsBits.ManageChannels])) {
+    fail(403, 'NEXA needs View Channel, Connect and Manage Channels in this category.', 'A NEXA-nak a kategóriában látnia és kezelnie kell a csatornákat, valamint csatlakoznia kell tudnia.');
+  }
+  return { category, bot };
+}
+
+function overwrites(guildId, botId, playerRoleId, adminRoleId) {
+  const roles = [...new Set([playerRoleId, adminRoleId].filter(Boolean))];
+  return [
+    { id: guildId, type: OverwriteType.Role, deny: VOICE_PERMISSIONS },
+    ...roles.map(id => ({ id, type: OverwriteType.Role, allow: VOICE_PERMISSIONS })),
+    { id: botId, type: OverwriteType.Member, allow: [...VOICE_PERMISSIONS, PermissionFlagsBits.ManageChannels] }
+  ];
+}
+
+function safeName(value, limit) {
+  const clean = String(value || '').trim().replace(/\s+/gu, ' ');
+  if (clean.length < 1 || clean.length > limit || /[\u0000-\u001f\u007f]/u.test(clean)) {
+    fail(400, 'Enter a valid game or channel name.', 'Adj meg érvényes játék- vagy csatornanevet.');
+  }
+  return clean;
+}
+
+function validGameId(id) {
+  if (!UUID.test(String(id || ''))) fail(404, 'Choose a configured game.', 'Válassz egy beállított játékot.');
+  return id;
+}
+
+function accessToGame(ctx, game) {
+  return ctx.manages || ctx.member.roles.cache.has(game.role_id);
+}
+
+async function listGames(ctx, { manage = false } = {}) {
+  if (manage) assertManagement(ctx);
+  const result = await query('SELECT * FROM nexabot_game_voice_games WHERE guild_id=$1 ORDER BY lower(name),id', [ctx.guild.id]);
+  return result.rows.filter(game => manage || accessToGame(ctx, game));
+}
+
+async function getPanelGameContext(ctx, { channelId, messageId }) {
+  const settings = await getSettings(ctx.guild.id);
+  if (!settings?.panel_message_id || !channelId || !messageId || settings.panel_channel_id !== channelId || settings.panel_message_id !== messageId) {
+    fail(403, 'Use the current game voice panel in this server.', 'A szerver aktuális játékhangcsatorna-paneljét használd.');
+  }
+  return listGames(ctx);
+}
+
+async function trackedVoice(guild, channelId) {
+  const channel = await resolveChannel(guild, channelId);
+  if (channel && (channel.type !== ChannelType.GuildVoice || channel.guildId !== guild.id)) {
+    fail(409, 'A saved channel no longer belongs to this game voice pair.', 'Egy mentett csatorna már nem tartozik ehhez a játékhangcsatornához.');
+  }
+  return channel;
+}
+
+function slotName(game, slot) {
+  return slot === 1 ? game.first_name : game.second_name;
+}
+
+async function reconfigure(ctx, games, next, renew, save, permissionsChanged) {
+  const guild = ctx.guild;
+  const { category, bot } = await categoryAndBot(guild, next.category_id);
+  const snapshots = [];
+  let writing = false;
+  try {
+    for (const game of games) {
+      const { rows } = await query('SELECT slot,channel_id,request_id FROM nexabot_game_voice_slots WHERE guild_id=$1 AND game_id=$2', [guild.id, game.id]);
+      for (const row of rows) {
+        if (row.request_id) uncertain();
+        if (!row.channel_id) continue;
+        await renew();
+        const channel = await trackedVoice(guild, row.channel_id);
+        if (!channel) continue;
+        const change = { name: slotName(game, row.slot), parent: category.id, lockPermissions: false };
+        if (permissionsChanged) {
+          if (!channel.permissionsFor(bot)?.has(PermissionFlagsBits.ManageRoles)) {
+            fail(403, 'NEXA needs Manage Permissions on the game voice channels to change their roles.', 'A játékhangcsatornák rangjainak módosításához jogosultságkezelés kell a NEXA-nak.');
+          }
+          change.permissionOverwrites = overwrites(guild.id, bot.id, game.role_id, next.admin_role_id);
+        }
+        const undo = { name: channel.name, parent: channel.parentId, lockPermissions: false };
+        if (permissionsChanged) undo.permissionOverwrites = [...channel.permissionOverwrites.cache.values()].map(item => ({
+          id: item.id, type: item.type, allow: item.allow.bitfield, deny: item.deny.bitfield
+        }));
+        snapshots.push({ channel, undo });
+        await channel.edit({ ...change, reason: 'NEXA game voice configuration' });
+      }
+    }
+    await renew();
+    writing = true;
+    return await save();
+  } catch (error) {
+    // If the database response was lost, do not roll back a configuration that may already be committed.
+    if (!writing) {
+      for (const { channel, undo } of snapshots.reverse()) {
+        try {
+          await renew();
+          await channel.edit({ ...undo, reason: 'NEXA game voice configuration rollback' });
+        } catch (restoreError) {
+          await recordError(restoreError, { command: 'game_voice_rollback', guildId: guild.id, channelId: channel.id }).catch(() => null);
+        }
+      }
+    }
+    throw error;
+  }
+}
+
+async function configure(ctx, { categoryId, adminRoleId }) {
+  return withGuildLease(ctx, async (current, renew) => {
+    if (!current.canSetup) fail(403, 'Only the server owner or an administrator can configure the category and admin role.', 'A kategóriát és az adminrangot a szervertulajdonos vagy egy Discord-admin állíthatja be.');
+    const guildId = current.guild.id;
+    const next = { category_id: categoryId, admin_role_id: adminRoleId === undefined ? current.settings?.admin_role_id || null : adminRoleId ? await guildRole(current.guild, adminRoleId) : null };
+    const save = async () => (await query(`INSERT INTO nexabot_game_voice_settings(guild_id,category_id,admin_role_id)
+      VALUES($1,$2,$3) ON CONFLICT(guild_id) DO UPDATE SET category_id=EXCLUDED.category_id,
+      admin_role_id=EXCLUDED.admin_role_id,updated_at=NOW() RETURNING *`, [guildId, next.category_id, next.admin_role_id])).rows[0];
+    const changed = current.settings && (current.settings.category_id !== next.category_id || current.settings.admin_role_id !== next.admin_role_id);
+    const games = changed ? await listGames(current, { manage: true }) : [];
+    const settings = await reconfigure(current, games, next, renew, save, current.settings?.admin_role_id !== next.admin_role_id);
+    await recordAudit('game_voice_settings_saved', { guildId, actorId: current.member.id, targetId: next.category_id }).catch(() => null);
+    return settings;
+  });
+}
+
+async function saveGame(ctx, { id, name, roleId, firstName, secondName }) {
+  return withGuildLease(ctx, async (current, renew) => {
+    assertManagement(current);
+    assertConfigured(current);
+    const guildId = current.guild.id;
+    name = safeName(name, 80);
+    const { rows } = await query(`SELECT * FROM nexabot_game_voice_games WHERE guild_id=$1`, [guildId]);
+    const old = id ? rows.find(game => game.id === validGameId(id)) : rows.find(game => game.name.toLowerCase() === name.toLowerCase());
+    if (id && !old) validGameId(null);
+    if (!old && rows.length >= MAX_GAMES) fail(409, 'The game menu supports up to 25 games.', 'A játékválasztó menü legfeljebb 25 játékot támogat.');
+    if (rows.some(game => game.id !== old?.id && game.name.toLowerCase() === name.toLowerCase())) {
+      fail(409, 'A game already uses this name.', 'Már van ilyen nevű játék.');
+    }
+    const game = {
+      id: old?.id || randomUUID(), name, role_id: await guildRole(current.guild, roleId),
+      first_name: safeName(firstName || (!old || old.first_name === `${old.name} 1` ? `${name} 1` : old.first_name), 100),
+      second_name: safeName(secondName || (!old || old.second_name === `${old.name} 2` ? `${name} 2` : old.second_name), 100)
+    };
+    if (game.first_name.toLowerCase() === game.second_name.toLowerCase()) {
+      fail(400, 'Give the two voice channels different names.', 'Adj eltérő nevet a két hangcsatornának.');
+    }
+    const save = async () => (await query(`INSERT INTO nexabot_game_voice_games(id,guild_id,name,role_id,first_name,second_name)
+      VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(id) DO UPDATE SET name=EXCLUDED.name,role_id=EXCLUDED.role_id,
+      first_name=EXCLUDED.first_name,second_name=EXCLUDED.second_name WHERE nexabot_game_voice_games.guild_id=EXCLUDED.guild_id RETURNING *`,
+    [game.id, guildId, name, game.role_id, game.first_name, game.second_name])).rows[0];
+    const changed = old && ['role_id', 'first_name', 'second_name'].some(key => old[key] !== game[key]);
+    const saved = await reconfigure(current, changed ? [game] : [], current.settings, renew, save, old?.role_id !== game.role_id);
+    await recordAudit('game_voice_game_saved', { guildId, actorId: current.member.id, targetId: game.id, metadata: { name, roleId: game.role_id } }).catch(() => null);
+    return saved;
+  });
+}
+
+async function fetchMessage(channel, id) {
+  return channel?.messages?.fetch({ message: id, force: true }).catch(error => {
+    if (Number(error.code) === 10008) return null;
+    throw error;
+  });
+}
+
+async function publishPanel(ctx, channel, payload) {
+  return withGuildLease(ctx, async (current, renew) => {
+    assertManagement(current);
+    assertConfigured(current);
+    const { guild, member, settings } = current;
+    const target = await resolveChannel(guild, channel?.id);
+    const bot = guild.members.me || await guild.members.fetchMe();
+    if (target?.guildId !== guild.id || target.type !== ChannelType.GuildText || !target.permissionsFor(member)?.has(PermissionFlagsBits.ViewChannel) ||
+        !target.permissionsFor(bot)?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks])) {
+      fail(403, 'Choose a server text channel you can see and where NEXA can send the panel.', 'Olyan szöveges csatornát válassz, amelyet látsz, és ahová a NEXA elküldheti a panelt.');
+    }
+    const previous = settings.panel_channel_id === target.id && settings.panel_message_id ? await fetchMessage(target, settings.panel_message_id) : null;
+    await renew();
+    if (previous?.author?.id === bot.id) return previous.edit(payload);
+    const message = await target.send(payload);
+    try {
+      await renew();
+      const saved = await query(`UPDATE nexabot_game_voice_settings SET panel_channel_id=$2,panel_message_id=$3,updated_at=NOW()
+        WHERE guild_id=$1 RETURNING panel_message_id`, [guild.id, target.id, message.id]);
+      if (!saved.rows.length) fail(409, 'The game voice setup changed. Publish the panel again.', 'A játékos hangcsatorna beállítása megváltozott. Küldd ki újra a panelt.');
+    } catch (error) {
+      const stored = await getSettings(guild.id).catch(() => undefined);
+      if (stored?.panel_message_id !== message.id || stored.panel_channel_id !== target.id) {
+        if (stored !== undefined) await message.delete().catch(() => null);
+        throw error;
+      }
+    }
+    await recordAudit('game_voice_panel_published', { guildId: guild.id, actorId: member.id, targetId: message.id }).catch(() => null);
+    return message;
+  });
+}
+
+function uncertain() {
+  fail(409, 'A previous channel creation could not be verified. Ask a server admin to check the Discord audit log.', 'Egy korábbi csatornalétrehozás eredménye nem ellenőrizhető. Kérd meg a szerveradminisztrátort, hogy nézze meg a Discord auditnaplóját.');
+}
+
+function requestReason(requestId) {
+  return `NEXA game voice ${requestId}`;
+}
+
+async function createChannelOnce(guild, { name, type, parent, permissionOverwrites, reason }) {
+  const { client } = guild;
+  if (!creationClients.has(client)) {
+    // Retrying a failed POST after Discord accepted it could create an untracked duplicate.
+    creationClients.set(client, new REST({ version: '10', retries: 0 }));
+  }
+  return creationClients.get(client).setToken(client.token).post(Routes.guildChannels(guild.id), {
+    reason,
+    body: {
+      name, type, parent_id: parent,
+      permission_overwrites: permissionOverwrites.map(item => ({
+        id: item.id, type: item.type,
+        allow: new PermissionsBitField(item.allow || 0n).bitfield.toString(),
+        deny: new PermissionsBitField(item.deny || 0n).bitfield.toString()
+      }))
+    }
+  });
+}
+
+async function recordChannel(guild, game, slot, requestId, channelId) {
+  const result = await query(`UPDATE nexabot_game_voice_slots SET channel_id=$5,request_id=NULL
+    WHERE guild_id=$1 AND game_id=$2 AND slot=$3 AND request_id=$4 RETURNING channel_id`, [guild.id, game.id, slot, requestId, channelId]);
+  if (!result.rows.length) {
+    const current = (await query('SELECT channel_id FROM nexabot_game_voice_slots WHERE guild_id=$1 AND game_id=$2 AND slot=$3', [guild.id, game.id, slot])).rows[0];
+    if (current?.channel_id !== channelId) uncertain();
+  }
+}
+
+async function recoverCreation(guild, bot, game, slot, requestId) {
+  if (!bot.permissions.has(PermissionFlagsBits.ViewAuditLog)) uncertain();
+  const log = await guild.fetchAuditLogs({ type: AuditLogEvent.ChannelCreate, user: bot.id, limit: 100 });
+  const matches = [...log.entries.values()].filter(entry => entry.executorId === bot.id && entry.reason === requestReason(requestId));
+  if (matches.length !== 1 || !ID.test(matches[0].targetId || '')) uncertain();
+  const room = await trackedVoice(guild, matches[0].targetId);
+  await recordChannel(guild, game, slot, requestId, room?.id || null);
+  return room;
+}
+
+async function openSlot(ctx, game, slot, { category, bot }, renew, createChannel) {
+  const guild = ctx.guild;
+  await renew();
+  const { rows } = await query('SELECT channel_id,request_id FROM nexabot_game_voice_slots WHERE guild_id=$1 AND game_id=$2 AND slot=$3', [guild.id, game.id, slot]);
+  const saved = rows[0];
+  if (saved?.request_id) {
+    const recovered = await recoverCreation(guild, bot, game, slot, saved.request_id);
+    if (recovered) return recovered;
+  } else if (saved?.channel_id) {
+    const channel = await trackedVoice(guild, saved.channel_id);
+    if (channel) return channel;
+    await query('UPDATE nexabot_game_voice_slots SET channel_id=NULL WHERE guild_id=$1 AND game_id=$2 AND slot=$3 AND channel_id=$4', [guild.id, game.id, slot, saved.channel_id]);
+  }
+  await renew();
+  const requestId = randomUUID();
+  const reserved = await query(`INSERT INTO nexabot_game_voice_slots(guild_id,game_id,slot,request_id)
+    VALUES($1,$2,$3,$4) ON CONFLICT(guild_id,game_id,slot) DO UPDATE SET request_id=EXCLUDED.request_id
+    WHERE nexabot_game_voice_slots.channel_id IS NULL AND nexabot_game_voice_slots.request_id IS NULL RETURNING slot`,
+  [guild.id, game.id, slot, requestId]);
+  if (!reserved.rows.length) busy();
+  let channel;
+  try {
+    channel = await createChannel(guild, {
+      type: ChannelType.GuildVoice, name: slotName(game, slot), parent: category.id,
+      permissionOverwrites: overwrites(guild.id, bot.id, game.role_id, ctx.settings.admin_role_id), reason: requestReason(requestId)
+    });
+  } catch (error) {
+    if ([400,401,403,404].includes(error.status) && Number.isInteger(Number(error.code)) && Number(error.code) >= 10000) {
+      await query('UPDATE nexabot_game_voice_slots SET request_id=NULL WHERE guild_id=$1 AND game_id=$2 AND slot=$3 AND request_id=$4', [guild.id, game.id, slot, requestId]);
+      fail(502, 'Discord refused the channel creation. Check channel permissions and server limits, then try again.', 'A Discord elutasította a csatorna létrehozását. Ellenőrizd a jogosultságokat és a szerver korlátait, majd próbáld újra.');
+    }
+    throw error;
+  }
+  if (!ID.test(channel?.id || '') || channel.type !== ChannelType.GuildVoice) uncertain();
+  await recordChannel(guild, game, slot, requestId, channel.id);
+  await recordAudit('game_voice_channel_created', { guildId: guild.id, actorId: ctx.member.id, targetId: channel.id, metadata: { gameId: game.id, slot } }).catch(() => null);
+  return await trackedVoice(guild, channel.id) || channel;
+}
+
+async function accessibleGame(ctx, gameId) {
+  assertConfigured(ctx);
+  const game = (await query('SELECT * FROM nexabot_game_voice_games WHERE guild_id=$1 AND id=$2', [ctx.guild.id, gameId])).rows[0];
+  if (!game) validGameId(null);
+  if (!accessToGame(ctx, game)) fail(403, 'You need this game’s player role.', 'Ehhez a játékhoz nincs meg a játékosrangod.');
+  return game;
+}
+
+async function openGame(ctx, gameId, { createChannel = createChannelOnce } = {}) {
+  const key = `${ctx.guild.id}:${validGameId(gameId)}`;
+  if (openings.has(key)) {
+    const active = openings.get(key);
+    await accessibleGame(await context(ctx.guild, ctx.member.id), gameId);
+    return active;
+  }
+  const opening = withGuildLease(ctx, async (current, renew) => {
+    const game = await accessibleGame(current, gameId);
+    const location = await categoryAndBot(current.guild, current.settings.category_id);
+    await guildRole(current.guild, game.role_id);
+    const first = await openSlot(current, game, 1, location, renew, createChannel);
+    const second = await openSlot(current, game, 2, location, renew, createChannel);
+    return { game, channels: [first, second] };
+  });
+  openings.set(key, opening);
+  try {
+    return await opening;
+  } finally {
+    openings.delete(key);
+  }
+}
+
+module.exports = { SCHEMA, GameVoiceError, context, getSettings, configure, listGames, saveGame, publishPanel, getPanelGameContext, openGame };

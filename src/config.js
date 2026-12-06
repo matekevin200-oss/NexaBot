@@ -1374,6 +1374,7 @@ async function initializeConfigStore() {
     await pool.query(hamburg.ROSTER_DUTY_GUARDS);
     await pool.query(require('./emergency-hamburg-reports').SCHEMA);
     await pool.query(require('./emergency-hamburg-observations').SCHEMA);
+    await pool.query(require('./game-voice').SCHEMA);
 
     const result = await pool.query('SELECT guild_id, config FROM nexabot_guild_configs');
     for (const row of result.rows) cache.set(row.guild_id, mergeStoredConfig(row.guild_id, row.config));

@@ -104,6 +104,7 @@ async function registerCommands(readyClient) {
         require('./platform-moderation').command(),
         ...require('./music').buildMusicCommands(),
         ...require('./voice-rooms').buildCommands(),
+        require('./game-voice-discord').buildCommand(),
         ...moderationCommands(),
         ...communityCommands()
       ].map((item) => [item.name, item])).values()].map((item) => localizeCommandJson(item.toJSON()))

@@ -1330,6 +1330,11 @@ async function handleInteraction(interaction) {
       || (interaction.isButton() && interaction.customId.startsWith('eh:duty:'))) {
       return await hamburg.handleInteraction(interaction);
     }
+    const gameVoice = require('./game-voice-discord');
+    if (((interaction.isChatInputCommand() || interaction.isAutocomplete()) && interaction.commandName === gameVoice.COMMAND)
+      || ((interaction.isButton() || interaction.isStringSelectMenu()) && interaction.customId.startsWith(gameVoice.PREFIX))) {
+      return await gameVoice.handleInteraction(interaction);
+    }
     if (interaction.isChatInputCommand()) { await require('./platform-moderation').commandAccess(interaction);if(await require('./next-commands').handle(interaction))return;return await handleCommand(interaction); }
     if ((interaction.isButton() || interaction.isModalSubmit() || interaction.isStringSelectMenu()) && String(interaction.customId || '').startsWith('eco:')) return await interaction.reply({ content: 'Ez a funkció már nem érhető el.', flags: require('discord.js').MessageFlags.Ephemeral });
     if(interaction.isButton()&&['platform_mod_pause','platform_mod_resume'].includes(interaction.customId))return require('./platform-moderation').panel(interaction);
