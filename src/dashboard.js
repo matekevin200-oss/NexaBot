@@ -4731,6 +4731,8 @@ function defaultHealthSnapshot(client) {
 
 async function handleRequest(client, request, response, healthProvider = null) {
   const url = new URL(request.url, rootUrl());
+  const observerAsset = url.pathname === '/assets/nexa-eh-observer.js' || url.pathname.startsWith('/assets/eh-ocr/');
+  if (observerAsset && await require('./emergency-hamburg-assets').serve(request, response, url.pathname, baseHeaders)) return;
   if(request.method==='GET'&&mdtWebAssets[url.pathname]){const asset=mdtWebAssets[url.pathname];response.writeHead(200,{'Content-Type':asset.type,'X-Content-Type-Options':'nosniff','Cache-Control':'no-store','Referrer-Policy':'no-referrer'});return response.end(asset.body);}
   if(request.method==='GET'&&url.pathname==='/mdt')return redirect(response,'/mdt-web');
   if(request.method==='GET'&&url.pathname===networkAuth.PREFIX+'/auth/start'){try{if(!rateAllowed(request))return sendJson(response,429,{ok:false,error:'Túl sok belépési kérés.'});const flow=await networkAuth.startFlow(url.searchParams),existing=sessionFor(request);return redirect(response,existing?await networkAuth.completeFlow(flow,existing.user):'/login?mdt_flow='+encodeURIComponent(flow));}catch(error){return sendJson(response,error.status||503,{ok:false,error:error.status?error.message:'A NEXA MDT belépése most nem elérhető.'});}}
@@ -4882,7 +4884,10 @@ async function handleRequest(client, request, response, healthProvider = null) {
   if (await require('./network-events').route(client, request, response, url, session, networkHelpers)) return;
   if (await require('./network-mirror').route(client, request, response, url, session, networkHelpers)) return;
   if (await require('./network-partner').handlePartnerStudioRequest(client, request, response, url, session, networkHelpers)) return;
-  if (HAMBURG_PAGE.test(url.pathname) && await require('./emergency-hamburg-web').route(client, request, response, url, session, networkHelpers)) return;
+  if (HAMBURG_PAGE.test(url.pathname)) {
+    const observerHeaders = require('./emergency-hamburg-assets').pageHeaders(baseHeaders());
+    if (await require('./emergency-hamburg-web').route(client, request, response, url, session, { ...networkHelpers, observerHeaders })) return;
+  }
   const caseEntry=url.pathname.match(/^\/case\/(\d{16,22})\/(\d{1,19})$/);if(caseEntry){if(!session)return redirect(response,'/login?returnTo='+encodeURIComponent(url.pathname));try{if(request.method!=='GET')return sendHtml(response,405,errorPage('Method not allowed','Use GET.',session));const guild=client.guilds.cache.get(caseEntry[1]);if(!guild)throw Object.assign(new Error('Server unavailable'),{status:404});await require('./platform-core').member(guild,session.user.id);const ticket=(await require('./platform-core').query('SELECT owner_id FROM nexabot_tickets WHERE guild_id=$1 AND id=$2',[guild.id,caseEntry[2]])).rows[0];if(!ticket)throw Object.assign(new Error('Ticket not found'),{status:404});if(ticket.owner_id===session.user.id)return redirect(response,'/helpdesk/'+guild.id+'/'+caseEntry[2]);await require('./platform-tickets').get(guild,session.user.id,caseEntry[2]);return redirect(response,'/dashboard/guild/'+guild.id+'/operations/tickets/'+caseEntry[2]);}catch(error){return sendHtml(response,error.status||503,errorPage('NEXA case',error.status?error.message:'Case unavailable.',session));}}
   if(await require('./next-community-web').route(client,request,response,url,session,{sendHtml,readBody,redirect,layout,errorPage}))return;
   if(url.pathname==='/owner/templates'&&await require('./next-marketplace').route(client,request,response,url,session,{sendHtml,readBody,redirect,layout,errorPage}))return;

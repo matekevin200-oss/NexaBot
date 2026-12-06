@@ -2,6 +2,7 @@ const { ChannelType } = require('discord.js');
 const roster = require('./emergency-hamburg');
 const duty = require('./emergency-hamburg-duty');
 const reports = require('./emergency-hamburg-reports');
+const observations = require('./emergency-hamburg-observations');
 const { getGuildConfig, getOwnerSettings, isOwnerUser } = require('./config');
 const { recordError } = require('./telemetry');
 
@@ -9,7 +10,8 @@ const TITLE = 'Emergency Hamburg';
 const TIME_ZONE = 'Europe/Budapest';
 const DOCUMENTATION = 'https://wiki.emergency-hamburg.com/private-servers/webhook-logging';
 const HISTORY_SIZE = 25;
-const VIEWS = new Set(['duty', 'factions', 'weekly', 'account', 'settings']);
+const VIEWS = new Set(['duty', 'factions', 'weekly', 'account', 'settings', 'observe']);
+const OBSERVER_ACTIONS = new Set(['observe_start', 'observe_names', 'observe_stop']);
 const WEEK_DAYS = [
   ['Monday', 'Hétfő'], ['Tuesday', 'Kedd'], ['Wednesday', 'Szerda'],
   ['Thursday', 'Csütörtök'], ['Friday', 'Péntek'], ['Saturday', 'Szombat'], ['Sunday', 'Vasárnap']
@@ -55,8 +57,14 @@ const STYLE = `<style>
 .hamburg-workspace .eh-code{display:inline-block;color:#d0f0ff;background:#172b44;padding:5px 8px;border-radius:6px;max-width:100%;overflow-wrap:anywhere}
 .hamburg-workspace .eh-message{padding:12px;border-left:3px solid #6bd4ee;background:#152740;border-radius:8px;color:#ddf0ff}
 .hamburg-workspace .eh-message[data-error=true]{border-left-color:#ed8fae;background:#34213b;color:#ffe6ee}
+.hamburg-workspace .eh-observer-crop{grid-template-columns:repeat(4,minmax(0,1fr));border:1px solid var(--eh-edge);border-radius:8px;padding:10px}
+.hamburg-workspace .eh-observer-preview{display:block;width:100%;max-width:680px;max-height:380px;object-fit:contain;background:#0b1120;border:1px solid var(--eh-edge);border-radius:8px}
+.hamburg-workspace .eh-observer-preview[hidden]{display:none}
+html body.nexa-v153 .workspace-content .hamburg-workspace .eh-observer-table{width:100%;min-width:0;table-layout:fixed;border-collapse:collapse}
+.hamburg-workspace .eh-observer-table :is(td,th){padding:8px 6px;border-bottom:1px solid var(--eh-edge);text-align:left;overflow-wrap:anywhere;vertical-align:top}
 .hamburg-workspace :is(a,button,input,textarea,select,summary):focus-visible{outline:2px solid #91dfff;outline-offset:3px}
 @media(max-width:670px){.hamburg-workspace .eh-grid,.hamburg-workspace .eh-form{grid-template-columns:minmax(0,1fr)}.hamburg-workspace .eh-tabs a{padding:6px 9px}}
+@media(max-width:670px){.hamburg-workspace .eh-observer-crop{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style>`;
 
 function pageModel(path, session, ctx, helpers) {
@@ -71,7 +79,7 @@ function pageModel(path, session, ctx, helpers) {
     return `${path}?${query}`;
   };
   return {
-    ctx, path, language, e, t, href,
+    ctx, path, language, e, t, href, csrf: session.csrf,
     token: `<input type="hidden" name="csrf" value="${e(session.csrf)}">`
   };
 }
@@ -100,12 +108,13 @@ function lesson(page) {
   </header>`;
 }
 
-function tabs(page, view) {
+function tabs(page, view, showObserver) {
   const { ctx, e, t, href } = page;
   const entries = [
     ['duty',t('My duty','Szolgálataim')], ['factions',t('Factions','Frakciók')],
     ['weekly',t('Weekly activity','Heti kimutatás')], ['account',t('Roblox account','Roblox-fiók')]
   ];
+  if (showObserver) entries.push(['observe', t('Roster observation','Játékoslista megfigyelése')]);
   if (ctx.owner) entries.push(['settings', t('Settings','Beállítások')]);
   return `<nav class="eh-tabs" aria-label="${t('Emergency Hamburg navigation','Emergency Hamburg navigáció')}">${entries.map(([key, label]) =>
     `<a href="${e(href(key))}"${view === key ? ' aria-current="page"' : ''}>${label}</a>`).join('')}</nav>`;
@@ -443,6 +452,54 @@ function settingsView(page) {
   `);
 }
 
+async function observerView(page, query, managedFactions) {
+  const { ctx, path, language, csrf, t, e } = page;
+  const title = t('Roster observation','Játékoslista megfigyelése');
+  if (!managedFactions.length && !ctx.owner && !ctx.manager) {
+    throw new roster.EhError(403, 'You need permission to manage this faction.', 'Ehhez a frakcióhoz kezelési jogosultság szükséges.');
+  }
+  const id = selectedFaction(query, managedFactions);
+  if (!id) return section(title, `<p>${t('Create a faction before starting an observation.','A megfigyelés indítása előtt hozz létre egy frakciót.')}</p>`);
+
+  const { faction } = await roster.factionScope(ctx,id,{manage:true});
+  const rows = await observations.listObservations(ctx,id);
+  const cropFields = [
+    ['left',t('Left','Bal'),62], ['top',t('Top','Felső'),6],
+    ['width',t('Width','Szélesség'),36], ['height',t('Height','Magasság'),88]
+  ].map(([name,label,value]) => `<label>${label} (%)<input type="number" min="${name === 'left' || name === 'top' ? 0 : 1}" max="100" value="${value}" data-observer-crop="${name}"></label>`).join('');
+  const feed = `<table class="eh-observer-table"><thead><tr>
+      <th scope="col">Roblox</th><th scope="col">${t('Observed at','Észlelés ideje')}</th><th scope="col">${t('Type','Típus')}</th>
+    </tr></thead><tbody data-observer-results>${rows.length ? rows.map(row => `<tr><td>@${e(String(row.username).replace(/^@/,''))}</td>
+      <td>${fmtDate(page,row.observed_at)}</td><td>${row.is_baseline ? t('Initial roster snapshot','Kezdő pillanatkép') : t('First observed','Először észlelve')}</td></tr>`).join('')
+      : `<tr data-observer-empty><td colspan="3">${t('No observations yet.','Még nincs megfigyelés.')}</td></tr>`}</tbody></table>`;
+  return section(title, factionSelect(page,managedFactions,id,'observe')) + section(e(faction.name), `
+    <p>${t('Share the Roblox window while you are on the correct private server. Open the roster and keep the exact @usernames visible. Adjust the crop to exclude the rest of the window.',
+      'A megfelelő privát szerveren oszd meg a Roblox-ablakot. Nyisd meg a játékoslistát, és hagyd láthatóan a pontos @felhasználóneveket. Állítsd be a kivágást úgy, hogy csak a névlista legyen benne.')}</p>
+    <p>${t('The browser reads the crop locally. The server saves matches from this faction only. The first reading is a snapshot. Later rows show when a visible name was first observed in this session. The service clock is started in Discord.',
+      'A kivágott képet a böngésző helyben olvassa. A szerver csak ennek a frakciónak az egyező tagjait menti. Az első olvasás kezdő pillanatkép. A későbbi sorok a látható nevek első észlelésének idejét mutatják. A szolgálatot a tagok a Discordon indítják.')}</p>
+    <div class="eh-actions">
+      <button class="btn primary" type="button" data-observer-share>${t('Share Roblox window','Roblox-ablak megosztása')}</button>
+      <button class="btn primary" type="button" data-observer-start disabled>${t('Start reading names','Nevek olvasásának indítása')}</button>
+      <button class="btn secondary" type="button" data-observer-stop disabled>${t('Stop and close sharing','Leállítás és a megosztás bezárása')}</button>
+    </div>
+    <p class="eh-message" data-observer-status role="status" aria-live="polite">${t('Window sharing is off.','Az ablakmegosztás ki van kapcsolva.')}</p>
+    <video class="eh-observer-preview" data-observer-preview playsinline autoplay muted hidden aria-label="${t('Shared Roblox window','Megosztott Roblox-ablak')}"></video>
+    <fieldset class="eh-observer-crop eh-form"><legend>${t('Name-list crop','Játékoslista kivágása')}</legend>${cropFields}</fieldset>
+    <canvas class="eh-observer-preview" data-observer-crop-preview hidden aria-label="${t('Roster crop preview','A kivágott játékoslista előnézete')}"></canvas>
+    <h3>${t('Recent observations','Legutóbbi megfigyelések')}</h3>${feed}
+    <script defer src="/assets/eh-ocr/tesseract.min.js"></script>
+    <script defer src="/assets/nexa-eh-observer.js"></script>
+  `, ` data-eh-observer data-action="${e(path)}" data-faction-id="${e(faction.id)}" data-csrf="${e(csrf)}" data-language="${e(language)}"`);
+}
+
+async function observe(ctx, action, form) {
+  const faction = form.get('faction');
+  if (action === 'observe_start') return observations.startObservation(ctx,faction);
+  const run = form.get('run_id');
+  if (action === 'observe_stop') return { closed: await observations.stopObservation(ctx,faction,run) };
+  return observations.observationReport(ctx,faction,run,form.getAll('username'));
+}
+
 async function change(page, form, render) {
   const { ctx, href } = page;
   const action = form.get('action');
@@ -512,13 +569,19 @@ async function route(client, request, response, url, session, helpers) {
   const settings = getOwnerSettings();
   const defaultLanguage = guild && getGuildConfig(guild.id).language === 'en' ? 'en' : 'hu';
   let page = pageModel(url.pathname,session,{language:defaultLanguage,guild},helpers);
+  let observerRequest = false;
+  const sendObserver = (status, data) => {
+    helpers.sendJson(response,status,data);
+    return true;
+  };
   const send = (status, contents, headers) => {
     helpers.sendHtml(response,status,helpers.layout(TITLE,`${STYLE}<div class="hamburg-workspace">${contents}</div>`,
       session,null,page.language,'emergency-hamburg'),headers);
     return true;
   };
-  const errorPage = (status, message, headers) => send(status,`<div role="alert" class="eh-message" data-error="true">${page.e(message)}</div>
-    <div><a class="eh-link" href="${page.e(page.href('duty'))}">${page.t('Return to Emergency Hamburg','Vissza az Emergency Hamburg felületre')}</a></div>`, headers);
+  const errorPage = (status, message, headers) => observerRequest ? sendObserver(status,{ok:false,message})
+    : send(status,`<div role="alert" class="eh-message" data-error="true">${page.e(message)}</div>
+    <div><a class="eh-link" href="${page.e(page.href('duty'))}">${page.t('Return to Emergency Hamburg','Vissza az Emergency Hamburg felületre')}</a></div>`,headers);
   if (!['GET','POST'].includes(request.method)) return errorPage(405,page.t('This method is not allowed.','Ez a művelet nem érhető el.'),{Allow:'GET, POST'});
   if (!guild || guild.available === false || helpers.guildHiddenFromUser?.(settings,guild.id,viewerId,guild.ownerId) ||
       helpers.ownerCanSeeGuild && isOwnerUser(viewerId) && !helpers.ownerCanSeeGuild(viewerId,guild.id,settings,guild.ownerId)) {
@@ -527,22 +590,29 @@ async function route(client, request, response, url, session, helpers) {
   try {
     page = pageModel(url.pathname,session,await roster.context(guild,viewerId),helpers);
     const render = async (status, view, query, notice, preview) => {
-      const factions = view === 'factions' || view === 'weekly' ? await roster.listFactions(page.ctx) : [];
+      const factions = await roster.listFactions(page.ctx);
+      const managedFactions = factions.filter(faction => faction.manages);
       let content;
       switch (view) {
         case 'factions': content = await factionsView(page,query,factions,preview); break;
         case 'weekly': content = await weeklyView(page,query,factions); break;
         case 'account': content = await accountView(page); break;
         case 'settings': content = settingsView(page); break;
+        case 'observe': content = await observerView(page,query,managedFactions); break;
         default: content = await personalDuty(page,query);
       }
-      return send(status,lesson(page)+tabs(page,view)+(notice ? `<p role="status" class="eh-message">${page.e(notice)}</p>` : '')+content);
+      const showObserver = managedFactions.length > 0 || page.ctx.owner || page.ctx.manager;
+      const headers = view === 'observe' ? helpers.observerHeaders : undefined;
+      return send(status,lesson(page)+tabs(page,view,showObserver)+(notice ? `<p role="status" class="eh-message">${page.e(notice)}</p>` : '')+content,headers);
     };
     if (request.method === 'POST') {
       const form = await helpers.readBody(request);
+      const action = form.get('action');
+      observerRequest = OBSERVER_ACTIONS.has(action);
       if (!session.csrf || form.get('csrf') !== session.csrf) {
         return errorPage(403,page.t('Your form session expired. Reload the page.','Az űrlap munkamenete lejárt. Töltsd újra az oldalt.'));
       }
+      if (observerRequest) return sendObserver(200,{ok:true,...await observe(page.ctx,action,form)});
       const result = await change(page,form,render);
       if (typeof result === 'string') helpers.redirect(response,result,null,303);
       return true;
