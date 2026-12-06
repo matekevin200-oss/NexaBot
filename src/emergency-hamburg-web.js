@@ -288,6 +288,7 @@ function addMemberForm(page, faction, preview = null) {
     ${post(page,'member_add',`
       <label>${t('Discord user ID (optional)','Discord-felhasználói azonosító (opcionális)')}
         <input name="discord_id" inputmode="numeric" pattern="[0-9]{16,22}" maxlength="22"></label>
+      <small class="eh-wide">${t('You can assign this Roblox account to the member directly. They can use the roster entry without a profile code.', 'A Roblox-fiókot közvetlenül hozzárendelheted a taghoz. Ehhez a tagnak nem kell profilkódot beírnia.')}</small>
       <label class="eh-check"><input type="checkbox" name="leader" value="yes">${t('Appoint as faction leader','Kinevezés frakcióvezetővé')}</label>
       <div class="eh-actions eh-wide">${button(t('Add confirmed account','Ellenőrzött fiók hozzáadása'))}
         <a class="eh-link" href="${e(href('factions',{faction:faction.id}))}">${t('Look up another account','Másik fiók keresése')}</a></div>`,
@@ -441,9 +442,11 @@ function settingsView(page) {
   const settings = ctx.settings || {};
   const rawTime = String(settings.report_time || '18:00');
   return section(t('Server settings','Szerverbeállítások'),`
-    <p>${t('The server owner can delegate faction administration with a Discord role. Select a restricted reporting channel for roster data and service times.', 'A szervertulajdonos Discord-ranggal delegálhatja a frakciók kezelését. Olyan zárt jelentéscsatornát válassz, ahol a tagadatok és szolgálati idők a jogosultak számára láthatók.')}</p>
+    <p>${t('Choose Discord roles for faction administration and roster observation. Select a restricted reporting channel for roster data and service times.', 'Válassz Discord-rangot a frakciókezeléshez és a játékoslista megfigyeléséhez. Olyan zárt jelentéscsatornát válassz, ahol a tagadatokat és szolgálati időket a jogosultak látják.')}</p>
     ${post(page,'settings_save',`
       <label>${t('Faction manager role','Frakciókezelő rang')}<select name="manager_role_id">${choices(page,roles(ctx.guild),settings.manager_role_id,t('Owner only for server-wide management','Szerver szinten csak a tulajdonos'))}</select></label>
+      <label>${t('Observer Discord role','Megfigyelő Discord-rang')}<select name="observer_role_id">${choices(page,roles(ctx.guild),settings.observer_role_id,t('No extra observer role','Nincs külön megfigyelői rang'))}</select></label>
+      <small class="eh-wide">${t('This role grants roster observation. Staff can open it with', 'Ez a rang a játékoslista megfigyelésére jogosít. Az adminok a következő paranccsal nyithatják meg:')} <code class="eh-code">/hamburg observe</code>. ${t('They can use their Discord account for access.', 'A hozzáféréshez a Discord-fiókjuk elegendő.')}</small>
       <label>${t('Weekly report channel','Heti jelentés csatornája')}<select name="report_channel_id">${choices(page,channels(ctx.guild),settings.report_channel_id,t('Automatic reports disabled','Automatikus jelentés kikapcsolva'),'#')}</select></label>
       <label>${t('Report day','Jelentés napja')}<select name="report_day">${WEEK_DAYS.map(([en,hu],index) =>
         `<option value="${index+1}"${Number(settings.report_day || 1) === index+1 ? ' selected' : ''}>${t(en,hu)}</option>`).join('')}</select></label>
@@ -452,16 +455,17 @@ function settingsView(page) {
   `);
 }
 
-async function observerView(page, query, managedFactions) {
+async function observerView(page, query, observerFactions) {
   const { ctx, path, language, csrf, t, e } = page;
   const title = t('Roster observation','Játékoslista megfigyelése');
-  if (!managedFactions.length && !ctx.owner && !ctx.manager) {
-    throw new roster.EhError(403, 'You need permission to manage this faction.', 'Ehhez a frakcióhoz kezelési jogosultság szükséges.');
+  if (!observerFactions.length && !ctx.owner && !ctx.manager && !ctx.observer) {
+    throw new roster.EhError(403, 'You need roster observation permission on this server.', 'A játékoslista megfigyeléséhez jogosultság szükséges ezen a szerveren.');
   }
-  const id = selectedFaction(query, managedFactions);
+  const id = selectedFaction(query, observerFactions);
   if (!id) return section(title, `<p>${t('Create a faction before starting an observation.','A megfigyelés indítása előtt hozz létre egy frakciót.')}</p>`);
 
-  const { faction } = await roster.factionScope(ctx,id,{manage:true});
+  const quickStart = query.get('quick') === '1';
+  const { faction } = await roster.factionScope(ctx,id,{observe:true});
   const rows = await observations.listObservations(ctx,id);
   const cropFields = [
     ['left',t('Left','Bal'),62], ['top',t('Top','Felső'),6],
@@ -472,9 +476,10 @@ async function observerView(page, query, managedFactions) {
     </tr></thead><tbody data-observer-results>${rows.length ? rows.map(row => `<tr><td>@${e(String(row.username).replace(/^@/,''))}</td>
       <td>${fmtDate(page,row.observed_at)}</td><td>${row.is_baseline ? t('Initial roster snapshot','Kezdő pillanatkép') : t('First observed','Először észlelve')}</td></tr>`).join('')
       : `<tr data-observer-empty><td colspan="3">${t('No observations yet.','Még nincs megfigyelés.')}</td></tr>`}</tbody></table>`;
-  return section(title, factionSelect(page,managedFactions,id,'observe')) + section(e(faction.name), `
+  return section(title, factionSelect(page,observerFactions,id,'observe',quickStart ? '<input type="hidden" name="quick" value="1">' : '')) + section(e(faction.name), `
     <p>${t('Share the Roblox window while you are on the correct private server. Open the roster and keep the exact @usernames visible. Adjust the crop to exclude the rest of the window.',
       'A megfelelő privát szerveren oszd meg a Roblox-ablakot. Nyisd meg a játékoslistát, és hagyd láthatóan a pontos @felhasználóneveket. Állítsd be a kivágást úgy, hogy csak a névlista legyen benne.')}</p>
+    ${quickStart ? `<p>${t('The first time, set the crop and start reading names. With a saved crop, reading starts when you allow window sharing.', 'Első alkalommal állítsd be a kivágást, majd indítsd el a névolvasást. Mentett kivágással a névolvasás elindul, miután engedélyezted a Roblox-ablak megosztását.')}</p>` : ''}
     <p>${t('The browser reads the crop locally. The server saves matches from this faction only. The first reading is a snapshot. Later rows show when a visible name was first observed in this session. The service clock is started in Discord.',
       'A kivágott képet a böngésző helyben olvassa. A szerver csak ennek a frakciónak az egyező tagjait menti. Az első olvasás kezdő pillanatkép. A későbbi sorok a látható nevek első észlelésének idejét mutatják. A szolgálatot a tagok a Discordon indítják.')}</p>
     <div class="eh-actions">
@@ -489,7 +494,7 @@ async function observerView(page, query, managedFactions) {
     <h3>${t('Recent observations','Legutóbbi megfigyelések')}</h3>${feed}
     <script defer src="/assets/eh-ocr/tesseract.min.js"></script>
     <script defer src="/assets/nexa-eh-observer.js"></script>
-  `, ` data-eh-observer data-action="${e(path)}" data-faction-id="${e(faction.id)}" data-csrf="${e(csrf)}" data-language="${e(language)}"`);
+  `, ` data-eh-observer${quickStart ? ' data-observer-quick-start="true"' : ''} data-action="${e(path)}" data-faction-id="${e(faction.id)}" data-csrf="${e(csrf)}" data-language="${e(language)}"`);
 }
 
 async function observe(ctx, action, form) {
@@ -531,7 +536,7 @@ async function change(page, form, render) {
       return href('factions',{faction,saved:1});
     case 'settings_save':
       await roster.saveSettings(ctx,{
-        managerRoleId:form.get('manager_role_id'),reportChannelId:form.get('report_channel_id'),
+        managerRoleId:form.get('manager_role_id'),observerRoleId:form.get('observer_role_id'),reportChannelId:form.get('report_channel_id'),
         reportDay:form.get('report_day'),reportTime:form.get('report_time')
       });
       return href('settings',{saved:1});
@@ -590,18 +595,18 @@ async function route(client, request, response, url, session, helpers) {
   try {
     page = pageModel(url.pathname,session,await roster.context(guild,viewerId),helpers);
     const render = async (status, view, query, notice, preview) => {
-      const factions = await roster.listFactions(page.ctx);
-      const managedFactions = factions.filter(faction => faction.manages);
+      const { ctx } = page;
+      const factions = view === 'observe' ? await roster.listObservationFactions(ctx) : await roster.listFactions(ctx);
       let content;
       switch (view) {
         case 'factions': content = await factionsView(page,query,factions,preview); break;
         case 'weekly': content = await weeklyView(page,query,factions); break;
         case 'account': content = await accountView(page); break;
         case 'settings': content = settingsView(page); break;
-        case 'observe': content = await observerView(page,query,managedFactions); break;
+        case 'observe': content = await observerView(page,query,factions); break;
         default: content = await personalDuty(page,query);
       }
-      const showObserver = managedFactions.length > 0 || page.ctx.owner || page.ctx.manager;
+      const showObserver = ctx.owner || ctx.manager || ctx.observer || view === 'observe' || factions.some(faction => faction.manages);
       const headers = view === 'observe' ? helpers.observerHeaders : undefined;
       return send(status,lesson(page)+tabs(page,view,showObserver)+(notice ? `<p role="status" class="eh-message">${page.e(notice)}</p>` : '')+content,headers);
     };

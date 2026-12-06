@@ -8,7 +8,9 @@ const UID = /^[1-9]\d{15,21}$/;
 const DB_ID = /^[1-9]\d{0,18}$/;
 const USERNAME = /^[a-zA-Z0-9_]{3,20}$/;
 const ROBLOX_USERS = 'https://users.roblox.com';
-const DEFAULT_SETTINGS = Object.freeze({ manager_role_id: null, report_channel_id: null, report_day: 1, report_time: '18:00' });
+const DEFAULT_SETTINGS = Object.freeze({
+  manager_role_id: null, observer_role_id: null, report_channel_id: null, report_day: 1, report_time: '18:00'
+});
 
 const SCHEMA = `
   CREATE TABLE IF NOT EXISTS nexabot_eh_settings (
@@ -17,6 +19,7 @@ const SCHEMA = `
     report_time TEXT NOT NULL DEFAULT '18:00' CHECK (report_time ~ '^(0[0-9]|1[0-9]|2[0-3]):[0-5][0-9]$'),
     report_schedule_since TIMESTAMPTZ
   );
+  ALTER TABLE nexabot_eh_settings ADD COLUMN IF NOT EXISTS observer_role_id TEXT;
   CREATE TABLE IF NOT EXISTS nexabot_eh_factions (
     id BIGSERIAL PRIMARY KEY, guild_id TEXT NOT NULL, name TEXT NOT NULL,
     role_id TEXT, log_channel_id TEXT, archived_at TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -158,7 +161,8 @@ async function context(guild, actorId) {
   const settings = { ...DEFAULT_SETTINGS, ...(await query('SELECT * FROM nexabot_eh_settings WHERE guild_id=$1', [guild.id])).rows[0] };
   return {
     guild, guildId: guild.id, actorId, owner, member, settings, language: localeFor(guild),
-    manager: Boolean(settings.manager_role_id && member.roles.cache.has(settings.manager_role_id))
+    manager: Boolean(settings.manager_role_id && member.roles.cache.has(settings.manager_role_id)),
+    observer: Boolean(settings.observer_role_id && member.roles.cache.has(settings.observer_role_id))
   };
 }
 
@@ -179,7 +183,16 @@ async function memberFactions(ctx) {
   return (await listFactions(ctx)).filter(faction => faction.member_id);
 }
 
-async function factionScope(ctx, id, { manage = false } = {}) {
+async function listObservationFactions(ctx) {
+  if (!ctx.observer) {
+    return (await listFactions(ctx)).filter(faction => faction.manages).map(({ id, name }) => ({ id, name }));
+  }
+  const result = await query(`SELECT id,name FROM nexabot_eh_factions
+    WHERE guild_id=$1 AND archived_at IS NULL ORDER BY lower(name),id`, [ctx.guildId]);
+  return result.rows;
+}
+
+async function factionScope(ctx, id, { manage = false, observe = false } = {}) {
   const factionId = dbId(id);
   const row = (await query(`
     SELECT f.*,m.id AS member_id,m.roblox_id,m.roblox_username,m.is_leader,m.discord_id,m.joined_at
@@ -189,11 +202,15 @@ async function factionScope(ctx, id, { manage = false } = {}) {
     WHERE f.guild_id=$1 AND f.id=$3 AND f.archived_at IS NULL
   `, [ctx.guildId, ctx.actorId, factionId])).rows[0];
   const manages = Boolean(ctx.owner || ctx.manager || row?.is_leader);
-  if (!row || (!manages && !row.member_id)) {
+  const canObserve = manages || ctx.observer;
+  if (!row || (!manages && !row.member_id && !(observe && canObserve))) {
     throw new EhError(404, 'The faction is unavailable.', 'Ez a frakció nem érhető el.');
   }
   if (manage && !manages) {
     throw new EhError(403, 'Only the server owner or an authorized leader can manage this faction.', 'Ezt a frakciót a szervertulajdonos vagy kijelölt vezető kezelheti.');
+  }
+  if (observe && !canObserve) {
+    throw new EhError(403, 'You need observation access for this faction.', 'Ehhez a frakcióhoz megfigyelői jogosultság szükséges.');
   }
   const { member_id, roblox_id, roblox_username, is_leader, discord_id, joined_at, ...faction } = row;
   const member = member_id && { id: member_id, guild_id: ctx.guildId, faction_id: faction.id, roblox_id, roblox_username, is_leader, discord_id, joined_at };
@@ -317,9 +334,11 @@ async function lookupRoblox(value, fetcher = fetch) {
   return { id: String(profile.id), username: profile.name, description: typeof profile.description === 'string' ? profile.description : '' };
 }
 
-async function saveSettings(ctx, { managerRoleId, reportChannelId, reportDay, reportTime }) {
+async function saveSettings(ctx, { managerRoleId, observerRoleId, reportChannelId, reportDay, reportTime }) {
   if (!ctx.owner) throw new EhError(403, 'Only the Discord server owner can change these settings.', 'Ezeket a beállításokat csak a Discord-szerver tulajdonosa módosíthatja.');
   const roleId = await getRole(ctx.guild, managerRoleId ?? ctx.settings.manager_role_id);
+  const changesObserverRole = observerRoleId != null;
+  const observerRole = changesObserverRole ? await getRole(ctx.guild, observerRoleId) : null;
   const channelId = String(reportChannelId ?? ctx.settings.report_channel_id ?? '');
   const day = Number(reportDay ?? ctx.settings.report_day);
   const time = String(reportTime ?? ctx.settings.report_time);
@@ -332,11 +351,12 @@ async function saveSettings(ctx, { managerRoleId, reportChannelId, reportDay, re
   }
   const { rows } = await query(`
     WITH saved AS (
-      INSERT INTO nexabot_eh_settings AS s (guild_id,manager_role_id,report_channel_id,report_day,report_time,report_schedule_since)
-      VALUES ($1,$2,$3,$4,$5,CASE WHEN $3::text IS NULL THEN NULL ELSE NOW() END)
+      INSERT INTO nexabot_eh_settings AS s (guild_id,manager_role_id,report_channel_id,report_day,report_time,report_schedule_since,observer_role_id)
+      VALUES ($1,$2,$3,$4,$5,CASE WHEN $3::text IS NULL THEN NULL ELSE NOW() END,$7)
       ON CONFLICT(guild_id) DO UPDATE SET
         manager_role_id=EXCLUDED.manager_role_id,report_channel_id=EXCLUDED.report_channel_id,
         report_day=EXCLUDED.report_day,report_time=EXCLUDED.report_time,
+        observer_role_id=CASE WHEN $8::boolean THEN EXCLUDED.observer_role_id ELSE s.observer_role_id END,
         report_schedule_since=CASE WHEN EXCLUDED.report_channel_id IS NULL THEN NULL
           WHEN (s.report_channel_id,s.report_day,s.report_time) IS DISTINCT FROM
                (EXCLUDED.report_channel_id,EXCLUDED.report_day,EXCLUDED.report_time) THEN NOW()
@@ -344,10 +364,10 @@ async function saveSettings(ctx, { managerRoleId, reportChannelId, reportDay, re
       RETURNING *
     ), logged AS (
       INSERT INTO nexabot_eh_audit(guild_id,actor_id,action,details)
-      SELECT guild_id,$6,'settings_updated',jsonb_build_object('managerRoleId',manager_role_id,'reportChannelId',report_channel_id,
-        'reportDay',report_day,'reportTime',report_time) FROM saved
+      SELECT guild_id,$6,'settings_updated',jsonb_build_object('managerRoleId',manager_role_id,'observerRoleId',observer_role_id,
+        'reportChannelId',report_channel_id,'reportDay',report_day,'reportTime',report_time) FROM saved
     ) SELECT * FROM saved
-  `, [ctx.guildId, roleId, channelId || null, day, time, ctx.actorId]);
+  `, [ctx.guildId, roleId, channelId || null, day, time, ctx.actorId, observerRole, changesObserverRole]);
   return rows[0];
 }
 
@@ -534,6 +554,6 @@ async function verifyLink(ctx, fetcher = fetch) {
 
 module.exports = {
   SCHEMA, ROSTER_DUTY_GUARDS, EhError, t, errorText, isId, query, context,
-  listFactions, memberFactions, getFaction, factionScope, listMembers, saveFaction, archiveFaction,
+  listFactions, listObservationFactions, memberFactions, getFaction, factionScope, listMembers, saveFaction, archiveFaction,
   saveSettings, lookupRoblox, addMember, updateMember, removeMember, beginLink, verifyLink, getLink
 };

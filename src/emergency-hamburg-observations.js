@@ -51,7 +51,7 @@ function normalizeHandles(usernames) {
 }
 
 async function startObservation(ctx, factionId) {
-  const { faction } = await factionScope(ctx, factionId, { manage: true });
+  const { faction } = await factionScope(ctx, factionId, { observe: true });
   const result = await query(
     `INSERT INTO nexabot_eh_observation_runs(id,guild_id,faction_id,observer_id)
      VALUES($1,$2,$3,$4) RETURNING id,expires_at`,
@@ -61,7 +61,7 @@ async function startObservation(ctx, factionId) {
 }
 
 async function observationReport(ctx, factionId, runId, usernames) {
-  const { faction } = await factionScope(ctx, factionId, { manage: true });
+  const { faction } = await factionScope(ctx, factionId, { observe: true });
   assertRunId(runId);
   const handles = normalizeHandles(usernames);
   // The run lock fixes which accepted frame is the baseline even when reports arrive together.
@@ -105,7 +105,7 @@ async function observationReport(ctx, factionId, runId, usernames) {
 }
 
 async function stopObservation(ctx, factionId, runId) {
-  const { faction } = await factionScope(ctx, factionId, { manage: true });
+  const { faction } = await factionScope(ctx, factionId, { observe: true });
   assertRunId(runId);
   const result = await query(`
     UPDATE nexabot_eh_observation_runs SET stopped_at=NOW()
@@ -116,7 +116,7 @@ async function stopObservation(ctx, factionId, runId) {
 }
 
 async function listObservations(ctx, factionId) {
-  const { faction } = await factionScope(ctx, factionId, { manage: true });
+  const { faction } = await factionScope(ctx, factionId, { observe: true });
   const result = await query(`
     SELECT seen.username,seen.observed_at,seen.is_baseline,run.observer_id
     FROM nexabot_eh_observations seen

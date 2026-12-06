@@ -35,6 +35,10 @@ function buildCommand() {
   return command
     .addSubcommand(sub => sub.setName('status').setNameLocalization('hu', 'allapot')
       .setDescription('Show your current duty.').setDescriptionLocalization('hu', 'A saját aktuális szolgálat megtekintése.'))
+    .addSubcommand(sub => sub.setName('observe').setNameLocalization('hu', 'megfigyeles')
+      .setDescription('Open the shared roster observer for your staff account.')
+      .setDescriptionLocalization('hu', 'Megnyitja a játékoslista megfigyelését a jogosult Discord-fiókodnak.')
+      .addStringOption(option => faction(option, false)))
     .addSubcommand(sub => sub.setName('panel')
       .setDescription('Post the duty panel for a faction you manage.')
       .setDescriptionLocalization('hu', 'Szolgálatpanel közzététele az általad kezelt frakcióhoz.')
@@ -94,7 +98,8 @@ async function handleInteraction(interaction) {
     await require('./platform-moderation').commandAccess({ guild, guildId: guild.id, user, commandName: COMMAND });
     if (autocomplete) {
       const ctx = await roster.context(guild, user.id);
-      const rows = sub === 'panel' ? (await roster.listFactions(ctx)).filter(row => row.manages) : await roster.memberFactions(ctx);
+      const rows = sub === 'observe' ? await roster.listObservationFactions(ctx)
+        : sub === 'panel' ? (await roster.listFactions(ctx)).filter(row => row.manages) : await roster.memberFactions(ctx);
       const search = String(interaction.options.getFocused()).trim().toLowerCase();
       return interaction.respond(rows.filter(row => row.name.toLowerCase().includes(search) || String(row.id).includes(search))
         .slice(0, 25).map(row => ({ name: row.name.slice(0, 100), value: String(row.id) })));
@@ -120,6 +125,24 @@ async function handleInteraction(interaction) {
       return reply(`**${state}** · ${escapeMarkdown(row.faction_name)}\n${t('Started', 'Kezdés')} <t:${at}:f>`);
     }
     const ctx = await roster.context(guild, user.id);
+    if (sub === 'observe') {
+      const chosen = interaction.options.getString('faction');
+      if (chosen && !ID.test(chosen)) return reply(t('Choose a valid faction.', 'Válassz érvényes frakciót.'));
+      const faction = chosen ? (await roster.factionScope(ctx, chosen, { observe: true })).faction
+        : (await roster.listObservationFactions(ctx))[0];
+      if (!faction) {
+        return reply(t('Ask the server owner for observation access to an active faction.', 'Kérj a szervertulajdonostól megfigyelési jogosultságot egy aktív frakcióhoz.'));
+      }
+      const target = new URL(`${dashboardUrl(guild.id).replace(/\/$/, '')}/emergency-hamburg`);
+      target.search = new URLSearchParams({ view: 'observe', faction: String(faction.id), quick: '1' });
+      return interaction.editReply({
+        content: t(`**${escapeMarkdown(faction.name)}**\nOpen the observer and allow your browser to share the Roblox window with the player list visible.`,
+          `**${escapeMarkdown(faction.name)}**\nNyisd meg a megfigyelőt, és engedélyezd a böngésződnek a Roblox-ablak megosztását úgy, hogy látszódjon a játékoslista.`),
+        components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setStyle(ButtonStyle.Link)
+          .setURL(target.toString()).setLabel(t('Open roster observer', 'Játékoslista megfigyelése')))],
+        allowedMentions: { parse: [] }
+      });
+    }
     if (sub === 'link') {
       const pending = await roster.beginLink(ctx, interaction.options.getString('account', true));
       return reply(t(

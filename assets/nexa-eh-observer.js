@@ -19,6 +19,12 @@
   const path = new URL(root.dataset.action || '', window.location.href);
   if (path.origin !== window.location.origin || path.pathname !== window.location.pathname) return;
 
+  const quickStart = root.dataset.observerQuickStart === 'true';
+  const cropKey = `nexa:eh-observer:crop:v1:${path.pathname}:${root.dataset.factionId}`;
+  const shareLabel = share.textContent;
+  let savedCrop = loadCrop();
+  if (savedCrop) cropInputs.forEach(input => { input.value = savedCrop[input.dataset.observerCrop]; });
+
   const scanDelay = 4_000;
   const usernamePattern = /^@[A-Za-z0-9_]{3,20}$/;
   const timestamp = new Intl.DateTimeFormat(lang === 'hu' ? 'hu-HU' : 'en-GB', {
@@ -42,17 +48,38 @@
     if (status.textContent !== message) status.textContent = message;
   }
 
-  function crop() {
-    const values = Object.fromEntries(cropInputs.map(input => [input.dataset.observerCrop, Number(input.value)]));
-    const { left, top, width, height } = values;
+  function validCrop(values) {
+    const { left, top, width, height } = values || {};
     if ([left, top, width, height].every(Number.isFinite) && left >= 0 && top >= 0 && width > 0 && height > 0
-      && left + width <= 100 && top + height <= 100) return values;
+      && left + width <= 100 && top + height <= 100) return { left, top, width, height };
     return null;
   }
 
+  function crop() {
+    return validCrop(Object.fromEntries(cropInputs.map(input => [input.dataset.observerCrop, input.valueAsNumber])));
+  }
+
+  function loadCrop() {
+    try { return validCrop(JSON.parse(localStorage.getItem(cropKey))); }
+    catch { return null; }
+  }
+
+  function saveCrop(selection) {
+    savedCrop = selection;
+    try { localStorage.setItem(cropKey, JSON.stringify(selection)); }
+    catch { /* Continue without persisted browser settings. */ }
+  }
+
+  function canQuickStart(selection = crop()) {
+    return quickStart && savedCrop && selection && Object.keys(savedCrop).every(key => savedCrop[key] === selection[key]);
+  }
+
   function updateButtons() {
+    const selection = crop();
+    const label = canQuickStart(selection) ? t('Share window and start', 'Ablak megosztása és indítás') : shareLabel;
+    if (share.textContent !== label) share.textContent = label;
     share.disabled = requestingShare || Boolean(stream);
-    start.disabled = requestingShare || !stream || !video.videoWidth || !crop() || preparing || Boolean(runId);
+    start.disabled = requestingShare || !stream || !video.videoWidth || !selection || preparing || Boolean(runId);
     stop.disabled = !requestingShare && !stream && !preparing;
     cropInputs.forEach(input => { input.disabled = preparing || Boolean(runId); });
   }
@@ -152,6 +179,10 @@
       if (current !== generation) return;
       requestingShare = false;
       previewCrop();
+      if (canQuickStart()) {
+        await startObserving();
+        return;
+      }
       show(t('Crop the preview to the roster, with the @usernames visible.', 'A kivágásban csak a játékoslista és a látható @felhasználónevek legyenek.'));
     } catch (error) {
       if (current === generation) end(error.name === 'NotAllowedError'
@@ -276,6 +307,7 @@
       runId = session.id;
       runExpiresAt = Date.parse(session.expires_at);
       if (!runId || !Number.isFinite(runExpiresAt)) throw new Error('Invalid observation session');
+      saveCrop(selection);
       preparing = false;
       updateButtons();
       show(t('Reading the initial roster.', 'A kezdő játékoslista beolvasása.'));

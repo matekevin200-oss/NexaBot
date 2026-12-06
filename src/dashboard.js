@@ -124,6 +124,18 @@ const HAMBURG_PAGE = /^\/dashboard\/guild\/\d{16,22}\/emergency-hamburg$/;
 const requestWindows = new Map();
 const sessionSigningKey = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 
+function hamburgReturnTo(destination) {
+  const [pathname, search] = destination.split('?', 2);
+  if (!HAMBURG_PAGE.test(pathname)) return null;
+  const input = new URLSearchParams(search);
+  if (input.get('view') !== 'observe') return pathname;
+  const query = new URLSearchParams({ view: 'observe' });
+  const faction = input.get('faction');
+  if (/^[1-9]\d{0,17}$/.test(faction || '')) query.set('faction', faction);
+  if (input.get('quick') === '1') query.set('quick', '1');
+  return `${pathname}?${query}`;
+}
+
 function rateAllowed(request) {
   const address = String(request.headers['x-forwarded-for'] || request.socket?.remoteAddress || 'unknown').split(',')[0].trim();
   const now = Date.now();
@@ -4827,8 +4839,8 @@ async function handleRequest(client, request, response, healthProvider = null) {
     if(mdtFlow&&!/^[a-zA-Z0-9_-]{32}$/.test(mdtFlow))return sendJson(response,400,{error:'Érvénytelen MDT-belépési folyamat.'});
     for(const[key,value]of oauthStates)if((typeof value==='object'?value.expiresAt:value)<Date.now())oauthStates.delete(key);
     const returnTo=url.searchParams.get('returnTo')||'';
-    const canReturn = HAMBURG_PAGE.test(returnTo) || /^(?:\/helpdesk(?:\/\d{16,22}(?:\/\d{1,19})?)?|\/case\/\d{16,22}\/\d{1,19}|\/network\/events\/[a-f0-9]{16})$/.test(returnTo);
-    oauthStates.set(state, {expiresAt:Date.now() + 10 * 60 * 1000,mdtFlow:mdtFlow||null,returnTo:canReturn?returnTo:null});
+    const safeReturnTo = hamburgReturnTo(returnTo) || (/^(?:\/helpdesk(?:\/\d{16,22}(?:\/\d{1,19})?)?|\/case\/\d{16,22}\/\d{1,19}|\/network\/events\/[a-f0-9]{16})$/.test(returnTo) ? returnTo : null);
+    oauthStates.set(state, {expiresAt:Date.now() + 10 * 60 * 1000,mdtFlow:mdtFlow||null,returnTo:safeReturnTo});
     const authorize = new URL('https://discord.com/oauth2/authorize');
     authorize.search = new URLSearchParams({
       client_id: process.env.CLIENT_ID,
@@ -4869,7 +4881,8 @@ async function handleRequest(client, request, response, healthProvider = null) {
     return redirect(response, '/', sessionCookie('', 0));
   }
   if ((url.pathname.startsWith('/dashboard') || url.pathname.startsWith('/owner') || url.pathname.startsWith('/billing') || url.pathname.startsWith('/support') || url.pathname.startsWith('/notifications') || url.pathname.startsWith('/profile')) && !session) {
-    return redirect(response, HAMBURG_PAGE.test(url.pathname) ? `/login?returnTo=${encodeURIComponent(url.pathname)}` : '/login');
+    const destination = hamburgReturnTo(url.pathname + url.search);
+    return redirect(response, destination ? `/login?returnTo=${encodeURIComponent(destination)}` : '/login');
   }
   const networkHelpers = {
     sendHtml: (res, code, body, headers = {}) => sendHtml(res, code, body, { ...publicLanguageHeaders(url), ...headers }),
