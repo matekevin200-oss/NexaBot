@@ -86,6 +86,23 @@ async function publishedPanel(guildId) {
   return (await query('SELECT channel_id,message_id FROM nexabot_btk_panels WHERE guild_id=$1', [guildId])).rows[0];
 }
 
+async function recoverPublishedPanel(interaction, channelId) {
+  const { guildId, message, client } = interaction;
+  if (!channelId || !message?.id || !client.user?.id || message.author?.id !== client.user.id || message.flags.has(EPHEMERAL)) return null;
+
+  // The former cleanup removed panel registrations but retained the publication audit and installation scope.
+  const result = await query(`WITH latest AS (
+      SELECT target_id, metadata->>'channelId' AS channel_id
+      FROM nexabot_audit_logs WHERE guild_id=$1 AND action='btk_panel_published' AND target_id IS NOT NULL
+      ORDER BY created_at DESC,id DESC LIMIT 1
+    )
+    INSERT INTO nexabot_btk_panels(guild_id,channel_id,message_id)
+    SELECT $1,$2,target_id FROM latest WHERE target_id=$3 AND (channel_id IS NULL OR channel_id=$2)
+      AND EXISTS (SELECT 1 FROM nexabot_btk_installations WHERE guild_id=$1)
+    ON CONFLICT(guild_id) DO NOTHING RETURNING channel_id,message_id`, [guildId, channelId, message.id]);
+  return result.rows[0] || await publishedPanel(guildId);
+}
+
 async function enabledSettings(guildId) {
   const settings = await getSettings(guildId);
   if (!settings.enabled) fail('A BTK-modul ezen a Discord-szerveren ki van kapcsolva.', 403);
@@ -96,13 +113,27 @@ async function requireAccess(interaction) {
   if (!interaction.guildId || !interaction.memberPermissions?.has(PermissionFlagsBits.ViewChannel)) {
     fail('Ehhez a BTK-művelethez látnod kell a panel csatornáját.', 403);
   }
-  const panel = await publishedPanel(interaction.guildId);
   const message = interaction.message;
-  if (panel?.channel_id !== interaction.channelId ||
-      (message && !message.flags.has(EPHEMERAL) && message.id !== panel.message_id)) {
-    fail('A szerver aktuális BTK-paneljéről indítsd a műveletet.', 403);
+  // discord.js can lack interaction.channelId when Discord omits the embedded channel object.
+  const channelId = interaction.channelId || message?.channelId;
+  if (!channelId || (message?.channelId && message.channelId !== channelId) ||
+      (message?.guildId && message.guildId !== interaction.guildId)) {
+    fail('A BTK-panel csatornája nem ellenőrizhető. Nyisd meg újra a panelt.', 403);
   }
-  return enabledSettings(interaction.guildId);
+  let panel = await publishedPanel(interaction.guildId);
+  let settings;
+  if (!panel && interaction.isButton()) {
+    settings = await enabledSettings(interaction.guildId);
+    panel = await recoverPublishedPanel(interaction, channelId);
+  }
+  if (panel?.channel_id !== channelId ||
+      (message && !message.flags.has(EPHEMERAL) && message.id !== panel.message_id)) {
+    const currentPanel = panel?.channel_id === channelId
+      ? ` https://discord.com/channels/${interaction.guildId}/${channelId}/${panel.message_id}` : '';
+    const guidance = !panel && isBotOwner(interaction.user.id) ? ' Helyezd ki újra a panelt a /nexa panel paranccsal.' : '';
+    fail(`A szerver aktuális BTK-paneljéről indítsd a műveletet.${currentPanel}${guidance}`, 403);
+  }
+  return settings || await enabledSettings(interaction.guildId);
 }
 
 function formatArticle(article, { compact = false } = {}) {
