@@ -1332,7 +1332,8 @@ async function handleInteraction(interaction) {
     }
     const gameVoice = require('./game-voice-discord');
     if (((interaction.isChatInputCommand() || interaction.isAutocomplete()) && interaction.commandName === gameVoice.COMMAND)
-      || ((interaction.isButton() || interaction.isStringSelectMenu()) && interaction.customId.startsWith(gameVoice.PREFIX))) {
+      || (String(interaction.customId || '').startsWith(gameVoice.PREFIX) && (interaction.isButton() || interaction.isStringSelectMenu()
+        || interaction.isChannelSelectMenu() || interaction.isRoleSelectMenu() || interaction.isModalSubmit()))) {
       return await gameVoice.handleInteraction(interaction);
     }
     if (interaction.isChatInputCommand()) { await require('./platform-moderation').commandAccess(interaction);if(await require('./next-commands').handle(interaction))return;return await handleCommand(interaction); }

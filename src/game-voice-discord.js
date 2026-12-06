@@ -1,7 +1,8 @@
 const { createHmac, randomBytes, timingSafeEqual } = require('node:crypto');
 const {
   ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelType, EmbedBuilder,
-  InteractionContextType, MessageFlags, SlashCommandBuilder, StringSelectMenuBuilder, escapeMarkdown
+  ChannelSelectMenuBuilder, InteractionContextType, LabelBuilder, MessageFlags, ModalBuilder,
+  RoleSelectMenuBuilder, SlashCommandBuilder, StringSelectMenuBuilder, TextInputBuilder, TextInputStyle, escapeMarkdown
 } = require('discord.js');
 const { localeFor } = require('./i18n');
 const { recordError } = require('./telemetry');
@@ -9,7 +10,9 @@ const { recordError } = require('./telemetry');
 const COMMAND = 'jatekvc';
 const PREFIX = 'game_voice:';
 const CHOOSE = `${PREFIX}choose`;
+const SETUP_PREFIX = `${PREFIX}setup:`;
 const PICKER = /^game_voice:open:([0-9]{16,22}):([0-9]{16,22}):([0-9a-z]{6,9}):([A-Za-z0-9_-]{22})$/;
+const SETUP_CONTROL = /^game_voice:setup:(category|admin|clear|add|save|panel):([0-9a-z]{6,9}):([A-Za-z0-9_-]{22})$/;
 const GAME_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const COLOR = 0x6d63ed;
 const pickerKey = process.env.SESSION_SECRET || randomBytes(32);
@@ -23,11 +26,11 @@ function buildCommand({ guild = false } = {}) {
   if (!guild) command.setContexts(InteractionContextType.Guild);
   return command
     .addSubcommand(sub => sub.setName('beallitas').setNameLocalizations(null)
-      .setDescription('Kategória és játékhang-adminisztrátori rang beállítása.')
-      .setDescriptionLocalizations(english('Configure the category and gaming administrator role.'))
+      .setDescription('A játékhangcsatornák vezetett beállítása.')
+      .setDescriptionLocalizations(english('Open the guided game voice setup.'))
       .addChannelOption(option => option.setName('kategoria').setNameLocalizations(null)
         .setDescription('A játékhangcsatornák kategóriája').setDescriptionLocalizations(english('The category for game voice rooms'))
-        .setRequired(true).addChannelTypes(ChannelType.GuildCategory))
+        .addChannelTypes(ChannelType.GuildCategory))
       .addRoleOption(option => option.setName('admin').setDescription('Opcionális Discord-rang a játékhangcsatornák kezeléséhez')
         .setDescriptionLocalizations(english('Optional Discord role that can manage game rooms')))
       .addBooleanOption(option => option.setName('admin_torles').setNameLocalizations(null)
@@ -69,9 +72,12 @@ function panelPayload(t) {
   return { embeds: [embed], components: [row], allowedMentions: { parse: [] } };
 }
 
+function signature(...parts) {
+  return createHmac('sha256', pickerKey).update(parts.join(':')).digest('base64url').slice(0, 22);
+}
+
 function pickerSignature(interaction, channelId, messageId, expiry) {
-  const context = [interaction.guildId, interaction.user.id, channelId, messageId, expiry].join(':');
-  return createHmac('sha256', pickerKey).update(context).digest('base64url').slice(0, 22);
+  return signature(interaction.guildId, interaction.user.id, channelId, messageId, expiry);
 }
 
 function pickerId(interaction, channelId, messageId) {
@@ -113,18 +119,133 @@ function voiceRoomLinks(guildId, channels, t) {
   return row;
 }
 
+function setupSignature(interaction, action, expiry) {
+  return signature('setup', interaction.guildId, interaction.user.id, channelOf(interaction), action, expiry);
+}
+
+function setupId(interaction, action) {
+  const expiry = (Math.floor(Date.now() / 1000) + 600).toString(36);
+  return `${SETUP_PREFIX}${action}:${expiry}:${setupSignature(interaction, action, expiry)}`;
+}
+
+function setupAction(interaction) {
+  const match = SETUP_CONTROL.exec(interaction.customId);
+  if (!match || !interaction.guild || interaction.guildId !== interaction.guild.id || !channelOf(interaction)
+      || !interaction.message?.author?.id || interaction.message.author.id !== interaction.client.user?.id) return null;
+  const [, action, expiry, signed] = match;
+  if (Number.parseInt(expiry, 36) <= Math.floor(Date.now() / 1000)) return null;
+  if (!timingSafeEqual(Buffer.from(signed), Buffer.from(setupSignature(interaction, action, expiry)))) return null;
+  return action;
+}
+
+async function setupView(store, interaction, ctx, t, notice = '') {
+  const { settings } = ctx;
+  const games = settings ? await store.listGames(ctx, { manage: true }) : [];
+  let nextStep = t('The member panel is active.', 'A játékospanel aktív.');
+  if (!settings) nextStep = t('Choose a category for the voice rooms.', 'Válaszd ki a hangcsatornák kategóriáját.');
+  else if (!games.length) nextStep = t('Add a game and select its player role.', 'Adj hozzá egy játékot, és válaszd ki a játékosrangját.');
+  else if (!settings.panel_message_id) nextStep = t('Choose a text channel to publish the member panel.', 'Válassz szöveges csatornát a játékospanel kihelyezéséhez.');
+  const missing = t('To be set', 'Beállításra vár');
+  const embed = new EmbedBuilder().setColor(COLOR).setTitle(t('Game voice setup', 'Játékos hangcsatornák beállítása'))
+    .setDescription(nextStep)
+    .addFields(
+      { name: t('Category', 'Kategória'), value: settings?.category_id ? `<#${settings.category_id}>` : missing, inline: true },
+      { name: t('Manager role', 'Kezelői rang'), value: settings?.admin_role_id ? `<@&${settings.admin_role_id}>` : t('Optional', 'Opcionális'), inline: true },
+      { name: t('Games', 'Játékok'), value: games.length ? `${games.length} · ${games.slice(0, 3).map(game => escapeMarkdown(game.name)).join(', ')}${games.length > 3 ? '…' : ''}` : missing, inline: true },
+      { name: t('Member panel', 'Játékospanel'), value: settings?.panel_message_id ? `[${t('Open panel', 'Panel megnyitása')}](https://discord.com/channels/${interaction.guildId}/${settings.panel_channel_id}/${settings.panel_message_id})` : missing, inline: true }
+    );
+  const rows = [];
+  if (ctx.canSetup) {
+    rows.push(new ActionRowBuilder().addComponents(new ChannelSelectMenuBuilder().setCustomId(setupId(interaction, 'category'))
+      .setPlaceholder(t('Choose a voice category', 'Hangcsatornák kategóriájának kiválasztása')).addChannelTypes(ChannelType.GuildCategory)));
+    if (settings) rows.push(new ActionRowBuilder().addComponents(new RoleSelectMenuBuilder().setCustomId(setupId(interaction, 'admin'))
+      .setPlaceholder(t('Choose a manager role (optional)', 'Kezelői rang kiválasztása (opcionális)'))));
+  }
+  if (settings) {
+    const buttons = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(setupId(interaction, 'add'))
+      .setLabel(t('Add game', 'Játék hozzáadása')).setStyle(ButtonStyle.Primary));
+    if (ctx.canSetup && settings.admin_role_id) buttons.addComponents(new ButtonBuilder().setCustomId(setupId(interaction, 'clear'))
+      .setLabel(t('Remove manager role', 'Kezelői rang levétele')).setStyle(ButtonStyle.Secondary));
+    rows.push(buttons);
+  }
+  if (games.length) rows.push(new ActionRowBuilder().addComponents(new ChannelSelectMenuBuilder().setCustomId(setupId(interaction, 'panel'))
+    .setPlaceholder(t('Publish the panel in…', 'Panel kihelyezése ide…')).addChannelTypes(ChannelType.GuildText)));
+  return { content: notice, embeds: [embed], components: rows, allowedMentions: { parse: [] } };
+}
+
+function newGameModal(interaction, t) {
+  return new ModalBuilder().setTitle(t('Add a game', 'Játék hozzáadása')).setCustomId(setupId(interaction, 'save'))
+    .addLabelComponents(
+      new LabelBuilder().setLabel(t('Game name', 'Játék neve'))
+        .setDescription(t('The voice rooms use this name with 1 and 2.', 'A két hangcsatorna ezt a nevet kapja 1-es és 2-es számmal.'))
+        .setTextInputComponent(new TextInputBuilder().setCustomId('name').setStyle(TextInputStyle.Short).setMinLength(2).setMaxLength(80).setRequired(true)),
+      new LabelBuilder().setLabel(t('Player role', 'Játékosrang')).setRoleSelectMenuComponent(new RoleSelectMenuBuilder().setCustomId('role')
+        .setRequired(true).setMinValues(1).setMaxValues(1))
+    );
+}
+
+function commandAccess(interaction) {
+  return require('./platform-moderation').commandAccess({
+    guild: interaction.guild, guildId: interaction.guildId, user: interaction.user, commandName: COMMAND
+  });
+}
+
+function gameVoiceError(error, t) {
+  return error.status ? t(error.message, error.hungarian || error.message)
+    : t('The game voice rooms are temporarily unavailable.', 'A játékos hangcsatornák átmenetileg nem érhetők el.');
+}
+
+async function handleSetup(store, interaction, t) {
+  const action = setupAction(interaction);
+  const message = content => ({ content, flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
+  const selected = interaction.values?.length === 1 ? interaction.values[0] : null;
+  if (action === 'add' && interaction.isButton()) return interaction.showModal(newGameModal(interaction, t));
+  const save = action === 'save' && interaction.isModalSubmit() && interaction.isFromMessage();
+  const category = action === 'category' && interaction.isChannelSelectMenu() && selected;
+  const panel = action === 'panel' && interaction.isChannelSelectMenu() && selected;
+  const admin = action === 'admin' && interaction.isRoleSelectMenu() && selected;
+  const clear = action === 'clear' && interaction.isButton();
+  if (!(save || category || panel || admin || clear)) {
+    return interaction.reply(message(t('Open a fresh setup with `/jatekvc beallitas`.', 'Nyiss új beállítást a `/jatekvc beallitas` paranccsal.')));
+  }
+  await interaction.deferUpdate();
+  try {
+    await commandAccess(interaction);
+    const ctx = await store.context(interaction.guild, interaction.user.id);
+    let notice;
+    if (category || admin || clear) {
+      ctx.settings = await store.configure(ctx, { categoryId: category || undefined, adminRoleId: admin || (clear ? null : undefined) });
+      notice = t('Settings saved.', 'A beállítások mentve.');
+    } else if (save) {
+      const name = interaction.fields.getTextInputValue('name');
+      const roleId = interaction.fields.getSelectedRoles('role', true).firstKey();
+      const game = await store.saveGame(ctx, { name, roleId, createOnly: true });
+      notice = t(`Added **${escapeMarkdown(game.name)}**.`, `**${escapeMarkdown(game.name)}** hozzáadva.`);
+    } else {
+      const posted = await store.publishPanel(ctx, { id: panel }, panelPayload(t));
+      ctx.settings = { ...ctx.settings, panel_channel_id: panel, panel_message_id: posted.id };
+      notice = t(`Panel published in <#${panel}>.`, `A panel megjelent itt: <#${panel}>.`);
+    }
+    return await interaction.editReply(await setupView(store, interaction, ctx, t, notice));
+  } catch (error) {
+    if (!error.status) await recordError(error, { command: 'game_voice_setup', guildId: interaction.guildId, userId: interaction.user.id }).catch(() => null);
+    return interaction.followUp(message(gameVoiceError(error, t)));
+  }
+}
+
 async function handleInteraction(interaction) {
   const store = require('./game-voice');
   const locale = localeFor(interaction.guildId);
   const t = (en, hu) => locale === 'en' ? en : hu;
   const autocomplete = interaction.isAutocomplete();
+  if (String(interaction.customId || '').startsWith(SETUP_PREFIX)) return handleSetup(store, interaction, t);
   if (!autocomplete) await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   const reply = (content, components) => interaction.editReply({ content, components, allowedMentions: { parse: [] } });
   try {
     if (!interaction.guild || interaction.guildId !== interaction.guild.id) {
       return autocomplete ? interaction.respond([]) : reply(t('Use this feature inside a Discord server.', 'A funkciót Discord-szerveren belül használhatod.'));
     }
-    await require('./platform-moderation').commandAccess({ guild: interaction.guild, guildId: interaction.guildId, user: interaction.user, commandName: COMMAND });
+    await commandAccess(interaction);
     const ctx = await store.context(interaction.guild, interaction.user.id);
     if (autocomplete) {
       const focused = String(interaction.options.getFocused()).trim().toLowerCase();
@@ -160,12 +281,18 @@ async function handleInteraction(interaction) {
     const options = interaction.options;
     switch (options.getSubcommand()) {
       case 'beallitas': {
-        const category = options.getChannel('kategoria', true);
+        const category = options.getChannel('kategoria');
         const admin = options.getRole('admin');
         const clearAdmin = options.getBoolean('admin_torles');
+        if (!category && !admin && !clearAdmin) {
+          if (!ctx.manages) return reply(t('You need the configured game voice manager role.', 'A beállításhoz a kijelölt kezelői rang kell.'));
+          return interaction.editReply(await setupView(store, interaction, ctx, t));
+        }
         if (admin && clearAdmin) return reply(t('Choose an administrator role or remove the current role in this command.', 'A parancsban válassz kezelői rangot, vagy kérd a jelenlegi rang visszavonását.'));
-        await store.configure(ctx, { categoryId: category.id, adminRoleId: clearAdmin ? null : admin?.id });
-        return reply(t(`Game category saved at <#${category.id}>. Add a game with \`/jatekvc jatek\`.`, `A játékok kategóriája mentve itt: <#${category.id}>. Játék hozzáadásához használd a \`/jatekvc jatek\` parancsot.`));
+        await store.configure(ctx, { categoryId: category?.id, adminRoleId: clearAdmin ? null : admin?.id });
+        return reply(category
+          ? t(`Game category saved at <#${category.id}>.`, `A játékok kategóriája mentve itt: <#${category.id}>.`)
+          : t('Manager role saved.', 'A kezelői rang beállítása mentve.'));
       }
       case 'jatek': {
         const role = options.getRole('rang', true);
@@ -191,8 +318,7 @@ async function handleInteraction(interaction) {
   } catch (error) {
     if (!error.status) await recordError(error, { command: 'game_voice', guildId: interaction.guildId, userId: interaction.user.id }).catch(() => null);
     if (autocomplete) return interaction.respond([]);
-    return reply(error.status ? t(error.message, error.hungarian || error.message)
-      : t('The game voice rooms are temporarily unavailable.', 'A játékos hangcsatornák átmenetileg nem érhetők el.'));
+    return reply(gameVoiceError(error, t));
   }
 }
 

@@ -238,8 +238,9 @@ async function reconfigure(ctx, games, next, renew, save, permissionsChanged) {
 async function configure(ctx, { categoryId, adminRoleId }) {
   return withGuildLease(ctx, async (current, renew) => {
     if (!current.canSetup) fail(403, 'Only the server owner or an administrator can configure the category and admin role.', 'A kategóriát és az adminrangot a szervertulajdonos vagy egy Discord-admin állíthatja be.');
+    if (categoryId === undefined) assertConfigured(current);
     const guildId = current.guild.id;
-    const next = { category_id: categoryId, admin_role_id: adminRoleId === undefined ? current.settings?.admin_role_id || null : adminRoleId ? await guildRole(current.guild, adminRoleId) : null };
+    const next = { category_id: categoryId === undefined ? current.settings.category_id : categoryId, admin_role_id: adminRoleId === undefined ? current.settings?.admin_role_id || null : adminRoleId ? await guildRole(current.guild, adminRoleId) : null };
     const save = async () => (await query(`INSERT INTO nexabot_game_voice_settings(guild_id,category_id,admin_role_id)
       VALUES($1,$2,$3) ON CONFLICT(guild_id) DO UPDATE SET category_id=EXCLUDED.category_id,
       admin_role_id=EXCLUDED.admin_role_id,updated_at=NOW() RETURNING *`, [guildId, next.category_id, next.admin_role_id])).rows[0];
@@ -251,7 +252,7 @@ async function configure(ctx, { categoryId, adminRoleId }) {
   });
 }
 
-async function saveGame(ctx, { id, name, roleId, firstName, secondName }) {
+async function saveGame(ctx, { id, name, roleId, firstName, secondName, createOnly = false }) {
   return withGuildLease(ctx, async (current, renew) => {
     assertManagement(current);
     assertConfigured(current);
@@ -260,6 +261,7 @@ async function saveGame(ctx, { id, name, roleId, firstName, secondName }) {
     const { rows } = await query(`SELECT * FROM nexabot_game_voice_games WHERE guild_id=$1`, [guildId]);
     const old = id ? rows.find(game => game.id === validGameId(id)) : rows.find(game => game.name.toLowerCase() === name.toLowerCase());
     if (id && !old) validGameId(null);
+    if (createOnly && old) fail(409, 'This game already exists. Edit it with /jatekvc jatek.', 'Ez a játék már létezik. A /jatekvc jatek paranccsal szerkesztheted.');
     if (!old && rows.length >= MAX_GAMES) fail(409, 'The game menu supports up to 25 games.', 'A játékválasztó menü legfeljebb 25 játékot támogat.');
     if (rows.some(game => game.id !== old?.id && game.name.toLowerCase() === name.toLowerCase())) {
       fail(409, 'A game already uses this name.', 'Már van ilyen nevű játék.');
