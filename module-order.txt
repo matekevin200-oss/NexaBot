@@ -30,6 +30,8 @@ src/control-center.js
 src/custom-commands.js
 src/dashboard-theme.js
 src/server-architect.js
+src/rp-server-plan.js
+src/rp-server-provision.js
 src/dashboard.js
 src/documents.js
 src/engagement.js

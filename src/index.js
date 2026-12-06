@@ -204,6 +204,10 @@ client.once(Events.ClientReady, async (readyClient) => {
   networkReminders = require('./network-events').startReminders(readyClient);
   hamburgReports = require('./emergency-hamburg-reports').startReports(readyClient);
   require('./voice-rooms').restore(readyClient).catch((error) => console.error('Hangszobák visszaállítása sikertelen:', error));
+  require('./rp-server-provision').runConfiguredRpProvision(readyClient).catch(error => {
+    console.error('NEXA RP telepítés sikertelen:', error.message);
+    return recordError(error, { command: 'nexa_rp_provision', guildId: process.env.NEXA_RP_INSTALL_GUILD });
+  });
   const updatePresence = () => {
     const users = readyClient.guilds.cache.reduce((sum, guild) => sum + Number(guild.memberCount || 0), 0);
     const entries = [
