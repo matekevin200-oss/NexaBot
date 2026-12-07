@@ -71,12 +71,10 @@ const publicGames = [
   { id: '12345678-1234-4123-8123-123456789012', name: 'Minecraft', role_id: role },
   { id: '12345678-1234-4123-8123-123456789013', name: 'Roblox', role_id: managerRole }
 ];
-const publicPayload = gameVoiceModule.panelPayload(gameVoiceHu, true, publicGames);
-const publicSelect = publicPayload.components[0].toJSON().components[0];
-assert.equal(publicSelect.custom_id, 'game_voice:public_choose');
-assert.equal(publicSelect.min_values, 1);
-assert.equal(publicSelect.max_values, 1);
-assert.deepEqual(publicSelect.options.map(option => option.value), publicGames.map(game => game.id));
+const publicPayload = gameVoiceModule.panelPayload(gameVoiceHu, true);
+const publicButton = publicPayload.components[0].toJSON().components[0];
+assert.equal(publicButton.custom_id, 'game_voice:choose');
+assert.ok(!publicButton.options, 'public panel must not list unauthorized games');
 assert.ok(!publicPayload.content);
 assert.ok(read('src/game-voice-discord.js').includes('await interaction.deferUpdate();'));
 assert.ok(read('src/game-voice-discord.js').includes('if (!games.some(game => String(game.id) === gameId)) return;'));
@@ -139,6 +137,43 @@ async function verifyPublicChoice() {
   assert.equal(opened.length,1);
   assert.equal(acknowledgements,3);
   assert.equal(replies,0,'no private or public response to a selection');
+}
+
+async function verifyPersonalChoice() {
+  const vm = require('node:vm');
+  const mod = {exports:{}};
+  vm.runInNewContext(read('src/game-voice-discord.js'), { module:mod, process, Buffer, require: name =>
+    name === './i18n' ? { localeFor: () => 'hu' } :
+    name === './telemetry' ? { recordError: async () => {} } :
+    name === './platform-moderation' ? { commandAccess: async () => {} } : require(name) });
+  let allowed = [publicGames[0]], opened = [], updates = [], deleted = 0, acknowledged = 0;
+  const store = { context: async () => ({}), getPanelGameContext: async () => allowed,
+    openGame: async (_ctx,id) => opened.push(id) };
+  const id = voiceStore.GAMING_COMMUNITY_ID;
+  const base = { guildId:id, guild:{id}, user:{id:role}, channelId:'123456789012345690',
+    client:{user:{id:botId}}, message:{id:'123456789012345691', author:{id:botId}},
+    deferReply:async () => {}, deferUpdate:async () => {acknowledged++;},
+    editReply:async payload => {updates.push(payload);}, deleteReply:async () => {deleted++;} };
+  await mod.exports.handlePersonalChoice(store,{...base,isButton:()=>true},gameVoiceHu);
+  assert.equal(updates.length,1);
+  assert.equal(updates[0].content,null);
+  assert.equal(updates[0].embeds.length,0);
+  const menu = updates[0].components[0].toJSON().components[0];
+  assert.equal(menu.options.length,1);
+  assert.equal(menu.options[0].value,publicGames[0].id);
+  assert.equal(deleted,0);
+  const select = {...base,isButton:()=>false,customId:menu.custom_id,message:{...base.message,flags:{has:()=>true}}};
+  await mod.exports.handlePersonalChoice(store,{...select,values:[publicGames[0].id]},gameVoiceHu);
+  assert.deepEqual(opened,[publicGames[0].id]);
+  assert.equal(deleted,1);
+  allowed = [];
+  await mod.exports.handlePersonalChoice(store,{...base,isButton:()=>true},gameVoiceHu);
+  assert.equal(updates.length,1);
+  assert.equal(deleted,2);
+  await mod.exports.handlePersonalChoice(store,{...select,values:[publicGames[0].id]},gameVoiceHu);
+  assert.equal(opened.length,1);
+  assert.equal(deleted,3);
+  assert.equal(acknowledged,2);
 }
 
 async function verifySingleCreation() {
@@ -240,4 +275,4 @@ async function verifyBulkConfirmation() {
   await button(rows[1].custom_id);
   assert.equal(replies.length, 2, 'cancelled draft cannot be saved');
 }
-verifyPublicChoice().then(verifySingleCreation).then(verifyBulkConfirmation).then(() => console.log('Game voice panel checks passed.')).catch(error => { console.error(error); process.exitCode = 1; });
+verifyPublicChoice().then(verifyPersonalChoice).then(verifySingleCreation).then(verifyBulkConfirmation).then(() => console.log('Game voice panel checks passed.')).catch(error => { console.error(error); process.exitCode = 1; });
