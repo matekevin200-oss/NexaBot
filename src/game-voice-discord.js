@@ -11,6 +11,7 @@ const COMMAND = 'jatekvc';
 const GAMING_COMMUNITY_ID = '1461695326409719966';
 const PREFIX = 'game_voice:';
 const CHOOSE = `${PREFIX}choose`;
+const PUBLIC_CHOOSE = `${PREFIX}public_choose`;
 const SETUP_PREFIX = `${PREFIX}setup:`;
 const PICKER = /^game_voice:open:([0-9]{16,22}):([0-9]{16,22}):([0-9a-z]{6,9}):([A-Za-z0-9_-]{22})$/;
 const SETUP_CONTROL = /^game_voice:setup:(category|admin|clear|add|save|panel|edit|save-[0-9a-f-]{36}|bulk(?:select|save|cancel)-[0-9a-f]{16}-[0-9a-z]{1,6}):([0-9a-z]{6,9}):([A-Za-z0-9_-]{22})$/;
@@ -72,9 +73,19 @@ async function syncGuildCommand(guild) {
   return command;
 }
 
-function panelPayload(t, temporary = false) {
+function panelPayload(t, temporary = false, games = []) {
   const embed = new EmbedBuilder().setColor(COLOR).setTitle(t('Game voice rooms', 'Játékos hangcsatornák'))
     .setDescription(temporary ? t('Choose a game to create one private voice room at a time (maximum two per game). A further click removes one empty room. Empty rooms are deleted after 10 minutes. Only the matching role can use them.', 'Válassz játékot egy privát hangcsatorna létrehozásához (játékonként maximum kettő). Ha már kettő van, újabb választással egy üres szobát törölhetsz. Az üres csatornák 10 perc után törlődnek. Csak a megfelelő játékosrang használhatja őket.') : t('Choose a game to create or open its two permanent voice rooms.', 'Válassz játékot a két állandó hangcsatornája létrehozásához vagy megnyitásához.'));
+  if (temporary) {
+    const options = games.slice(0, 25).map(game => ({
+      label: game.name.slice(0, 100), value: String(game.id)
+    }));
+    const components = options.length ? [new ActionRowBuilder().addComponents(
+      new StringSelectMenuBuilder().setCustomId(PUBLIC_CHOOSE)
+        .setPlaceholder(t('Choose a game', 'Játék kiválasztása')).setMinValues(1).setMaxValues(1).addOptions(options)
+    )] : [];
+    return { embeds: [embed], components, allowedMentions: { parse: [] } };
+  }
   const row = new ActionRowBuilder().addComponents(new ButtonBuilder()
     .setCustomId(CHOOSE).setStyle(ButtonStyle.Primary).setLabel(t('Choose a game', 'Játék kiválasztása')));
   return { embeds: [embed], components: [row], allowedMentions: { parse: [] } };
@@ -292,7 +303,7 @@ async function handleBulkDraft(store, interaction, action, t, message) {
     let panelNote = '';
     if (draft.panelChannelId && success === results.length) {
       try {
-        const panel = await store.publishPanel(ctx, { id: draft.panelChannelId }, panelPayload(t, true));
+        const panel = await publishGamePanel(store, ctx, { id: draft.panelChannelId }, t);
         panelNote = '\n\n✅ Játékospanel kihelyezve: <#' + draft.panelChannelId + '> ' + (panel.url || '');
       } catch (error) {
         panelNote = '\n\n⚠️ A rangok mentve, de a panel kihelyezése sikertelen: ' + gameVoiceError(error, t) + ' Használd a /jatekvc panel parancsot.';
@@ -390,7 +401,7 @@ async function handleSetup(store, interaction, t) {
         ? t(`Updated **${escapeMarkdown(game.name)}**.`, `**${escapeMarkdown(game.name)}** módosítva.`)
         : t(`Added **${escapeMarkdown(game.name)}**.`, `**${escapeMarkdown(game.name)}** hozzáadva.`);
     } else {
-      const posted = await store.publishPanel(ctx, { id: panel }, panelPayload(t, interaction.guildId === GAMING_COMMUNITY_ID));
+      const posted = await publishGamePanel(store, ctx, { id: panel }, t);
       ctx.settings = { ...ctx.settings, panel_channel_id: panel, panel_message_id: posted.id };
       notice = t(`Panel published in <#${panel}>.`, `A panel megjelent itt: <#${panel}>.`);
     }
@@ -401,12 +412,42 @@ async function handleSetup(store, interaction, t) {
   }
 }
 
+async function publishGamePanel(store, ctx, channel, t) {
+  const temporary = ctx.guild.id === GAMING_COMMUNITY_ID;
+  const games = temporary ? await store.listGames(ctx, { manage: true }) : [];
+  return store.publishPanel(ctx, channel, panelPayload(t, temporary, games));
+}
+
+async function handlePublicChoice(store, interaction) {
+  // Acknowledge the public menu without creating a reply or changing it for other players.
+  await interaction.deferUpdate();
+  try {
+    if (interaction.guildId !== GAMING_COMMUNITY_ID || !interaction.guild ||
+        interaction.guild.id !== interaction.guildId ||
+        interaction.message?.author?.id !== interaction.client.user?.id) return;
+    const channelId = channelOf(interaction);
+    const messageId = interaction.message?.id;
+    const gameId = interaction.values?.[0];
+    if (!channelId || !messageId || interaction.values?.length !== 1 || !GAME_ID.test(gameId || '')) return;
+    await commandAccess(interaction);
+    const ctx = await store.context(interaction.guild, interaction.user.id);
+    // The visible public options are not authorization: check the member's current roles every time.
+    const games = await store.getPanelGameContext(ctx, { channelId, messageId });
+    if (!games.some(game => String(game.id) === gameId)) return;
+    await store.openGame(ctx, gameId);
+  } catch (error) {
+    // Keep player interactions silent, but retain server-side diagnostics.
+    if (!error.status || error.status >= 500) await recordError(error, { command: 'game_voice_public_choose', guildId: interaction.guildId, userId: interaction.user.id }).catch(() => null);
+  }
+}
+
 async function handleInteraction(interaction) {
   const store = require('./game-voice');
   const locale = localeFor(interaction.guildId);
   const t = (en, hu) => locale === 'en' ? en : hu;
   const autocomplete = interaction.isAutocomplete();
   if (String(interaction.customId || '').startsWith(SETUP_PREFIX)) return handleSetup(store, interaction, t);
+  if (interaction.guildId === GAMING_COMMUNITY_ID && interaction.customId === PUBLIC_CHOOSE && interaction.isStringSelectMenu()) return handlePublicChoice(store, interaction);
   if (!autocomplete) await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   const reply = (content, components) => interaction.editReply({ content, components, allowedMentions: { parse: [] } });
   try {
@@ -492,7 +533,7 @@ async function handleInteraction(interaction) {
       }
       case 'panel': {
         const channel = options.getChannel('csatorna', true);
-        const message = await store.publishPanel(ctx, channel, panelPayload(t, interaction.guildId === GAMING_COMMUNITY_ID));
+        const message = await publishGamePanel(store, ctx, channel, t);
         return reply(t(`Game panel published in <#${channel.id}>. ${message.url || ''}`, `A játékpanel megjelent itt: <#${channel.id}>. ${message.url || ''}`).trim());
       }
       case 'lista': {
@@ -510,4 +551,4 @@ async function handleInteraction(interaction) {
   }
 }
 
-module.exports = { COMMAND, PREFIX, buildCommand, syncGuildCommand, handleInteraction, panelPayload, newGameModal, setupView, bulkRolePicker, handleSetup, resolveRoleInput };
+module.exports = { COMMAND, PREFIX, buildCommand, syncGuildCommand, handleInteraction, panelPayload, newGameModal, setupView, bulkRolePicker, handleSetup, resolveRoleInput, handlePublicChoice, publishGamePanel };
