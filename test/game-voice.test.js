@@ -36,7 +36,7 @@ assert.ok(!gameVoiceCommands.options.some(option => option.name === 'letrehozas'
 assert.ok(!gameVoiceModule.buildCommand({ guild: true }).toJSON().options.some(option => option.name === 'letrehozas'), 'other guilds do not get bulk creation');
 const gamingBulk = gamingCommand.options.find(option => option.name === 'letrehozas');
 assert.ok(gamingBulk.options[0].required && gamingBulk.options[0].name === 'kategoria');
-assert.equal(gamingBulk.options[1].name, 'azonnal');
+assert.deepEqual(gamingBulk.options.map(option => option.name), ['kategoria'], 'setup cannot create rooms immediately');
 const gamingPicker = gameVoiceModule.bulkRolePicker({ ...gameVoiceInteraction, guildId: '1461695326409719966' }, '123456789012345679').components[0].toJSON().components[0];
 assert.equal(gamingPicker.min_values, 1);
 assert.equal(gamingPicker.max_values, 10);
@@ -53,5 +53,19 @@ assert.deepEqual(permissions.map(item => item.id), [voiceStore.GAMING_COMMUNITY_
 const { PermissionFlagsBits } = require('discord.js');
 assert.ok(permissions[0].deny.includes(PermissionFlagsBits.ViewChannel) && permissions[0].deny.includes(PermissionFlagsBits.Connect));
 assert.ok(permissions[1].allow.includes(PermissionFlagsBits.ViewChannel) && permissions[1].allow.includes(PermissionFlagsBits.Connect));
+
+const t0 = 1000000;
+assert.equal(voiceStore.EMPTY_VOICE_MS, 600000);
+assert.equal(voiceStore.nextEmptySince(undefined, false, t0), t0);
+assert.equal(voiceStore.nextEmptySince(t0, false, t0 + 5000), t0);
+assert.equal(voiceStore.emptyVoiceDue(t0, t0 + 599999), false);
+assert.equal(voiceStore.emptyVoiceDue(t0, t0 + 600000), true);
+assert.equal(voiceStore.nextEmptySince(t0, true, t0 + 599999), null, 'joining cancels deletion');
+assert.equal(voiceStore.emptyVoiceDue(null, t0 + 600000), false);
+assert.equal(voiceStore.nextEmptySince(null, false, t0 + 700000), t0 + 700000, 'leaving starts a fresh ten minutes');
+assert.ok(read('src/index.js').includes("require('./game-voice').startCleanup(readyClient)"));
+const temporaryPanel = gameVoiceModule.panelPayload(gameVoiceHu, true).embeds[0].toJSON();
+assert.ok(temporaryPanel.description.includes('10 perc'));
+assert.ok(!read('src/game-voice.js').split('async function provisionRolePairs')[1].split('const EMPTY_VOICE_MS')[0].includes('await openSlot('), 'role setup does not create channels');
 
 console.log('Game voice panel checks passed.');
