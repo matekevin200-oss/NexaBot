@@ -202,7 +202,9 @@ function gamingRoleKey(name) {
 
 function slotName(game, slot, guildId = game.guild_id, roleName = '') {
   if (guildId === GAMING_COMMUNITY_ID) {
-    const names = GAMING_VOICE_NAMES[gamingRoleKey(roleName)] || GAMING_VOICE_NAMES[gamingRoleKey(game.name)];
+    const keys = [gamingRoleKey(roleName), gamingRoleKey(game.name)];
+    const key = keys.find(value => Object.hasOwn(GAMING_VOICE_NAMES, value));
+    const names = key ? GAMING_VOICE_NAMES[key] : null;
     if (names) return names[slot - 1];
     return safeName('│・🎮・・' + String(game.name).normalize('NFKC').toUpperCase().slice(0, 80), 100);
   }
