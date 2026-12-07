@@ -113,6 +113,16 @@ async function registerCommands(readyClient) {
     }
   );
 
+  const lfgPayload = localizeCommandJson(require('./lfg').buildCommand().toJSON());
+  for (const guild of readyClient.guilds.cache.values()) {
+    try {
+      await rest.post(Routes.applicationGuildCommands(process.env.CLIENT_ID, guild.id), { body: lfgPayload });
+    } catch (error) {
+      console.error(`A /csapatkereso guild-regisztrációja sikertelen (${guild.id}):`, error.message);
+      await recordError(error, { command: 'lfg_guild_registration', guildId: guild.id });
+    }
+  }
+
   let gameVoiceCount = 0;
   for (const guild of readyClient.guilds.cache.values()) {
     try {
