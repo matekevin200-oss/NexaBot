@@ -46,7 +46,7 @@ const CATEGORIES = Object.freeze({
     text: '`/szint` – saját vagy más tag szintje\n`/szint-ranglista` – szerver ranglista\n⭐ Starboard – automatikus kiemelés a beállított reakciószámnál',
     en: '`/szint` – your or another member\'s level\n`/szint-ranglista` – server leaderboard\n⭐ Starboard – automatic highlights at the configured reaction threshold'
   },
-  lfg: {emoji:'🎮',title:'Csapatkereső / LFG',text:'`/csapatkereso` – közös játék vagy program, létszámkorlát, hangcsatorna és gombos jelentkezés.',en:'`/csapatkereso` – find teammates for a game or activity, with capacity, voice channel and join/leave/close buttons.'},
+  lfg: {emoji:'🎮',title:'Csapatkereső / LFG',text:'`/csapatkereso` – közös játék vagy program, létszámkorlát, hangcsatorna, kép, saját játékrang értesítése és gombos jelentkezés.',en:'`/csapatkereso` – find teammates for a game or activity, with capacity, voice channel, image, own game role notification and join/leave/close buttons.'},
   giveaway: {
     emoji: '🎁',
     title: 'Giveaway',

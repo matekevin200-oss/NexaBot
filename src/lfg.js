@@ -1,10 +1,12 @@
 'use strict';
 const {SlashCommandBuilder,EmbedBuilder,ActionRowBuilder,ButtonBuilder,ButtonStyle,MessageFlags,PermissionFlagsBits,ChannelType} = require('discord.js');
 const {localeFor}=require('./i18n');
+const {dbQuery,getGuildConfig,dashboardUrl}=require('./config');
 const COMMAND='csapatkereso';
 const PREFIX='nexa_lfg:';
 const locks=new Map();
 const cooldown=new Map();
+const roleCooldown=new Map();
 const tr=(hu,a,b)=>hu?a:b;
 function buildCommand(){
   return new SlashCommandBuilder().setName(COMMAND).setDescription('Csapattársak keresése játékhoz vagy közös programhoz.')
@@ -14,12 +16,42 @@ function buildCommand(){
     .addIntegerOption(o=>o.setName('letszam').setDescription('Teljes létszám, téged is beleértve.').setDescriptionLocalizations({'en-US':'Total capacity including you.','en-GB':'Total capacity including you.'}).setRequired(true).setMinValue(2).setMaxValue(20))
     .addStringOption(o=>o.setName('leiras').setDescription('Opcionális információ a csapatnak.').setDescriptionLocalizations({'en-US':'Optional details for the group.','en-GB':'Optional details for the group.'}).setMaxLength(700))
     .addIntegerOption(o=>o.setName('percek').setDescription('Jelentkezési idő percben (alap: 60).').setDescriptionLocalizations({'en-US':'Signup window in minutes (default 60).','en-GB':'Signup window in minutes (default 60).'}).setMinValue(5).setMaxValue(1440))
-    .addChannelOption(o=>o.setName('hangcsatorna').setDescription('Hangcsatorna; alapból az aktuális hangcsatornád.').setDescriptionLocalizations({'en-US':'Voice channel; defaults to your current voice channel.','en-GB':'Voice channel; defaults to your current voice channel.'}).addChannelTypes(ChannelType.GuildVoice,ChannelType.GuildStageVoice));
+    .addChannelOption(o=>o.setName('hangcsatorna').setDescription('Hangcsatorna; alapból az aktuális hangcsatornád.').setDescriptionLocalizations({'en-US':'Voice channel; defaults to your current voice channel.','en-GB':'Voice channel; defaults to your current voice channel.'}).addChannelTypes(ChannelType.GuildVoice,ChannelType.GuildStageVoice))
+    .addStringOption(o=>o.setName('kep').setDescription('Egyedi játékkép HTTPS-linkje.').setDescriptionLocalizations({'en-US':'Custom game image HTTPS URL.','en-GB':'Custom game image HTTPS URL.'}).setMaxLength(500))
+    .addBooleanOption(o=>o.setName('ping').setDescription('Értesítse a saját, megfelelő játékrangodat? Alapból igen.').setDescriptionLocalizations({'en-US':'Notify your matching game role? Defaults to yes.','en-GB':'Notify your matching game role? Defaults to yes.'}));
 }
 function canUseVoice(channel,member,guildId){
   if(!channel||channel.guildId!==guildId||![ChannelType.GuildVoice,ChannelType.GuildStageVoice].includes(channel.type)||!member)return false;
   const permissions=channel.permissionsFor(member);
   return Boolean(permissions?.has(PermissionFlagsBits.ViewChannel)&&permissions.has(PermissionFlagsBits.Connect));
+}
+function gameKey(value){
+  const key=String(value||'').normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
+  const aliases={counterstrike2:'cs2',counterstrike:'cs2',csgo:'cs2',gtav:'gta5',gta5:'gta5',grandtheftautov:'gta5',grandtheftauto5:'gta5',fortnitebr:'fortnite'};
+  return Object.prototype.hasOwnProperty.call(aliases,key)?aliases[key]:key;
+}
+function safeImage(value){
+  try{const u=new URL(String(value||''));return u.protocol==='https:'&&!u.username&&!u.password&&u.href.length<=500?u.href:null;}catch{return null;}
+}
+function safeGameRole(role,member,guildId){
+  if(!role||!member?.roles?.cache?.has(role.id)||role.id===guildId||role.guild?.id!==guildId||role.managed)return false;
+  const forbidden=['Administrator','ManageGuild','ManageRoles','ManageChannels','BanMembers','KickMembers','ModerateMembers','MentionEveryone'];
+  return !forbidden.some(name=>PermissionFlagsBits[name]!==undefined&&role.permissions?.has(PermissionFlagsBits[name]));
+}
+function matchingRole(game,member,guild,configured,selfRoles){
+  const key=gameKey(game);
+  if(!key)return null;
+  const matching=(configured||[]).filter(row=>gameKey(row.name)===key);
+  const ids=matching.length?[...new Set(matching.map(row=>row.role_id))]:[...new Set(selfRoles||[])].filter(id=>gameKey(guild.roles.cache.get(id)?.name)===key);
+  if(ids.length!==1)return null;
+  const role=guild.roles.cache.get(ids[0]);
+  return safeGameRole(role,member,guild.id)?role:null;
+}
+function pingPayload(base,role){
+  return role?{...base,content:'<@&'+role.id+'>',allowedMentions:{parse:[],roles:[role.id],users:[],repliedUser:false}}:base;
+}
+function imageFor(state,role,branding){
+  return safeImage(state.imageUrl)||safeImage(role?.iconURL?.({size:256}))||safeImage(branding?.logoUrl)||safeImage(dashboardUrl().replace(/\/dashboard\/?$/,'')+'/assets/nexa-start-shield.webp');
 }
 function buttonId(action,state){return PREFIX+[action,state.host,state.capacity,state.expires].join(':');}
 function payload(state,hu,now=Date.now()){
@@ -37,6 +69,8 @@ function payload(state,hu,now=Date.now()){
       {name:tr(hu,'Állapot','Status'),value:status+' · <t:'+state.expires+':R>'})
     .setFooter({text:'NEXA • LFG'});
   if(state.voiceId)embed.addFields({name:tr(hu,'🔊 Hangcsatorna','🔊 Voice channel'),value:'<#'+state.voiceId+'>'});
+  if(state.roleId)embed.addFields({name:tr(hu,'🎮 Játékrang','🎮 Game role'),value:'<@&'+state.roleId+'>'});
+  if(safeImage(state.imageUrl))embed.setImage(state.imageUrl);
   const row=new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId(buttonId('join',state)).setLabel(tr(hu,'Csatlakozás','Join')).setStyle(ButtonStyle.Success).setDisabled(closed||full),
     new ButtonBuilder().setCustomId(buttonId('leave',state)).setLabel(tr(hu,'Kilépés','Leave')).setStyle(ButtonStyle.Secondary).setDisabled(closed),
@@ -54,7 +88,7 @@ function parseMessage(message,customId){
   const match=/^nexa_lfg:(join|leave|close):(\d{16,22}):(\d{1,2}):(\d{9,12})$/.exec(customId);
   const embed=message.embeds?.[0];
   const buttons=message.components?.[0]?.components||[];
-  if(!match||embed?.footer?.text!=='NEXA • LFG'||!buttons.some(b=>b.customId===customId)||![4,5].includes(embed.fields?.length))return null;
+  if(!match||embed?.footer?.text!=='NEXA • LFG'||!buttons.some(b=>b.customId===customId)||![4,5,6].includes(embed.fields?.length))return null;
   const [,action,host,cap,exp]=match;
   const capacity=Number(cap),expires=Number(exp);
   if(capacity<2||capacity>20||!Number.isSafeInteger(expires))return null;
@@ -65,9 +99,13 @@ function parseMessage(message,customId){
   const separator=description.indexOf('\n\n');
   const game=(separator<0?description:description.slice(0,separator)).replace(/^\*\*|\*\*$/g,'');
   const detail=separator<0?'':description.slice(separator+2);
-  const voiceId=embed.fields.length===5?/^<#(\d{16,22})>$/.exec(embed.fields[4].value||'')?.[1]:null;
-  if(embed.fields.length===5&&!voiceId)return null;
-  return {action,host,capacity,expires,members,game,description:detail,voiceId:voiceId||null,closed:buttons.every(b=>b.disabled)};
+  let voiceId=null,roleId=null;
+  for(const field of embed.fields.slice(4)){
+    const voice=/^<#(\d{16,22})>$/.exec(field.value||'')?.[1];
+    const role=/^<@&(\d{16,22})>$/.exec(field.value||'')?.[1];
+    if(voice&&!voiceId)voiceId=voice;else if(role&&!roleId)roleId=role;else return null;
+  }
+  return {action,host,capacity,expires,members,game,description:detail,voiceId,roleId,imageUrl:safeImage(embed.image?.url),closed:buttons.every(b=>b.disabled)};
 }
 async function handleCommand(i){
   const hu=localeFor(i.guildId)==='hu';
@@ -78,13 +116,24 @@ async function handleCommand(i){
   const game=i.options.getString('jatek',true).trim().replace(/[\r\n]+/g,' ').replace(/\*/g,'＊');
   if(!game)return i.reply({content:tr(hu,'Adj meg egy játékot vagy programot.','Enter a game or activity.'),flags:MessageFlags.Ephemeral});
   const chosen=i.options.getChannel('hangcsatorna');
-  const member=i.guild.members.cache.get(i.user.id)||await i.guild.members.fetch(i.user.id).catch(()=>null);
+  const member=await i.guild.members.fetch({user:i.user.id,force:true}).catch(()=>null);
   const current=i.guild.voiceStates.cache.get(i.user.id)?.channel;
   if(chosen&&!canUseVoice(chosen,member,i.guildId))return i.reply({content:tr(hu,'Ehhez a hangcsatornához nincs meg a megtekintési és csatlakozási jogosultságod.','You need view and connect permissions for that voice channel.'),flags:MessageFlags.Ephemeral});
   const voice=chosen||(canUseVoice(current,member,i.guildId)?current:null);
-  const state={voiceId:voice?.id||null,host:i.user.id,capacity:i.options.getInteger('letszam',true),expires:Math.floor(now/1000)+(i.options.getInteger('percek')||60)*60,members:[i.user.id],game,description:(i.options.getString('leiras')||'').trim(),closed:false};
+  const customImage=i.options.getString('kep');
+  if(customImage&&!safeImage(customImage))return i.reply({content:tr(hu,'A képhez érvényes HTTPS-link szükséges.','The image requires a valid HTTPS URL.'),flags:MessageFlags.Ephemeral});
+  const config=getGuildConfig(i.guildId);
+  const configured=await dbQuery('SELECT name,role_id FROM nexabot_game_voice_games WHERE guild_id=$1',[i.guildId]).catch(()=>null);
+  const role=matchingRole(game,member,i.guild,configured?.rows,config.community?.selfRoles);
+  const state={roleId:role?.id||null,imageUrl:imageFor({imageUrl:customImage},role,config.branding),voiceId:voice?.id||null,host:i.user.id,capacity:i.options.getInteger('letszam',true),expires:Math.floor(now/1000)+(i.options.getInteger('percek')||60)*60,members:[i.user.id],game,description:(i.options.getString('leiras')||'').trim(),closed:false};
+  const roleKey=role?i.guildId+':'+role.id:null;
+  for(const [k,v] of roleCooldown)if(v<=now)roleCooldown.delete(k);
+  const botPermissions=i.guild.members.me?i.channel?.permissionsFor?.(i.guild.members.me):null;
+  const notify=role&&i.options.getBoolean('ping')!==false&&!roleCooldown.has(roleKey)&&(role.mentionable||botPermissions?.has(PermissionFlagsBits.MentionEveryone));
+  if(cooldown.has(key))return i.reply({content:tr(hu,'Új csapatkeresőt 60 másodpercenként indíthatsz.','You can create a group once per minute.'),flags:MessageFlags.Ephemeral});
   cooldown.set(key,now+60000);
-  try{return await i.reply(payload(state,hu,now));}catch(e){cooldown.delete(key);throw e;}
+  if(notify)roleCooldown.set(roleKey,now+300000);
+  try{return await i.reply(pingPayload(payload(state,hu,now),notify?role:null));}catch(e){cooldown.delete(key);if(notify)roleCooldown.delete(roleKey);throw e;}
 }
 async function handleButton(i){
   const hu=localeFor(i.guildId)==='hu';
@@ -106,4 +155,4 @@ async function handleButton(i){
     return feedback(responses[result]||tr(hu,'Érvénytelen művelet.','Invalid action.'));
   }finally{release();if(locks.get(key)===current)locks.delete(key);}
 }
-module.exports={COMMAND,PREFIX,buildCommand,handleCommand,handleButton,change,parseMessage,payload,canUseVoice};
+module.exports={COMMAND,PREFIX,buildCommand,handleCommand,handleButton,change,parseMessage,payload,canUseVoice,gameKey,safeGameRole,matchingRole,pingPayload,safeImage,imageFor};
