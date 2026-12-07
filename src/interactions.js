@@ -253,7 +253,7 @@ async function createTicketPrepared(interaction,type,details,options) {
   }
   const language = ticketLanguage(guild,guildConfig);
   let controlMessage;
-  try{await require('./next-design').load(guild.id);controlMessage=await channel.send(require('./next-design').ticket(savedTicket.rows[0],guild,[ticketControls(language,guild.id),ticketExtraControls('open',policy,language)],interaction.user));
+  try{await require('./next-design').load(guild.id);controlMessage=await channel.send(require('./next-design').ticket(savedTicket.rows[0],guild,[ticketControls(language,guild.id),ticketExtraControls('open',policy,language)]));
   await dbQuery("UPDATE nexabot_tickets SET control_message_id=$1,discord_state='synced' WHERE channel_id=$2",[controlMessage.id,channel.id]);
   }catch(error){await dbQuery("UPDATE nexabot_tickets SET discord_state='failed' WHERE channel_id=$1",[channel.id]).catch(()=>null);await recordError(error,{command:'ticket_open_controls',guildId:guild.id,userId:interaction.user.id}).catch(()=>null);return interaction.editReply(`A ticket és a kérés mentve van: ${channel}. A vezérlőket a ticket-staff a /ticket javitas paranccsal állíthatja helyre.`);}
   await recordAudit('ticket_open', { actorId: interaction.user.id, guildId: guild.id, targetId: channel.id, metadata: { type } });
@@ -610,7 +610,7 @@ async function handleCommand(interaction) {
     return handleAiCommand(interaction);
   }
   if (interaction.commandName === 'szolgalat') return handleShiftCommand(interaction);
-  if (['szint', 'szint-ranglista', 'rank', 'leaderboard', 'otlet', 'szavazas', 'bejelentes', 'rangpanel', 'auto-valasz', 'afk', 'nyeremenyjatek', 'giveaway'].includes(interaction.commandName)) {
+  if (['szint', 'szint-ranglista', 'rank', 'leaderboard', 'otlet', 'szavazas', 'bejelentes', 'embed', 'rangpanel', 'auto-valasz', 'afk', 'nyeremenyjatek', 'giveaway'].includes(interaction.commandName)) {
     return handleCommunityCommand(interaction);
   }
   if (!interaction.member.permissions.has(PermissionFlagsBits.Administrator) && !isOwnerUser(interaction.user.id)) {

@@ -22,9 +22,6 @@ function ticketOptions(input={}) {
   return {
     panelChannelIds:[...new Set((Array.isArray(input.panelChannelIds)?input.panelChannelIds:[]).map(String).filter(id=>/^\d{16,22}$/.test(id)))],
     panelChannelTypes,
-    openingTitle:String(input.openingTitle||'').trim().slice(0,120),
-    openingText:String(input.openingText||'').trim().slice(0,1200),
-    openingProfile:input.openingProfile!==false,
     maxOpenPerUser:bounded(input.maxOpenPerUser,1,1,10),webMaxOpenPerUser:0,
     allowCreatorClose:input.allowCreatorClose!==false,allowCreatorReopen:input.allowCreatorReopen===true,
     requireCloseReason:input.requireCloseReason!==false,transcriptOnClose:input.transcriptOnClose!==false,ratingEnabled:input.ratingEnabled!==false,

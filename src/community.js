@@ -65,7 +65,8 @@ function communityCommands() {
       .setDMPermission(false)
       .addStringOption((option) => option.setName('cim').setDescription('A bejelentés címe.').setRequired(true).setMaxLength(250))
       .addStringOption((option) => option.setName('szoveg').setDescription('A bejelentés szövege.').setRequired(true).setMaxLength(3500))
-      .addStringOption((option) => option.setName('kep').setDescription('Opcionális HTTPS-kép URL-je.').setMaxLength(500)),
+      .addStringOption((option) => option.setName('kep').setDescription('Opcionális HTTPS-kép, felülírja a mentett képet.').setMaxLength(500))
+      .addChannelOption(option => option.setName('csatorna').setDescription('Célcsatorna, alapból a mentett bejelentési csatorna.').addChannelTypes(ChannelType.GuildText,ChannelType.GuildAnnouncement)),
     new SlashCommandBuilder()
       .setName('embed')
       .setDescription('Egyedi, Dyno-stílusú információs embed készítése.')
@@ -400,14 +401,40 @@ async function createPoll(channel, user, question, answerText) {
   return message;
 }
 
-async function createAnnouncement(guild, fallbackChannel, user, title, text, image = null) {
-  const channel = configuredChannel(guild, 'announcements') || fallbackChannel;
-  if (!channel?.isTextBased()) throw new Error('A bejelentési csatorna nincs beállítva.');
-  if (image && !/^https:\/\//i.test(image)) throw new Error('A képhez teljes HTTPS-hivatkozást adj meg.');
-  const embed = baseEmbed(title, text, COLORS.primary);
-  if (image) embed.setImage(image);
-  await channel.send({ embeds: [embed] });
-  return channel;
+function announcementPayload(guild,user,input={}){
+ const b=getGuildConfig(guild.id).branding||{};
+ const title=String(input.title||'').trim(),body=String(input.text||'').trim();
+ const color=String(input.color||b.announcementColor||b.primary||'#5865f2').trim();
+ const image=String(input.image||b.announcementImageUrl||'').trim();
+ const thumbnail=String(input.thumbnail||'').trim(),footer=String(input.footer||b.announcementFooter||guild.name+' • NEXA').trim();
+ if(!body||body.length>4000||title.length>256||footer.length>2048)throw Error('Érvénytelen cím, szöveg vagy lábléc.');
+ if(!/^#[0-9a-f]{6}$/i.test(color))throw Error('Hibás színkód. A formátum #RRGGBB.');
+ for(const link of [image,thumbnail])if(link){let url;try{url=new URL(link);}catch{}if(!url||url.protocol!=='https:'||url.username||url.password||link.length>500)throw Error('Érvényes, közvetlen HTTPS-képlinket adj meg.');}
+ const embed=new EmbedBuilder().setColor(color).setDescription(body);
+ if(title)embed.setTitle(title);
+ if(b.announcementProfile!==false&&user?.displayAvatarURL){
+   const avatar=user.displayAvatarURL({extension:'png',size:256});
+   embed.setAuthor({name:String(user.globalName||user.username||user.id).slice(0,256),iconURL:avatar});
+   if(!thumbnail)embed.setThumbnail(avatar);
+ }
+ if(thumbnail)embed.setThumbnail(thumbnail);
+ if(footer)embed.setFooter({text:footer});
+ if(input.timestamp??(b.announcementTimestamp!==false))embed.setTimestamp();
+ if(image)embed.setImage(image);
+ return {embeds:[embed],allowedMentions:{parse:[]}};
+}
+async function assertAnnouncementChannel(guild,channel,user){
+ if(!channel?.isTextBased?.()||channel.guildId!==guild.id)throw Error('Válassz szöveges csatornát ugyanerről a szerverről.');
+ const member=await guild.members.fetch({user:user.id,force:true});
+ const bot=guild.members.me||await guild.members.fetchMe();
+ const required=[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.EmbedLinks];
+ if(!isStaff(member)||!channel.permissionsFor(member)?.has([PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages])||!channel.permissionsFor(bot)?.has(required))throw Error('Nincs megfelelő Staff- vagy csatornajogosultság.');
+}
+async function createAnnouncement(guild, fallbackChannel, user, title, text, image = null, explicitChannel = null) {
+ const channel=explicitChannel||configuredChannel(guild,'announcements')||fallbackChannel;
+ await assertAnnouncementChannel(guild,channel,user);
+ await channel.send(announcementPayload(guild,user,{title,text,image}));
+ return channel;
 }
 
 async function startGiveaway(client, guildId, channel, prize, minutes, winners = 1, requirements = {}) {
@@ -577,9 +604,11 @@ async function handleCommunityCommand(interaction) {
   }
 
   if (name === 'bejelentes') {
+    const denied=assertStaff(interaction);if(denied)return denied;
+    await interaction.deferReply({flags:EPHEMERAL});
     const image = interaction.options.getString('kep');
-    const channel = await createAnnouncement(interaction.guild, interaction.channel, interaction.user, interaction.options.getString('cim', true), interaction.options.getString('szoveg', true), image);
-    return interaction.reply({ content: `✅ A bejelentés megjelent itt: ${channel}`, flags: EPHEMERAL });
+    try {const channel = await createAnnouncement(interaction.guild, interaction.channel, interaction.user, interaction.options.getString('cim', true), interaction.options.getString('szoveg', true), image,interaction.options.getChannel('csatorna'));
+    return interaction.editReply({ content: `✅ A bejelentés megjelent itt: ${channel}` });}catch(error){return interaction.editReply({content:'❌ '+error.message});}
   }
 
   if (name === 'embed') {
@@ -606,18 +635,11 @@ async function handleCommunityCommand(interaction) {
       }
     }
 
-    const embed = new EmbedBuilder()
-      .setColor(colorText ? Number.parseInt(colorText.slice(1), 16) : COLORS.primary)
-      .setDescription(interaction.options.getString('leiras', true));
-    const title = interaction.options.getString('cim')?.trim();
-    const author = interaction.options.getString('szerzo')?.trim();
-    const footer = interaction.options.getString('lablec')?.trim();
-    if (title) embed.setTitle(title);
-    if (author) embed.setAuthor({ name: author, iconURL: interaction.user.displayAvatarURL() });
-    if (image) embed.setImage(image);
-    if (thumbnail) embed.setThumbnail(thumbnail);
-    if (footer) embed.setFooter({ text: footer, iconURL: interaction.client.user.displayAvatarURL() });
-    if (interaction.options.getBoolean('ido')) embed.setTimestamp();
+    let payload;
+    try{payload=announcementPayload(interaction.guild,interaction.user,{title:interaction.options.getString('cim'),text:interaction.options.getString('leiras',true),color:colorText,image,thumbnail,footer:interaction.options.getString('lablec'),timestamp:interaction.options.getBoolean('ido')});}catch(error){return interaction.reply({content:'❌ '+error.message,flags:EPHEMERAL});}
+    const embed=payload.embeds[0];
+    const author=interaction.options.getString('szerzo')?.trim();
+    if(author&&getGuildConfig(interaction.guildId).branding.announcementProfile!==false)embed.setAuthor({name:String(interaction.user.globalName||interaction.user.username)+' • '+author.slice(0,100),iconURL:interaction.user.displayAvatarURL()});
 
     const fields = [];
     for (let index = 1; index <= 5; index += 1) {
@@ -628,6 +650,7 @@ async function handleCommunityCommand(interaction) {
     }
     if (fields.length) embed.addFields(fields);
 
+    try{await assertAnnouncementChannel(interaction.guild,channel,interaction.user);}catch(error){return interaction.reply({content:'❌ '+error.message,flags:EPHEMERAL});}
     const me = interaction.guild.members.me || await interaction.guild.members.fetchMe().catch(() => null);
     const permissions = me && channel.permissionsFor(me);
     if (!permissions?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks])) {
@@ -1010,5 +1033,6 @@ module.exports = { safeSelfRole,
   createSuggestion,
   createPoll,
   createAnnouncement,
+  announcementPayload,
   startGiveaway
 };

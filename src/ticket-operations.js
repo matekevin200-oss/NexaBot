@@ -34,7 +34,7 @@ async function syncGenericTicket(channel,ticket){return withTicketLease('generic
   let message=null;if(ticket.control_message_id){try{message=await channel.messages.fetch(ticket.control_message_id);}catch(error){if(Number(error.code)!==10008)throw error;}}
   const components=[ticketControls(ticketLanguage(channel.guild),ticket.guild_id),ticketExtraControls(ticket.status,policy,ticketLanguage(channel.guild,getGuildConfig(ticket.guild_id)))];
   if(message?.author?.id===channel.guild.members.me?.id&&!ticket.form_data?.content&&message.embeds?.length){const original=message.embeds.map(e=>(e.toJSON?e.toJSON():e).description||'').filter(Boolean).join('\n\n');if(original){ticket.form_data={...ticket.form_data,content:original};await query("UPDATE nexabot_tickets SET form_data=$1 WHERE id=$2",[ticket.form_data,ticket.id]);}}
-  await require('./next-design').load(ticket.guild_id);const requester=await require('./next-design').ticketRequester(channel.guild,ticket.owner_id);const payload=require('./next-design').ticket(ticket,channel.guild,components,requester);
+  await require('./next-design').load(ticket.guild_id);const payload=require('./next-design').ticket(ticket,channel.guild,components);
   if(message&&message.author?.id===channel.guild.members.me?.id)await message.edit(require('./next-design').prepareEdit(message,payload,ticket.guild_id));
   else{const nonce=crypto.createHash('sha256').update('ticket-controls:'+ticket.id+':'+channel.id+':'+(ticket.control_message_id||'new')).digest('hex').slice(0,24);message=await channel.send({...payload,nonce,enforceNonce:true});}
   await query('UPDATE nexabot_tickets SET control_message_id=$1 WHERE id=$2',[message.id,ticket.id]);
@@ -313,7 +313,7 @@ async function syncAllTicketMessages(client,guildId=null){
    const message=await channel.messages.fetch(String(ticket.control_message_id)).catch(()=>null);if(!message||message.author?.id!==client.user.id)continue;
    const config=getGuildConfig(ticket.guild_id),policy=ticketOptions(config.tickets),rows=[ticketControls(ticketLanguage(guild,config),ticket.guild_id),ticketExtraControls(ticket.status,policy,ticketLanguage(guild,config))];
    await require('./next-design').load(ticket.guild_id);
-   const requester=await require('./next-design').ticketRequester(guild,ticket.owner_id);const payload=require('./next-design').ticket(ticket,guild,rows,requester);
+   const payload=require('./next-design').ticket(ticket,guild,rows);
    await message.edit(require('./next-design').prepareEdit(message,payload,ticket.guild_id));checked++;
   }catch(error){failed++;console.warn('Ticketüzenet-szinkron sikertelen:',ticket.id,error.message);}
  }

@@ -163,52 +163,6 @@ function verifySharedTicketBanner() {
  assert.ok(read('src/dashboard.js').includes('syncAllTicketMessages(client,guild.id)'));
 }
 verifySharedTicketBanner();
-async function verifyTicketOpening() {
- const vm=require('node:vm'),mod={exports:{}};
- const branding={ticketImageUrl:'https://example.com/banner.png'};
- const opts={openingTitle:'Ticket {ticketId}',openingText:'Üdv, {tag}! {server} · {subject}',openingProfile:true};
- const config={language:'hu',branding,tickets:opts};
- let modern=true;
- const core={prefs:async()=>({config:{discordAppearance:{language:'hu',componentsV2:modern}}})};
- vm.runInNewContext(read('src/next-design.js'),{module:mod,require:name=>name==='./platform-core'?core:name==='./config'?{getGuildConfig:()=>config}:require(name)});
- const design=mod.exports,id='123456789012345680',user={id,username:'teszt',globalName:'Teszt Elek',displayAvatarURL:()=> 'https://cdn.discordapp.com/avatars/'+id+'/abc.png'};
- const guild={id:voiceStore.GAMING_COMMUNITY_ID,name:'Gaming Community',members:{cache:new Map()},client:{users:{cache:new Map(),fetch:async()=>user}}};
- const ticket={id:123,owner_id:id,subject:'Teszt ügy',category:'support',status:'open',priority:'normal',form_data:{content:'Leírás minta'}};
- assert.equal(await design.ticketRequester(guild,id),user);
- await design.load(guild.id);
- const payload=design.ticket(ticket,guild,[],user),json=payload.components[0].toJSON();
- const section=json.components.find(c=>c.type===9);
- assert.equal(section.accessory.media.url,user.displayAvatarURL());
- assert.ok(section.components[0].content.includes('Üdv, <@'+id+'>'));
- assert.ok(section.components[0].content.includes('Teszt Elek'));
- assert.ok(section.components[0].content.includes('Teszt ügy'));
- assert.ok(json.components.some(c=>c.type===12&&c.items[0].media.url===branding.ticketImageUrl));
- assert.ok(json.components[0].content.includes('Ticket NX-123'));
- opts.openingProfile=false;
- assert.ok(!design.ticket(ticket,guild,[],user).components[0].toJSON().components.some(c=>c.type===9));
- opts.openingProfile=true;
- const legacy={exports:{}};
- modern=false;
- vm.runInNewContext(read('src/next-design.js'),{module:legacy,require:name=>name==='./platform-core'?core:name==='./config'?{getGuildConfig:()=>config}:require(name)});
- await legacy.exports.load(guild.id);
- const embed=legacy.exports.ticket(ticket,guild,[],user).embeds[0].toJSON();
- assert.equal(embed.thumbnail.url,user.displayAvatarURL());
- assert.equal(embed.image.url,branding.ticketImageUrl);
- assert.ok(embed.fields.some(f=>f.name==='Tárgy'&&f.value==='Teszt ügy'));
- const workflow=require('../src/workflow-options');
- const options=workflow.ticketOptions({openingTitle:'  Test ',openingText:'hello',openingProfile:false});
- assert.equal(options.openingTitle,'Test');
- assert.equal(options.openingText,'hello');
- assert.equal(options.openingProfile,false);
- const form=new URLSearchParams({tickets_advanced_present:'1',ticket_opening_present:'1',ticket_opening_title:'Új cím',ticket_opening_text:'Új szöveg'});
- form.getAll=form.getAll.bind(form);
- const saved=require('../src/workflow-ui').ticketOptionsFromForm(form,options);
- assert.equal(saved.openingTitle,'Új cím');
- assert.equal(saved.openingText,'Új szöveg');
- assert.equal(saved.openingProfile,false);
- assert.ok(read('src/dashboard.js').includes('id="ticket-opening"'));
-}
-
 
 async function verifyPublicChoice() {
   const vm = require('node:vm');
@@ -371,4 +325,4 @@ async function verifyBulkConfirmation() {
   await button(rows[1].custom_id);
   assert.equal(replies.length, 2, 'cancelled draft cannot be saved');
 }
-verifyTicketOpening().then(verifyPublicChoice).then(verifyPersonalChoice).then(verifySingleCreation).then(verifyBulkConfirmation).then(() => console.log('Game voice panel checks passed.')).catch(error => { console.error(error); process.exitCode = 1; });
+verifyPublicChoice().then(verifyPersonalChoice).then(verifySingleCreation).then(verifyBulkConfirmation).then(() => console.log('Game voice panel checks passed.')).catch(error => { console.error(error); process.exitCode = 1; });

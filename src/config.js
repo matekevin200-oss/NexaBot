@@ -393,7 +393,12 @@ function defaultConfig(guildId) {
       logoUrl: '',
       welcomeImageUrl: '',
       goodbyeImageUrl: '',
-      ticketImageUrl: ''
+      ticketImageUrl: '',
+      announcementImageUrl: '',
+      announcementColor: '',
+      announcementFooter: '',
+      announcementProfile: true,
+      announcementTimestamp: true
     },
     logging: Object.fromEntries(LOG_KEYS.map((key) => [key, true]))
   };
@@ -653,7 +658,11 @@ function sanitizeConfig(guildId, input = {}) {
   const logoUrl = String(input.branding?.logoUrl || '').trim().slice(0, 500);
   config.branding.logoUrl = /^https:\/\//i.test(logoUrl) ? logoUrl : '';
   const safeImageUrl = (value) => { const raw = String(value || '').trim().slice(0, 500); try { const url = new URL(raw); return url.protocol === 'https:' && !url.username && !url.password ? url.toString() : ''; } catch { return ''; } };
-  for (const key of ['welcomeImageUrl', 'goodbyeImageUrl', 'ticketImageUrl']) config.branding[key] = safeImageUrl(input.branding?.[key]);
+  for (const key of ['welcomeImageUrl', 'goodbyeImageUrl', 'ticketImageUrl', 'announcementImageUrl']) config.branding[key] = safeImageUrl(input.branding?.[key]);
+  config.branding.announcementColor = /^#[0-9a-f]{6}$/i.test(String(input.branding?.announcementColor||'')) ? String(input.branding.announcementColor) : '';
+  config.branding.announcementFooter = String(input.branding?.announcementFooter||'').trim().slice(0,250);
+  config.branding.announcementProfile = input.branding?.announcementProfile !== false;
+  config.branding.announcementTimestamp = input.branding?.announcementTimestamp !== false;
   for (const key of LOG_KEYS) config.logging[key] = input.logging?.[key] === undefined ? defaults.logging[key] : Boolean(input.logging[key]);
   return config;
 }
