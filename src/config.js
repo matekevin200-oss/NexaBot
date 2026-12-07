@@ -16,8 +16,8 @@ let ownerSettings = {
   ownerSelfVisibility: {},
   ownerSelfGuildAccess: {},
   ownerPinnedGuilds: {},
-  hiddenGuilds: ['1461695326409719966'],
-  guildPrivacyVersion: 1,
+  hiddenGuilds: [],
+  guildPrivacyVersion: 2,
   rpGuilds: [],
   blacklistedUsers: [],
   blacklistedGuilds: [],
@@ -232,8 +232,8 @@ function sanitizeOwnerSettings(input = {}) {
     }
   }
   const ownerPinnedGuilds = Object.fromEntries(ownerUsers.map(id => [id, ids(input.ownerPinnedGuilds?.[id], 5000)]));
-  const hiddenGuilds=ids(input.hiddenGuilds,5000);
-  if(Number(input.guildPrivacyVersion)!==1&&!hiddenGuilds.includes('1461695326409719966'))hiddenGuilds.push('1461695326409719966');
+  // Reset legacy global hiding once; subsequent manual visibility choices are preserved.
+  const hiddenGuilds=Number(input.guildPrivacyVersion)===2?ids(input.hiddenGuilds,5000):[];
   return {
     aiAllowedUsers: ids(input.aiAllowedUsers),
     ownerAclEnabled,
@@ -243,7 +243,7 @@ function sanitizeOwnerSettings(input = {}) {
     ownerSelfGuildAccess,
     ownerPinnedGuilds,
     hiddenGuilds,
-    guildPrivacyVersion: 1,
+    guildPrivacyVersion: 2,
     rpGuilds: ids(input.rpGuilds, 250),
     blacklistedUsers: ids(input.blacklistedUsers, 5000),
     blacklistedGuilds: ids(input.blacklistedGuilds, 5000),
@@ -1389,7 +1389,12 @@ async function initializeConfigStore() {
     const result = await pool.query('SELECT guild_id, config FROM nexabot_guild_configs');
     for (const row of result.rows) cache.set(row.guild_id, mergeStoredConfig(row.guild_id, row.config));
     const ownerResult = await pool.query("SELECT settings FROM nexabot_owner_settings WHERE settings_key = 'global'");
-    ownerSettings = sanitizeOwnerSettings(ownerResult.rows[0]?.settings);
+    const storedOwnerSettings = ownerResult.rows[0]?.settings;
+    if (storedOwnerSettings && Number(storedOwnerSettings.guildPrivacyVersion) !== 2) {
+      await pool.query(`UPDATE nexabot_owner_settings SET settings = settings || '{"hiddenGuilds":[],"guildPrivacyVersion":2}'::jsonb, updated_at = NOW()
+        WHERE settings_key = 'global' AND settings->>'guildPrivacyVersion' IS DISTINCT FROM '2'`);
+    }
+    ownerSettings = sanitizeOwnerSettings(storedOwnerSettings);
     const premiumResult = await pool.query(
       "SELECT guild_id, premium_type, starts_at, expires_at, granted_by, status, source, note FROM nexabot_premium WHERE status = 'active' AND (expires_at IS NULL OR expires_at > NOW())"
     );

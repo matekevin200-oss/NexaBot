@@ -2,7 +2,6 @@ const { randomBytes } = require('node:crypto');
 const { dbQuery, getOwnerSettings, dashboardUrl, getGuildConfig, moduleEnabled } = require('./config');
 const { recordAudit } = require('./telemetry');
 
-const PROTECTED_GUILD_ID = '1461695326409719966';
 const PROFILE_PAGE_SIZE = 24;
 const MAX_CAMPAIGNS = 30;
 const PROFILE_SLUG = '[a-z0-9][a-z0-9-]{0,80}';
@@ -125,7 +124,7 @@ const SCOPED_STYLE = `<style>
 
 function publicGuildAllowed(client, guildId) {
   const guild = client?.guilds?.cache?.get(guildId);
-  return Boolean(guild && guild.available !== false && guildId !== PROTECTED_GUILD_ID
+  return Boolean(guild && guild.available !== false
     && !(getOwnerSettings().hiddenGuilds || []).includes(guildId));
 }
 
