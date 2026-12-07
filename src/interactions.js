@@ -279,6 +279,7 @@ async function handleCommand(interaction) {
       interaction.commandName = canonicalName;
     }
   }
+  if (interaction.commandName === require('./lfg').COMMAND) return require('./lfg').handleCommand(interaction);
   if(interaction.commandName==='moderacio')return require('./platform-moderation').panel(interaction);
   if (['zene', 'music'].includes(interaction.commandName)) return require('./music').handleMusicCommand(interaction);
   if (interaction.commandName === 'help') return handleHelpCommand(interaction);
@@ -1343,6 +1344,7 @@ async function handleInteraction(interaction) {
     if ((interaction.isButton() || interaction.isModalSubmit()) && String(interaction.customId || '').startsWith('websupport_')) return await handleDiscordSupportInteraction(interaction);
     if (interaction.isButton() && String(interaction.customId || '').startsWith('belv_activity:')) return await require('./belv-activity').handleButton(interaction);
     if (interaction.isButton() && String(interaction.customId || '').startsWith('belv_oral:')) return await require('./belv-oral-exam').handleButton(interaction);
+    if (interaction.isButton() && String(interaction.customId || '').startsWith(require('./lfg').PREFIX)) return await require('./lfg').handleButton(interaction);
     if (interaction.isButton() && String(interaction.customId || '').startsWith('nexa_task:')) return await require('./staff-workflow').handleButton(interaction);
     if (interaction.isUserSelectMenu() && String(interaction.customId || '').startsWith('belv_oral:')) return await require('./belv-oral-exam').handleUserSelect(interaction);
     if (interaction.isStringSelectMenu() && String(interaction.customId || '').startsWith('belv_oral:')) return await require('./belv-oral-exam').handleButton(interaction);

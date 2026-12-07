@@ -133,3 +133,4 @@ src/rewind-schema.js
 src/rewind.js
 src/rewind-web.js
 src/home-servers.js
+src/lfg.js

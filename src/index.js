@@ -107,6 +107,7 @@ async function registerCommands(readyClient) {
         ...require('./voice-rooms').buildCommands(),
         gameVoice.buildCommand(),
         ...moderationCommands(),
+        require('./lfg').buildCommand(),
         ...communityCommands()
       ].map((item) => [item.name, item])).values()].map((item) => localizeCommandJson(item.toJSON()))
     }
