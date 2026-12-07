@@ -98,13 +98,17 @@ for (const [name, first, second] of desiredGameNames) {
 assert.equal(voiceStore.slotName({ name: '🚀 𝐌𝐢𝐧𝐞𝐜𝐫𝐚𝐟𝐭' }, 1, voiceStore.GAMING_COMMUNITY_ID), '│・⛏️・・MINECRAFT');
 assert.equal(voiceStore.slotName({ name: 'Minecraft', first_name: 'Other server' }, 1, '123456789012345678'), 'Other server');
 assert.ok(temporaryPanel.description.includes('maximum kettő'));
+assert.ok(temporaryPanel.description.includes('egy üres szobát törölhetsz'));
+assert.ok(voiceStore.SCHEMA.includes('nexabot_game_voice_drafts'));
+assert.ok(read('src/game-voice-discord.js').includes('await store.saveDraft(draft)'));
 assert.ok(read('src/game-voice-discord.js').includes('await interaction.deleteReply().catch(() => null)'));
 
 async function verifySingleCreation() {
   const discord = require('discord.js');
   const vm = require('node:vm');
   const slots = new Map(), rooms = new Map();
-  let created = 0;
+  let created = 0, deleted = 0;
+  const occupied = new Set();
   const dbQuery = async (sql, args) => {
     if (sql.startsWith('SELECT slot,channel_id,request_id')) return { rows: [...slots.values()] };
     if (sql.startsWith('SELECT channel_id,request_id')) return { rows: slots.has(args[2]) ? [slots.get(args[2])] : [] };
@@ -127,14 +131,16 @@ async function verifySingleCreation() {
     name === './config' ? { dbQuery } : name === './telemetry' ? { recordAudit: async () => {}, recordError: async () => {} } : require(name) });
   const guildId = voiceStore.GAMING_COMMUNITY_ID;
   const guild = { id: guildId, roles: { cache: new Map([[role, {name:'Minecraft'}]]) },
-    channels: { fetch: async id => rooms.get(id) || null } };
+    channels: { fetch: async id => rooms.get(id) || null },
+    voiceStates: { cache: { some: predicate => [...occupied].some(channelId => predicate({channelId})) } } };
   const ctx = { guild, settings: { admin_role_id: null }, member: { id: managerRole } };
   const game = { id: '12345678-1234-4123-8123-123456789012', name: 'Minecraft', role_id: role };
   const location = { category: {id: '123456789012345690'}, bot: { id: botId } };
   const create = async (_guild, data) => {
     created++;
     const room = { id: String(123456789012345690n + BigInt(created)), name: data.name,
-      type: discord.ChannelType.GuildVoice, guildId,
+      type: discord.ChannelType.GuildVoice, guildId, parentId: data.parent,
+      delete: async () => { deleted++; rooms.delete(room.id); },
       permissionOverwrites: { cache: new Map(data.permissionOverwrites.map(item => [item.id, {
         type: item.type, allow: new discord.PermissionsBitField(item.allow || 0n), deny: new discord.PermissionsBitField(item.deny || 0n)
       }])) } };
@@ -146,9 +152,14 @@ async function verifySingleCreation() {
   assert.equal(created, 1);
   assert.equal((await click()).channels.length, 1);
   assert.equal(created, 2);
-  assert.equal((await click()).created, false);
+  for (const id of rooms.keys()) occupied.add(id);
+  assert.equal((await click()).deleted, false, 'occupied rooms must not be deleted');
+  assert.equal(deleted, 0);
+  occupied.delete(slots.get(2).channel_id);
+  assert.equal((await click()).deleted, true);
+  assert.equal(deleted, 1);
   assert.equal(created, 2);
-  rooms.delete(slots.get(1).channel_id);
+  assert.equal(rooms.size, 1);
   assert.equal((await click()).created, true);
   assert.equal(created, 3, 'a deleted slot can be recreated with one click');
 }
