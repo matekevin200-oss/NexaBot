@@ -4626,6 +4626,11 @@ async function syncTicketPanels(guild, config, botUser) {
     await upsertPanel(channel,botUser.id,[panelLanguage==='en'?'📨 Contact center':'📨 Ügyintézési központ','🎫 Segítségkérés','🎫 Support tickets'],payload);
     } catch(error) { errors.push(error); }
   }
+  try {
+    const additional=await require('./platform-panels').refreshRegistered(guild,botUser.id,channelIds);
+    if(additional.failed)errors.push(Error(additional.failed+' registered ticket panels could not be refreshed'));
+    console.log('Ticket banner sync '+guild.id+': '+additional.updated+' additional panels, '+additional.failed+' errors.');
+  } catch(error) { errors.push(error); }
   if(errors.length)throw new AggregateError(errors, 'One or more ticket panels could not be refreshed');
 }
 
