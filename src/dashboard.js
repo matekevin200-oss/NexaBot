@@ -4613,16 +4613,20 @@ async function upsertPanel(channel, botId, titlePrefix, payload) {
 async function syncTicketPanels(guild, config, botUser) {
   if (!moduleEnabled(guild.id, 'tickets')) return;
   const channelIds=[...new Set([...(config.tickets.panelChannelIds||[]),config.channels.ticketPanel].filter(Boolean))];
+  const errors=[];
   for(const channelId of channelIds){
-    const channel=guild.channels.cache.get(channelId);
-    if(!channel?.isTextBased?.())continue;
+    try {
+    const channel=guild.channels.cache.get(channelId)||await guild.channels.fetch(channelId);
+    if(!channel?.isTextBased?.())throw Error('Configured ticket channel unavailable: '+channelId);
     const selectedTypes=(config.tickets.panelChannelTypes?.[channelId]||[]).filter(type=>config.tickets.enabledTypes.includes(type)||type==='partnership'&&/partner/i.test(channel.name||''));
     const inferredTypes=/partner/i.test(channel.name||'')&&BASE_TICKET_TYPES.includes('partnership')?['partnership']:config.tickets.enabledTypes;
     const panelLanguage=config.language==='hu'||String(guild.preferredLocale||'').toLowerCase().startsWith('hu')?'hu':'en';
     const explicitTypes=Object.prototype.hasOwnProperty.call(config.tickets.panelChannelTypes||{},channelId);
     const payload=ticketPanel(config.tickets.panelDescriptions?.[channelId]||config.messages.ticket, panelLanguage, explicitTypes ? selectedTypes : inferredTypes, config.tickets.labels,config.tickets.customTypes,guild.id);
     await upsertPanel(channel,botUser.id,[panelLanguage==='en'?'📨 Contact center':'📨 Ügyintézési központ','🎫 Segítségkérés','🎫 Support tickets'],payload);
+    } catch(error) { errors.push(error); }
   }
+  if(errors.length)throw new AggregateError(errors, 'One or more ticket panels could not be refreshed');
 }
 
 async function syncBrandingPanels(guild, config, botUser) {
@@ -4659,25 +4663,27 @@ async function syncConfiguredPanels(guild, config, botUser, options = {}) {
     ...config,
     modules: Object.fromEntries(MODULE_KEYS.map((key) => [key, moduleEnabled(guild.id, key)]))
   };
-  if (config.channels.controlCenter) {
-    const channel = guild.channels.cache.get(config.channels.controlCenter);
-    await upsertPanel(
-      channel,
-      botUser.id,
-      '🎛️',
-      controlCenterPanel(panelConfig, dashboardUrl(guild.id))
-    );
-  }
-  if (!options.skipTickets) await syncTicketPanels(guild, config, botUser);
-  if (moduleEnabled(guild.id, 'moderation') && config.channels.moderationPanel) {
-    const channel = guild.channels.cache.get(config.channels.moderationPanel);
-    const roleName = config.roles.staff ? guild.roles.cache.get(config.roles.staff)?.name : NAMES.staffRole;
-    await upsertPanel(channel, botUser.id, '🛡️ NEXA', staffPanel(roleName || 'Staff', config.language));
-  }
-  if (moduleEnabled(guild.id, 'verification') && config.channels.verification) {
-    const channel = guild.channels.cache.get(config.channels.verification);
-    if (channel?.isTextBased()) await upsertVerificationPanel(guild, channel, botUser.id);
-  }
+  const errors=[];
+  const attempt=async run=>{try{await run();}catch(error){errors.push(error);}};
+  const findChannel=async id=>guild.channels.cache.get(id)||await guild.channels.fetch(id);
+  if (config.channels.controlCenter) await attempt(async()=>{
+    await upsertPanel(await findChannel(config.channels.controlCenter),botUser.id,'🎛️',controlCenterPanel(panelConfig,dashboardUrl(guild.id)));
+  });
+  if (!options.skipTickets) await attempt(()=>syncTicketPanels(guild,config,botUser));
+  if (moduleEnabled(guild.id,'moderation') && config.channels.moderationPanel) await attempt(async()=>{
+    const channel=await findChannel(config.channels.moderationPanel);
+    const roleName=config.roles.staff?guild.roles.cache.get(config.roles.staff)?.name:NAMES.staffRole;
+    const payload=staffPanel(roleName||'Staff',config.language);
+    payload.embeds[0].setColor(config.branding.primary);
+    if(config.branding.logoUrl)payload.embeds[0].setThumbnail(config.branding.logoUrl);
+    await upsertPanel(channel,botUser.id,'🛡️ NEXA',payload);
+  });
+  if (moduleEnabled(guild.id,'verification') && config.channels.verification) await attempt(async()=>{
+    const channel=await findChannel(config.channels.verification);
+    if(!channel?.isTextBased?.())throw Error('Configured verification channel unavailable');
+    await upsertVerificationPanel(guild,channel,botUser.id);
+  });
+  if(errors.length)throw new AggregateError(errors,'One or more configured panels could not be refreshed');
 }
 
 async function syncAllTicketPanels(client) {
@@ -4714,7 +4720,7 @@ function forceCommandLocale(node, language, depth = 0) {
 
 async function syncGuildCommandLanguage(guild, language = 'auto') {
   if (!guild?.commands) return;
-  const gameVoice = require('./game-voice-discord').buildCommand({ guild: true }).toJSON();
+  const gameVoice = require('./game-voice-discord').buildCommand({ guild: true, gamingCommunity: guild.id === require('./game-voice').GAMING_COMMUNITY_ID }).toJSON();
   const customCommands = await require('./next-commands').definitions(guild.id);
   if (language === 'auto') {
     await guild.commands.set([gameVoice, ...customCommands]);
