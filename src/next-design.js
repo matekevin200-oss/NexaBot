@@ -33,7 +33,7 @@ function ticket(ticket,guild,rows=[],requester=null){
  const values={tag:'<@'+ownerId+'>',username:safeName(username),server:safeName(guild.name||'NEXA'),ticketId:'NX-'+ticket.id,category,subject:safeName(rawTitle)};
  const gaming=guild.id==='1461695326409719966';
  const title=clean(ticketOpeningText(options.openingTitle|| (gaming?'GAMING COMMUNITY | TICKET CENTER':rawTitle),values),180);
- const metadata=[`**${hu?'Megnyitotta':'Opened by'}**  <@${ticket.owner_id}>${created?' · <t:'+created+':R>':''}`,`**${hu?'Kategória':'Category'}**  ${category}`,`**${hu?'Azonosító':'Case ID'}**  NX-${ticket.id}  ·  **${hu?'Állapot':'Status'}**  ${status}  ·  **${hu?'Prioritás':'Priority'}**  ${priority}`].join('\n');
+ const metadata=[`**${hu?'Megnyitotta':'Opened by'}**  <@${ticket.owner_id}>${created?' · <t:'+created+':R>':''}`,`**${hu?'Kategória':'Category'}**  ${category}`,`**${hu?'Tárgy':'Subject'}**  ${safeName(rawTitle)}`,`**${hu?'Azonosító':'Case ID'}**  NX-${ticket.id}  ·  **${hu?'Állapot':'Status'}**  ${status}  ·  **${hu?'Prioritás':'Priority'}**  ${priority}`].join('\n');
  const defaultIntro=hu?'Üdvözlünk, {tag}! Köszönjük, hogy felkerested ügyfélszolgálatunkat. Kérjük, várj türelemmel az ügyintéző válaszára, és minden fontos információt ebben a privát ticketben adj meg.':'Welcome, {tag}! Thank you for contacting our support team. Please wait for an agent and provide all relevant details in this private ticket.';
  const intro=ticketOpeningText(options.openingText||defaultIntro,values).slice(0,1200);
  let body=(profile?'### '+(hu?'Ügyfélprofil':'Requester profile')+'\n**'+(hu?'Megjelenített név':'Display name')+'**  '+safeName(displayName)+'\n**Discord**  '+safeName(username)+'\n**Discord ID**  `'+ownerId+'`\n\n### '+(hu?'Ügyadatok':'Case details')+'\n':'')+metadata;if(ticket.claimed_by)body+=`\n**${hu?'Ügyintéző':'Assigned staff'}**  <@${ticket.claimed_by}>`;
@@ -42,6 +42,8 @@ function ticket(ticket,guild,rows=[],requester=null){
  if(ticket.status==='closed')for(const c of rows.flatMap(r=>r.components||[]))if(c.data?.custom_id==='ticket_claim')c.setDisabled(true);
  if(s.componentsV2)return card('🎟️ '+title,intro+'\n\n'+body,rows,{guildId:guild.id,color:parseInt(s.ticketColor.slice(1),16),footer:'NEXA · '+(hu?'Ügykezelés':'Case management'),image:banner,thumbnail:avatar});
  const e=embed('🎟️ '+title,intro,parseInt(s.ticketColor.slice(1),16),guild.id).addFields({name:hu?'Megnyitotta':'Opened by',value:`<@${ticket.owner_id}>${created?' · <t:'+created+':R>':''}`,inline:true},{name:hu?'Kategória':'Category',value:category,inline:true},{name:hu?'Ügy':'Case',value:`NX-${ticket.id} · ${status} · ${priority}`,inline:true});
+ e.addFields({name:hu?'Tárgy':'Subject',value:String(rawTitle).slice(0,200),inline:false});
+ for(const [label,value]of Object.entries(ticket.form_data?.extra||{}).slice(0,10)){if(value)e.addFields({name:clean(label,80),value:String(value).slice(0,500),inline:false});}
  if(ticket.claimed_by)e.addFields({name:hu?'Ügyintéző':'Assigned staff',value:`<@${ticket.claimed_by}>`,inline:true});
  if(ticket.form_data?.content)e.addFields({name:hu?'Leírás':'Description',value:String(ticket.form_data.content).slice(0,1000),inline:false});
  if(profile){e.setThumbnail(avatar);e.addFields({name:hu?'Ügyfélprofil':'Requester profile',value:safeName(displayName)+' · '+safeName(username)+'\nDiscord ID: `'+ownerId+'`',inline:false});}
