@@ -86,8 +86,7 @@ function assertConfigured(ctx) {
   if (!ctx.settings) fail(404, 'Set up the game voice category first.', 'Előbb állítsd be a játékos hangcsatornák kategóriáját.');
 }
 
-async function withGuildLease(ctx, run) {
-  const guildId = ctx.guild.id;
+async function withGuildLock(guildId, run) {
   const token = randomUUID();
   const lease = await query(`INSERT INTO nexabot_game_voice_leases(guild_id,token,expires_at)
     VALUES($1,$2,NOW()+INTERVAL '2 minutes') ON CONFLICT(guild_id) DO UPDATE
@@ -100,10 +99,14 @@ async function withGuildLease(ctx, run) {
     if (!updated.rows.length) busy();
   };
   try {
-    return await run(await context(ctx.guild, ctx.member.id), renew);
+    return await run(renew);
   } finally {
     await dbQuery('DELETE FROM nexabot_game_voice_leases WHERE guild_id=$1 AND token=$2', [guildId, token]).catch(() => null);
   }
+}
+
+async function withGuildLease(ctx, run) {
+  return withGuildLock(ctx.guild.id, async renew => run(await context(ctx.guild, ctx.member.id), renew));
 }
 
 async function resolveChannel(guild, id) {
@@ -462,8 +465,8 @@ async function openGame(ctx, gameId, { createChannel = createChannelOnce } = {})
 
 const GAMING_COMMUNITY_ID = '1461695326409719966';
 
-// One administrator action provisions two persistent, role-restricted channels per selected role.
-async function provisionRolePairs(ctx, { categoryId, roleIds, createNow = true }) {
+// One administrator action stores up to ten role-restricted, on-demand voice pairs.
+async function provisionRolePairs(ctx, { categoryId, roleIds }) {
   if (ctx.guild.id !== GAMING_COMMUNITY_ID) fail(403, 'This setup is only available in Gaming Community.', 'Ez a beállítás csak a Gaming Community szerveren használható.');
   const ids = [...new Set(roleIds || [])];
   if (!ids.length || ids.length > 10 || ids.some(id => !ID.test(id) || id === ctx.guild.id)) {
@@ -509,20 +512,14 @@ async function provisionRolePairs(ctx, { categoryId, roleIds, createNow = true }
         if (!plan.existing) {
           game = (await query('INSERT INTO nexabot_game_voice_games(id,guild_id,name,role_id,first_name,second_name) VALUES($1,$2,$3,$4,$5,$6) RETURNING *', [game.id, guild.id, game.name, game.role_id, game.first_name, game.second_name])).rows[0];
         }
-        if (createNow) {
-          const first = await openSlot(current, game, 1, location, renew, createChannelOnce);
-          const second = await openSlot(current, game, 2, location, renew, createChannelOnce);
-          results.push({ roleId: plan.role.id, channels: [first, second] });
-        } else {
-          // Existing tracked channels must also use the role-only policy; do not create missing ones yet.
-          const { rows } = await query('SELECT channel_id FROM nexabot_game_voice_slots WHERE guild_id=$1 AND game_id=$2', [guild.id, game.id]);
-          for (const row of rows) {
-            if (!row.channel_id) continue;
-            const channel = await trackedVoice(guild, row.channel_id);
-            if (channel) await enforceRolePrivacy(current, game, channel, location.bot, renew);
-          }
-          results.push({ roleId: plan.role.id, channels: [], configured: true });
+        // Setup saves roles only. Rooms are created exclusively through the member panel.
+        const { rows } = await query('SELECT channel_id FROM nexabot_game_voice_slots WHERE guild_id=$1 AND game_id=$2', [guild.id, game.id]);
+        for (const row of rows) {
+          if (!row.channel_id) continue;
+          const channel = await trackedVoice(guild, row.channel_id);
+          if (channel) await enforceRolePrivacy(current, game, channel, location.bot, renew);
         }
+        results.push({ roleId: plan.role.id, channels: [], configured: true });
       } catch (error) {
         await recordError(error, { command: 'game_voice_role_pairs', guildId: guild.id, userId: current.member.id }).catch(() => null);
         results.push({ roleId: plan.role.id, error: error.hungarian || 'A létrehozás nem fejeződött be. Ismételd meg a parancsot; a mentett csatornák megmaradnak.' });
@@ -532,4 +529,109 @@ async function provisionRolePairs(ctx, { categoryId, roleIds, createNow = true }
   });
 }
 
-module.exports = { SCHEMA, GameVoiceError, context, getSettings, configure, listGames, saveGame, publishPanel, getPanelGameContext, openGame, provisionRolePairs, GAMING_COMMUNITY_ID, accessToGame, overwrites };
+// Only database-tracked Gaming Community rooms are eligible for automatic deletion.
+const EMPTY_VOICE_MS = 10 * 60 * 1000;
+const CLEANUP_INTERVAL_MS = 5000;
+const cleanupClients = new WeakMap();
+
+function nextEmptySince(previous, occupied, now) {
+  return occupied ? null : previous ?? now;
+}
+
+function emptyVoiceDue(since, now) {
+  return since != null && now - since >= EMPTY_VOICE_MS;
+}
+
+function voiceOccupied(guild, channelId) {
+  return guild.voiceStates.cache.some(state => state.channelId === channelId);
+}
+
+async function clearTrackedSlot(guildId, channelId) {
+  await query('UPDATE nexabot_game_voice_slots SET channel_id=NULL WHERE guild_id=$1 AND channel_id=$2 AND request_id IS NULL', [guildId, channelId]);
+}
+
+function startCleanup(client) {
+  if (cleanupClients.has(client)) return cleanupClients.get(client);
+  const empty = new Map();
+  let scanning = false;
+  let generation = 0;
+  let disconnected = false;
+  const reset = () => { empty.clear(); generation++; };
+  const relevantShard = shardId => client.guilds.cache.get(GAMING_COMMUNITY_ID)?.shardId === shardId;
+  client.on('shardDisconnect', (_event, shardId) => { if (relevantShard(shardId)) { disconnected = true; reset(); } });
+  client.on('shardResume', shardId => { if (relevantShard(shardId)) { disconnected = false; reset(); } });
+  client.on('shardReady', shardId => { if (relevantShard(shardId)) { disconnected = false; reset(); } });
+  client.on('voiceStateUpdate', (oldState, newState) => {
+    const guild = newState.guild || oldState.guild;
+    if (guild?.id !== GAMING_COMMUNITY_ID || oldState.channelId === newState.channelId) return;
+    for (const id of [oldState.channelId, newState.channelId]) {
+      if (!id || !empty.has(id)) continue;
+      empty.set(id, nextEmptySince(empty.get(id), voiceOccupied(guild, id), Date.now()));
+    }
+  });
+  client.on('channelDelete', channel => {
+    if (channel.guildId === GAMING_COMMUNITY_ID) empty.delete(channel.id);
+  });
+
+  async function sweep() {
+    if (scanning) return;
+    const guild = client.guilds.cache.get(GAMING_COMMUNITY_ID);
+    if (!client.isReady() || !guild || !guild.available || disconnected) { reset(); return; }
+    scanning = true;
+    const version = generation;
+    try {
+      const { rows } = await query(`SELECT s.channel_id, g.role_id, c.category_id
+        FROM nexabot_game_voice_slots s
+        JOIN nexabot_game_voice_games g ON g.guild_id=s.guild_id AND g.id=s.game_id
+        JOIN nexabot_game_voice_settings c ON c.guild_id=s.guild_id
+        WHERE s.guild_id=$1 AND s.channel_id IS NOT NULL AND s.request_id IS NULL`, [GAMING_COMMUNITY_ID]);
+      if (version !== generation) return;
+      const tracked = new Set(rows.map(row => row.channel_id));
+      for (const id of empty.keys()) if (!tracked.has(id)) empty.delete(id);
+      for (const row of rows) {
+        if (version !== generation || disconnected || !guild.available) break;
+        const id = row.channel_id;
+        const room = guild.channels.cache.get(id);
+        if (!room || room.type !== ChannelType.GuildVoice || room.parentId !== row.category_id) { empty.delete(id); continue; }
+        const now = Date.now();
+        const since = nextEmptySince(empty.get(id), voiceOccupied(guild, id), now);
+        empty.set(id, since);
+        if (!emptyVoiceDue(since, now)) continue;
+        try {
+          await withGuildLock(guild.id, async renew => {
+            const saved = (await query(`SELECT s.channel_id,c.category_id FROM nexabot_game_voice_slots s
+              JOIN nexabot_game_voice_settings c ON c.guild_id=s.guild_id
+              WHERE s.guild_id=$1 AND s.channel_id=$2 AND s.request_id IS NULL`, [guild.id,id])).rows[0];
+            if (!saved) { empty.delete(id); return; }
+            const channel = await trackedVoice(guild, id);
+            if (!channel) { await clearTrackedSlot(guild.id,id); empty.delete(id); return; }
+            if (channel.parentId !== saved.category_id) { empty.delete(id); return; }
+            await renew();
+            // Recheck after all asynchronous operations; a join cancels the timer.
+            if (version !== generation || disconnected || !guild.available || !client.isReady()) return;
+            if (voiceOccupied(guild,id)) { empty.set(id,null); return; }
+            if (!emptyVoiceDue(empty.get(id),Date.now())) return;
+            try { await channel.delete('NEXA game voice: empty for 10 minutes'); }
+            catch (error) { if (Number(error.code) !== 10003) throw error; }
+            await clearTrackedSlot(guild.id,id);
+            empty.delete(id);
+            await recordAudit('game_voice_empty_deleted', { guildId:guild.id, targetId:id }).catch(() => null);
+          });
+        } catch (error) {
+          if (error.status !== 409) await recordError(error, { command:'game_voice_cleanup',guildId:guild.id,channelId:id }).catch(() => null);
+        }
+      }
+    } catch (error) {
+      // If the database or gateway is unavailable, do not infer uninterrupted emptiness.
+      reset();
+      await recordError(error, { command:'game_voice_cleanup',guildId:guild.id }).catch(() => null);
+    } finally { scanning = false; }
+  }
+  const timer = setInterval(() => { void sweep(); }, CLEANUP_INTERVAL_MS);
+  timer.unref();
+  cleanupClients.set(client, timer);
+  void sweep();
+  return timer;
+}
+
+module.exports = { SCHEMA, GameVoiceError, context, getSettings, configure, listGames, saveGame, publishPanel, getPanelGameContext, openGame, provisionRolePairs, GAMING_COMMUNITY_ID, accessToGame, overwrites, startCleanup, nextEmptySince, emptyVoiceDue, EMPTY_VOICE_MS };
