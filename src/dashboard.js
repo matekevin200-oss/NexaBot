@@ -228,7 +228,7 @@ function verifiedSessionId(value) {
 
 function baseHeaders(extra = {}) {
   return {
-    'Content-Security-Policy': "default-src 'self'; img-src 'self' https://cdn.discordapp.com https://media.discordapp.net data:; style-src 'unsafe-inline'; form-action 'self' https://checkout.stripe.com https://billing.stripe.com; frame-ancestors 'none'; base-uri 'self'",
+    'Content-Security-Policy': "default-src 'self'; img-src 'self' https: data:; style-src 'unsafe-inline'; form-action 'self' https://checkout.stripe.com https://billing.stripe.com; frame-ancestors 'none'; base-uri 'self'",
     'Referrer-Policy': 'no-referrer',
     'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
     'Cross-Origin-Opener-Policy': 'same-origin',
@@ -829,6 +829,11 @@ function layout(title, content, session = null, branding = null, language = null
   const primary = branding?.primary || '#7657ff';
   const accent = branding?.accent || '#9552e0';
   const productName = branding?.title || 'NexaBot Control Center';
+  const customBranding = Boolean(branding);
+  const safeBrandColor = (value, fallback) => /^#[0-9a-f]{6}$/i.test(String(value || '')) ? value : fallback;
+  const brandPrimary = safeBrandColor(primary, '#7657ff');
+  const brandAccent = safeBrandColor(accent, '#9552e0');
+  const brandLogo = /^https:\/\//i.test(String(branding?.logoUrl || '')) ? branding.logoUrl : '';
   const ownerView = Boolean(user && isOwnerUser(user.id) && (
     networkOwnerPage || title === 'Owner Center' || title === 'Owner access'
     || title.includes('Owner állapot')
@@ -1219,7 +1224,7 @@ html body.nexa-v153 .home-feature:nth-child(3n+1){border-top:2px solid #6382e6}
 html body.nexa-v153 .home-feature:nth-child(3n+2){border-top:2px solid #9c79e4}
 html body.nexa-v153 .home-feature:nth-child(3n){border-top:2px solid #54aecf}
 @media(min-width:1050px){html body.nexa-v153 .home-features .home-feature:first-child{grid-column:span 2}}
-</style></head><body data-session-user="${escapeHtml(user?.id||'')}" class="nexa-v153 ${publicPath ? 'public-site' : ''} ${ownerView ? 'owner-mode' : ''}${isGuildSettingsPage ? ' nexa-settings-page' : ''}${redesignShell ? ' app-redesign-v26' : ''}${activePage ? ` page-${escapeHtml(activePage)}` : ''}"><header class="topbar${redesignShell ? ' v2-topbar' : ''}"><div class="topbar-inner">${redesignShell ? `<button class="sidebar-toggle" type="button" data-sidebar-toggle aria-controls="workspace-navigation" aria-expanded="false" aria-label="${pageLanguage === 'en' ? 'Menu' : 'Menü'}">☰</button>` : ``}<a class="brand" href="${homeUrl}" aria-label="NexaBot"><span class="brand-mark" aria-hidden="true">N</span><span class="brand-text">Nexa<span>Bot</span></span></a>${redesignShell ? `<div class="v2-top-context"><span>${ownerView ? 'Owner Center' : activeGuildId ? (pageLanguage === 'en' ? 'Server settings' : 'Szerverbeállítások') : (pageLanguage === 'en' ? 'Workspace' : 'Munkaterület')}</span><strong>${escapeHtml(currentGuild?.name || (ownerView ? 'Owner Center' : title))}</strong></div>` : ''}<a class="live-pill" href="/health">NEXA · SYSTEM STATUS</a><nav class="navlinks" aria-label="${pageLanguage === 'en' ? 'Main navigation' : 'Fő navigáció'}"><a${navClass('platform')} href="${platformUrl}">${platformLabel}</a><a${navClass('discover')} href="/discover?lang=${pageLanguage}">NEXA Discover</a><a${navClass('network-events')} href="/network/events?lang=${pageLanguage}">${pageLanguage === 'en' ? 'Events' : 'Események'}</a><a${navClass('commands')} href="${commandsUrl}">${commandsLabel}</a><a${navClass('subscriptions')} href="${pricingUrl}">${pricingLabel}</a><a${navClass('guide')} href="${guideUrl}">${guideLabel}</a><a${navClass('privacy')} href="${privacyUrl}">${privacyLabel}</a></nav><div class="spacer"></div>${redesignShell ? `<div class="top-workspace-tools"><a href="/notifications" aria-label="${pageLanguage === 'en' ? 'Notifications' : 'Értesítések'}" title="${pageLanguage === 'en' ? 'Notifications' : 'Értesítések'}">◉</a><a href="${guideUrl}" aria-label="${guideLabel}" title="${guideLabel}">?</a></div>` : ''}${localeSwitcher}${userMenu}</div></header>${redesignShell ? `<div class="v2-app"><aside class="sidebar v2-sidebar" id="workspace-navigation"><div class="v2-sidebar-head"><span class="v2-sidebar-mark">N</span><div><strong>${ownerView ? 'Owner Operations' : currentGuild?.name || (pageLanguage === 'en' ? 'Workspace' : 'Munkaterület')}</strong><small>${ownerView ? 'SYSTEM CONTROL' : activeGuildId || 'NEXA COMMAND DECK'}</small></div></div><div class="v2-sidebar-nav">${sidebarNavigation}</div><div class="v2-sidebar-foot"><span class="v2-online-indicator"></span><span>${pageLanguage === 'en' ? 'NEXA services operational' : 'NEXA szolgáltatások működnek'}</span></div></aside><main class="workspace-main">${activePage === 'server-picker' || activePage === 'owner-workspace' || isGuildSettingsPage ? '' : `<header class="workspace-heading"><div><div class="workspace-overline">${ownerView ? 'OWNER CENTER' : activeGuildId ? 'SERVER WORKSPACE' : 'NEXA DASHBOARD'}</div><h1>${escapeHtml(title)}</h1><p>${ownerView ? (pageLanguage === 'en' ? 'System overview, service health and administration.' : 'Rendszeráttekintés, szolgáltatásállapot és adminisztráció.') : activeGuildId ? (pageLanguage === 'en' ? 'Manage this Discord server from one workspace.' : 'A Discord-szerver kezelése egyetlen munkafelületről.') : (pageLanguage === 'en' ? 'Your servers, account and NEXA tools.' : 'Szervereid, fiókod és NEXA eszközeid.')}</p></div><a class="workspace-status" href="/health"><i></i>${pageLanguage === 'en' ? 'Systems online' : 'Rendszerek online'} <span>></span></a></header>`}<div class="workspace-content">${content}</div></main></div>` : `<main class="public-main">${content}</main>${publicPath ? `<footer class="public-site-foot">
+</style></head><body ${customBranding ? `style="--primary:${brandPrimary}!important;--accent:${brandAccent}!important;--nexa-brand-primary:${brandPrimary};--nexa-brand-accent:${brandAccent}" data-custom-branding="true"` : ''} data-session-user="${escapeHtml(user?.id||'')}" class="nexa-v153 ${publicPath ? 'public-site' : ''} ${ownerView ? 'owner-mode' : ''}${isGuildSettingsPage ? ' nexa-settings-page' : ''}${redesignShell ? ' app-redesign-v26' : ''}${activePage ? ` page-${escapeHtml(activePage)}` : ''}"><header class="topbar${redesignShell ? ' v2-topbar' : ''}"><div class="topbar-inner">${redesignShell ? `<button class="sidebar-toggle" type="button" data-sidebar-toggle aria-controls="workspace-navigation" aria-expanded="false" aria-label="${pageLanguage === 'en' ? 'Menu' : 'Menü'}">☰</button>` : ``}<a class="brand" href="${homeUrl}" aria-label="NexaBot"><span class="brand-mark" aria-hidden="true">${brandLogo ? `<img class="custom-brand-logo" src="${escapeHtml(brandLogo)}" alt="" referrerpolicy="no-referrer">` : 'N'}</span><span class="brand-text">${customBranding ? escapeHtml(productName) : 'Nexa<span>Bot</span>'}</span></a>${redesignShell ? `<div class="v2-top-context"><span>${ownerView ? 'Owner Center' : activeGuildId ? (pageLanguage === 'en' ? 'Server settings' : 'Szerverbeállítások') : (pageLanguage === 'en' ? 'Workspace' : 'Munkaterület')}</span><strong>${escapeHtml(currentGuild?.name || (ownerView ? 'Owner Center' : title))}</strong></div>` : ''}<a class="live-pill" href="/health">NEXA · SYSTEM STATUS</a><nav class="navlinks" aria-label="${pageLanguage === 'en' ? 'Main navigation' : 'Fő navigáció'}"><a${navClass('platform')} href="${platformUrl}">${platformLabel}</a><a${navClass('discover')} href="/discover?lang=${pageLanguage}">NEXA Discover</a><a${navClass('network-events')} href="/network/events?lang=${pageLanguage}">${pageLanguage === 'en' ? 'Events' : 'Események'}</a><a${navClass('commands')} href="${commandsUrl}">${commandsLabel}</a><a${navClass('subscriptions')} href="${pricingUrl}">${pricingLabel}</a><a${navClass('guide')} href="${guideUrl}">${guideLabel}</a><a${navClass('privacy')} href="${privacyUrl}">${privacyLabel}</a></nav><div class="spacer"></div>${redesignShell ? `<div class="top-workspace-tools"><a href="/notifications" aria-label="${pageLanguage === 'en' ? 'Notifications' : 'Értesítések'}" title="${pageLanguage === 'en' ? 'Notifications' : 'Értesítések'}">◉</a><a href="${guideUrl}" aria-label="${guideLabel}" title="${guideLabel}">?</a></div>` : ''}${localeSwitcher}${userMenu}</div></header>${redesignShell ? `<div class="v2-app"><aside class="sidebar v2-sidebar" id="workspace-navigation"><div class="v2-sidebar-head"><span class="v2-sidebar-mark">N</span><div><strong>${ownerView ? 'Owner Operations' : currentGuild?.name || (pageLanguage === 'en' ? 'Workspace' : 'Munkaterület')}</strong><small>${ownerView ? 'SYSTEM CONTROL' : activeGuildId || 'NEXA COMMAND DECK'}</small></div></div><div class="v2-sidebar-nav">${sidebarNavigation}</div><div class="v2-sidebar-foot"><span class="v2-online-indicator"></span><span>${pageLanguage === 'en' ? 'NEXA services operational' : 'NEXA szolgáltatások működnek'}</span></div></aside><main class="workspace-main">${activePage === 'server-picker' || activePage === 'owner-workspace' || isGuildSettingsPage ? '' : `<header class="workspace-heading"><div><div class="workspace-overline">${ownerView ? 'OWNER CENTER' : activeGuildId ? 'SERVER WORKSPACE' : 'NEXA DASHBOARD'}</div><h1>${escapeHtml(title)}</h1><p>${ownerView ? (pageLanguage === 'en' ? 'System overview, service health and administration.' : 'Rendszeráttekintés, szolgáltatásállapot és adminisztráció.') : activeGuildId ? (pageLanguage === 'en' ? 'Manage this Discord server from one workspace.' : 'A Discord-szerver kezelése egyetlen munkafelületről.') : (pageLanguage === 'en' ? 'Your servers, account and NEXA tools.' : 'Szervereid, fiókod és NEXA eszközeid.')}</p></div><a class="workspace-status" href="/health"><i></i>${pageLanguage === 'en' ? 'Systems online' : 'Rendszerek online'} <span>></span></a></header>`}<div class="workspace-content">${content}</div></main></div>` : `<main class="public-main">${content}</main>${publicPath ? `<footer class="public-site-foot">
 <span>NEXA Bot</span>
 <nav aria-label="${pageLanguage === 'en' ? 'Footer navigation' : 'Lábléc navigáció'}">
 <a href="/discover?lang=${pageLanguage}">NEXA Discover</a>
@@ -1925,6 +1930,10 @@ html body.nexa-v153.public-site:is(.page-privacy,.page-terms) .public-main .hero
 html body.nexa-v153.public-site:is(.page-privacy,.page-terms) .public-main .hero h1{margin-top:0;font-size:clamp(30px,5vw,54px);overflow-wrap:anywhere}
 html body.nexa-v153.public-site:is(.page-privacy,.page-terms) .public-main .hero .lead{max-width:69ch;font-size:16px;line-height:1.8}
 
+html body[data-custom-branding] .topbar .brand-mark::before{background:linear-gradient(125deg,var(--nexa-brand-primary),var(--nexa-brand-accent))!important}
+html body[data-custom-branding] .topbar .brand-mark:has(.custom-brand-logo)::before{display:none!important}
+html body[data-custom-branding] .custom-brand-logo{width:40px;height:40px;object-fit:contain;border-radius:8px;display:block}
+html body[data-custom-branding] .btn:not(.secondary):not(.danger){background:linear-gradient(135deg,var(--nexa-brand-primary),var(--nexa-brand-accent))!important}
 </style></body></html>`;
 }
 
@@ -4235,7 +4244,7 @@ body.nexa-settings-page .guild-console .settings>section .switch>input:disabled{
 <nav class="guild-console-jump" aria-label="${en ? 'Settings sections' : 'Beállítási szakaszok'}">
   ${sectionLinks.map(([id, label]) => `<a href="#${id}">${label}</a>`).join('')}
 </nav>
-${saved ? '<div class="notice">✓ The NEXA Bot settings and selected panels have been updated.</div>' : ''}${ticketSyncError ? '<div class="notice error">A beállítások mentve, de a ticketpanel kiküldése nem sikerült. Ellenőrizd a kiválasztott csatorna botjogosultságait.</div>' : ''}${validationError ? `<div class="notice error"><strong>⚠️ The settings were not saved.</strong><br>${escapeHtml(validationError)}${validationField ? `<br><span class="muted">The page kept your changes and highlighted the field that needs attention.</span>` : ''}</div>` : ''}${!isPersistentStore() ? '<div class="notice warn">⚠️ Az adatbázis még nincs beállítva, ezért az AI-memória, XP, emlékeztetők és szolgálati statisztika újraindításkor elveszhet.</div>' : ''}${rpEnabled ? '<div class="notice">🎭 <strong>Owner RP aktív ezen a szerveren.</strong> Discordon a /telepites paranccsal a teljes alap RP-rendszer, a /dokumentum-panelek paranccsal pedig kizárólag a meglévő csatornák dokumentumpaneljei telepíthetők.</div>' : ''}
+${saved ? '<div class="notice">✓ A NEXA beállításai mentve. A panelek szinkronizálása lefutott.</div>' : ''}${ticketSyncError ? '<div class="notice error">A beállítások mentve, de egy vagy több panel frissítése nem sikerült. Ellenőrizd a bot csatornajogosultságait.</div>' : ''}${validationError ? `<div class="notice error"><strong>⚠️ The settings were not saved.</strong><br>${escapeHtml(validationError)}${validationField ? `<br><span class="muted">The page kept your changes and highlighted the field that needs attention.</span>` : ''}</div>` : ''}${!isPersistentStore() ? '<div class="notice warn">⚠️ Az adatbázis még nincs beállítva, ezért az AI-memória, XP, emlékeztetők és szolgálati statisztika újraindításkor elveszhet.</div>' : ''}${rpEnabled ? '<div class="notice">🎭 <strong>Owner RP aktív ezen a szerveren.</strong> Discordon a /telepites paranccsal a teljes alap RP-rendszer, a /dokumentum-panelek paranccsal pedig kizárólag a meglévő csatornák dokumentumpaneljei telepíthetők.</div>' : ''}
 <form method="post" action="/dashboard/guild/${escapeHtml(guild.id)}" data-smart-settings data-persist-draft data-focus-field="${escapeHtml(validationField)}"><input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}"><input type="hidden" name="dashboard_view" value="${escapeHtml(view)}"><div class="settings">
 <section id="modules" class="card section"><div class="section-kicker">Alaprendszer • ${planName(plan)}</div><h2 class="section-title">${en ? 'Modules' : 'Modulok'}</h2><div class="field-grid"><div><label for="language">Bot nyelve ezen a szerveren</label><select id="language" name="language">${option('en','English (default)',config.language)}${option('hu','Magyar',config.language)}</select><div class="help">A panelek és a Discord-válaszok a kiválasztott nyelven jelennek meg.</div></div><div><label for="commandLanguage">/ parancsok nyelve</label><select id="commandLanguage" name="commandLanguage">${option("auto","Automatikus • a Discord nyelve alapján",config.commandLanguage)}${option("hu","Mindig magyar",config.commandLanguage)}${option("en","Always English",config.commandLanguage)}</select><div class="help">Mentés után az adott szerveren frissülnek a slash parancsnevek.</div></div></div><div class="module-grid">${moduleCheck(guild.id,'protection','module_protection','Automod és védelem',config.modules.protection,'Spam-, link- és tartalomvédelem. Anti-Nuke és raid csak Ultimate csomagban.')}${moduleCheck(guild.id,'moderation','module_moderation','Moderáció',config.modules.moderation,'Case ID és tagválasztós moderációs panel.')}${moduleCheck(guild.id,'logging','module_logging','Részletes naplózás',config.modules.logging)}${moduleCheck(guild.id,'welcome','module_welcome','Welcome és Auto Role',config.modules.welcome)}${moduleCheck(guild.id,'levels','module_levels','XP és szintrendszer',config.modules.levels)}${moduleCheck(guild.id,'reactionRoles','module_reactionRoles','Button / Reaction Role',config.modules.reactionRoles)}${moduleCheck(guild.id,'customCommands','module_customCommands','Custom Commands',config.modules.customCommands)}${moduleCheck(guild.id,'giveaways','module_giveaways','Giveaway',config.modules.giveaways)}${moduleCheck(guild.id,'suggestions','module_suggestions','Közösségi extrák',config.modules.suggestions,'Ötletek, szavazás és bejelentés.')}${moduleCheck(guild.id,'shift','module_shift','Shift Management',config.modules.shift,'Szolgálat, szünet, statisztika és napló.')}${moduleCheck(guild.id,'ai','module_ai','Nexa AI és memória',config.modules.ai,'Csak Owner által engedélyezett felhasználók használhatják.')}${moduleCheck(guild.id,'tempVoice','module_tempVoice','Ideiglenes hangcsatornák',config.modules.tempVoice)}${moduleCheck(guild.id,'verification','module_verification','Gombos tagellenőrzés',config.modules.verification,'Egy kattintással adja az ellenőrzött tag rangot.')}${moduleCheck(guild.id,'starboard','module_starboard','Starboard',config.modules.starboard,'A legtöbb csillagot kapott üzenetek automatikus kiemelése.')}${moduleCheck(guild.id,'automations','module_automations','Automatizálás / Automations',config.modules.automations)}${moduleCheck(guild.id,'reminders','module_reminders','Emlékeztetők',config.modules.reminders,'Adatbázisos személyes emlékeztetők.')}</div><div class="actions"><a class="btn secondary" href="/dashboard/guild/${escapeHtml(guild.id)}/commands">Custom Command kezelő →</a></div></section>
 
@@ -4253,7 +4262,7 @@ ${ticketSection}<section id="channels" class="card section"><div class="section-
 
 <section id="ai" class="card section"><div class="section-kicker">Intelligens asszisztens</div><h2 class="section-title">✦ Nexa AI memória</h2><div class="module-grid">${check('ai_serverMemory','Szerverismeretek tárolása',config.ai.serverMemory,'Csak Staff adhat hozzá szerverinformációt.')}${check('ai_personalMemory','Beleegyezéses személyes memória',config.ai.personalMemory,'A tag külön engedélye nélkül semmit nem tárol róla.')}</div><div class="field-grid"><div><label for="ai_maxMemories">Memóriák száma típusonként</label><input id="ai_maxMemories" name="ai_maxMemories" type="number" min="5" max="100" value="${config.ai.maxMemories}"></div><div><label for="ai_systemPrompt">Nexa AI szerverutasítása</label><textarea id="ai_systemPrompt" name="ai_systemPrompt">${escapeHtml(config.ai.systemPrompt)}</textarea><div class="help">Titkos kulcsot ide se írj. Az OPENAI_API_KEY csak a Render Environmentbe kerülhet.</div></div></div></section>
 
-<section id="branding" class="card section"><div class="section-kicker">Megjelenés</div><h2 class="section-title">◈ Saját arculat</h2><div class="field-grid"><div><label for="branding_title">Vezérlőpult neve</label><input id="branding_title" name="branding_title" type="text" maxlength="60" value="${escapeHtml(config.branding.title)}"></div><div><label for="branding_primary">Elsődleges szín</label><input id="branding_primary" name="branding_primary" type="color" value="${escapeHtml(config.branding.primary)}"></div><div><label for="branding_accent">Kiemelő szín</label><input id="branding_accent" name="branding_accent" type="color" value="${escapeHtml(config.branding.accent)}"></div><div><label for="branding_logoUrl">Logó HTTPS-címe</label><input id="branding_logoUrl" name="branding_logoUrl" type="url" maxlength="500" placeholder="https://…" value="${escapeHtml(config.branding.logoUrl)}"></div><div><label for="branding_ticketImageUrl">Ticket-panel képe (HTTPS)</label><input id="branding_ticketImageUrl" name="branding_ticketImageUrl" type="url" maxlength="500" placeholder="Közvetlen képlink" value="${escapeHtml(config.branding.ticketImageUrl)}"><div class="help">A ticket-nyitó panelben jelenik meg. Beállítás után frissítsd a ticketpanelt.</div></div></div></section>
+<section id="branding" class="card section"><div class="section-kicker">Megjelenés</div><h2 class="section-title">◈ Saját arculat</h2><div class="field-grid"><div><label for="branding_title">Vezérlőpult neve</label><input id="branding_title" name="branding_title" type="text" maxlength="60" value="${escapeHtml(config.branding.title)}"></div><div><label for="branding_primary">Elsődleges szín</label><input id="branding_primary" name="branding_primary" type="color" value="${escapeHtml(config.branding.primary)}"></div><div><label for="branding_accent">Kiemelő szín</label><input id="branding_accent" name="branding_accent" type="color" value="${escapeHtml(config.branding.accent)}"></div><div><label for="branding_logoUrl">Logó HTTPS-címe</label><input id="branding_logoUrl" name="branding_logoUrl" type="url" maxlength="500" placeholder="https://…" value="${escapeHtml(config.branding.logoUrl)}"></div><div><label for="branding_ticketImageUrl">Ticket-panel képe (HTTPS)</label><input id="branding_ticketImageUrl" name="branding_ticketImageUrl" type="url" maxlength="500" placeholder="Közvetlen képlink" value="${escapeHtml(config.branding.ticketImageUrl)}"><div class="help">A ticket-nyitó panelben jelenik meg. Mentéskor automatikusan frissül.</div></div></div></section>
 
 <section id="anti-raid" class="card section"><div class="section-kicker">NEXA SHIELD • ULTIMATE</div><h2 class="section-title">🚨 Külön Anti-Raid irányítóközpont</h2><div class="notice">A teljes védelem gyanús eseménynél azonnal zárol, megőrzi a csatornák eredeti jogosultságait, és Admin/Vezetőség döntését kéri a biztonsági naplóban.</div><div class="field-grid"><div><label for="protection_sensitivity">Anti-Raid érzékenység</label><select id="protection_sensitivity" name="protection_sensitivity">${option('strict','Szigorú • 5 belépő / 30 mp',config.protection.sensitivity)}${option('medium','Közepes • 8 belépő / 30 mp',config.protection.sensitivity)}${option('relaxed','Enyhe • 15 belépő / 45 mp',config.protection.sensitivity)}</select><div class="help">A közepes mód normál közösségi szerverhez ajánlott.</div></div>${selectField('raid_securityLogs','Riasztási és döntési csatorna',textChannels(config.channels.securityLogs),'Ide kerül az azonnali riasztás és a három vezetői döntési gomb. Például: minden-log')}<div><label>Anti-Raid whitelist rangok</label><select name="protection_whitelistRoles" multiple size="6">${roleOptionsMulti(guild, config.protection.whitelistRoles)}</select></div><div><label>Anti-Raid whitelist csatornák</label><select name="protection_whitelistChannels" multiple size="6">${channelOptionsMulti(guild, config.protection.whitelistChannels)}</select></div><div><label>Anti-Raid whitelist felhasználói ID-k</label><textarea name="protection_whitelistUsers" placeholder="Egy Discord ID soronként">${escapeHtml(config.protection.whitelistUsers.join('\n'))}</textarea></div></div><h3>Azonnal figyelt veszélyek</h3><div class="module-grid">${featureCheck(guild.id,'ultimate','protection_raidDetection','Tömeges belépési hullám',config.protection.raidDetection,'Adaptív észlelés normál és friss fiókokra.')}${featureCheck(guild.id,'ultimate','protection_freshAccounts','Friss fiókok észlelése',config.protection.freshAccounts)}${featureCheck(guild.id,'ultimate','protection_channelGuard','Csatorna létrehozás és törlés',config.protection.channelGuard,'Jogosulatlan műveletnél már az első esemény lezárást indít.')}${featureCheck(guild.id,'ultimate','protection_roleGuard','Rang- és jogosultságváltozás',config.protection.roleGuard)}${featureCheck(guild.id,'ultimate','protection_moderationGuard','Gyanús ban és kick',config.protection.moderationGuard)}${featureCheck(guild.id,'ultimate','protection_webhookGuard','Webhook létrehozás',config.protection.webhookGuard)}${featureCheck(guild.id,'ultimate','protection_antiNuke','Teljes Anti-Nuke auditvédelem',config.protection.antiNuke)}${featureCheck(guild.id,'ultimate','protection_lockdown','Azonnali teljes szerverlezárás',config.protection.lockdown)}</div><h3>Vezetői döntés után</h3><div class="module-grid">${check('protection_kick','Gyanús fiókok kirúgása választható',config.protection.kick)}${check('protection_ban','Gyanús fiókok kitiltása választható',config.protection.ban)}</div><div class="help">A bot nem választ automatikusan a kirúgás és kitiltás között. A szerver a döntésig lezárva marad; téves riasztásnál pontosan visszaállítja az eredeti csatornajogosultságokat.</div></section>
 
@@ -4580,8 +4589,22 @@ async function upsertPanel(channel, botId, titlePrefix, payload) {
   return require('./ticket-operations').withTicketLease('public-panel:'+channel.guild.id+':'+channel.id,async()=>{
   if (!channel?.isTextBased()) throw new Error('A beállított panelcsatorna nem érhető el vagy nem szöveges csatorna.');
   const titlePrefixes = Array.isArray(titlePrefix) ? titlePrefix : [titlePrefix];
-  const messages = await channel.messages.fetch({ limit: 50 });
-  const ticketPayload=require('./platform-panels').ticketPayload;const isTicket=ticketPayload(payload);const existing = messages?.find(message=>message.author.id===botId&&((isTicket&&ticketPayload(message))||message.embeds.some(embed=>titlePrefixes.some(prefix=>embed.title?.startsWith(prefix)))));
+  const ticketPayload=require('./platform-panels').ticketPayload;const isTicket=ticketPayload(payload);
+  const componentIds = value => { const ids=[]; const walk=o=>{ if(!o||typeof o!=='object')return; if(typeof o.custom_id==='string')ids.push(o.custom_id); for(const v of Object.values(o))if(typeof v==='object')walk(v); }; walk(JSON.parse(JSON.stringify(value.components||[]))); return ids; };
+  const expected = new Set(componentIds(payload));
+  let existing = null;
+  if (isTicket) {
+    const registered = await dbQuery('SELECT message_id FROM nexabot_public_panels WHERE guild_id=$1 AND channel_id=$2', [channel.guild.id,channel.id]);
+    const id = registered?.rows?.[0]?.message_id;
+    if (id) {
+      const known = await channel.messages.fetch({message:String(id),force:true}).catch(error=>{if(Number(error.code)!==10008)throw error;return null;});
+      if (known?.author?.id===botId && ticketPayload(known)) existing=known;
+    }
+  }
+  if (!existing) {
+    const messages = await channel.messages.fetch({ limit: 50 });
+    existing = messages?.find(message=>message.author.id===botId&&(isTicket?ticketPayload(message):expected.size?componentIds(message).some(id=>expected.has(id)):message.embeds.some(embed=>titlePrefixes.some(prefix=>embed.title?.startsWith(prefix)))));
+  }
   if(existing){try{const message=await existing.edit(require('./next-design').prepareEdit(existing,payload,channel.guild.id));await require('./platform-panels').register(channel,message,payload);return message;}catch(error){if(Number(error.code)!==10008)throw error;}}
   const message=await channel.send({...payload,allowedMentions:{parse:[]}});await require('./platform-panels').register(channel,message,payload);return message;
   });
@@ -4600,6 +4623,35 @@ async function syncTicketPanels(guild, config, botUser) {
     const payload=ticketPanel(config.tickets.panelDescriptions?.[channelId]||config.messages.ticket, panelLanguage, explicitTypes ? selectedTypes : inferredTypes, config.tickets.labels,config.tickets.customTypes,guild.id);
     await upsertPanel(channel,botUser.id,[panelLanguage==='en'?'📨 Contact center':'📨 Ügyintézési központ','🎫 Segítségkérés','🎫 Support tickets'],payload);
   }
+}
+
+async function syncBrandingPanels(guild, config, botUser) {
+  const result={updated:0,failed:0};
+  const attempt=async (name,run)=>{try{await run();}catch(error){result.failed++;await recordError(error,{command:'branding_'+name,guildId:guild.id}).catch(()=>null);}};
+  const editKnown=async (channelId,messageId,makePayload)=>{
+    const channel=await guild.channels.fetch(String(channelId));
+    if(!channel?.isTextBased?.()||channel.guild?.id!==guild.id)throw Error('Configured panel channel unavailable');
+    const message=await channel.messages.fetch({message:String(messageId),force:true}).catch(error=>{if(Number(error.code)===10008)return null;throw error;});
+    if(!message||message.author?.id!==botUser.id)return;
+    const payload=await makePayload(message);
+    if(!payload)return;
+    await message.edit(payload);result.updated++;
+  };
+  if(guild.id===require('./game-voice').GAMING_COMMUNITY_ID)await attempt('game_voice',async()=>{
+    const settings=await require('./game-voice').getSettings(guild.id);
+    if(!settings?.panel_channel_id||!settings.panel_message_id)return;
+    const t=(en,hu)=>config.language==='en'?en:hu;
+    await editKnown(settings.panel_channel_id,settings.panel_message_id,()=>require('./game-voice-discord').panelPayload(t,true,config.branding));
+  });
+  await attempt('role_panels',async()=>{
+    const roles=await dbQuery('SELECT channel_id,message_id FROM nexabot_role_panels WHERE guild_id=$1',[guild.id]);
+    for(const row of roles?.rows||[])await attempt('role_panel',()=>editKnown(row.channel_id,row.message_id,message=>{
+      if(!message.embeds.length)return null;
+      const embeds=message.embeds.map((embed,index)=>index?embed.toJSON():{...embed.toJSON(),color:parseInt(config.branding.primary.slice(1),16)});
+      return {embeds,allowedMentions:{parse:[]}};
+    }));
+  });
+  return result;
 }
 
 async function syncConfiguredPanels(guild, config, botUser, options = {}) {
@@ -5885,26 +5937,19 @@ async function handleRequest(client, request, response, healthProvider = null) {
         validateConfiguration(requestedConfig, guild.id);
         const config = await setGuildConfig(guild.id, requestedConfig, { actorId: session.user.id });
         await recordAudit('dashboard_settings_save', { actorId: session.user.id, guildId: guild.id });
+        const results = await Promise.allSettled([
+          syncConfiguredPanels(guild, config, client.user),
+          syncBrandingPanels(guild, config, client.user),
+          syncGuildCommandLanguage(guild, config.commandLanguage)
+        ]);
         let ticketSyncError = false;
-        try {
-          await syncTicketPanels(guild, config, client.user);
-        } catch (error) {
-          ticketSyncError = true;
-          console.error('Ticketpanel azonnali kihelyezése nem sikerült:', error);
-          Promise.resolve(recordError(error, { command: 'dashboard_ticket_panel_publish', guildId: guild.id, userId: session.user.id })).catch(() => {});
+        for (const result of results) {
+          if (result.status === 'rejected' || result.value?.failed) {
+            ticketSyncError = true;
+            if (result.status === 'rejected') await recordError(result.reason, { command:'dashboard_settings_sync',guildId:guild.id,userId:session.user.id }).catch(()=>null);
+          }
         }
         redirect(response, `/dashboard/guild/${guild.id}/${requestedView}?saved=1${ticketSyncError ? '&ticketSyncError=1' : ''}`);
-        setImmediate(() => {
-          Promise.allSettled([
-            syncConfiguredPanels(guild, config, client.user, { skipTickets: !ticketSyncError }),
-            syncGuildCommandLanguage(guild, config.commandLanguage)
-          ]).then((results) => {
-            for (const result of results) if (result.status === 'rejected') {
-              console.error('Aszinkron szerverbeállítás-szinkronizálási hiba:', result.reason);
-              Promise.resolve(recordError(result.reason, { command: 'dashboard_settings_background_sync', guildId: guild.id, userId: session.user.id })).catch(() => {});
-            }
-          });
-        });
         return;
       } catch (error) {
         await recordError(error, { command: 'dashboard_settings', guildId: guild.id, userId: session.user.id });
@@ -6040,6 +6085,7 @@ module.exports = {
   userCanManageGuild,
   upsertPanel,
   syncConfiguredPanels,
+  syncBrandingPanels,
   syncTicketPanels,
   syncAllTicketPanels,
   syncGuildCommandLanguage,
