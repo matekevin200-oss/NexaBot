@@ -12,7 +12,7 @@ const PREFIX = 'game_voice:';
 const CHOOSE = `${PREFIX}choose`;
 const SETUP_PREFIX = `${PREFIX}setup:`;
 const PICKER = /^game_voice:open:([0-9]{16,22}):([0-9]{16,22}):([0-9a-z]{6,9}):([A-Za-z0-9_-]{22})$/;
-const SETUP_CONTROL = /^game_voice:setup:(category|admin|clear|add|save|panel):([0-9a-z]{6,9}):([A-Za-z0-9_-]{22})$/;
+const SETUP_CONTROL = /^game_voice:setup:(category|admin|clear|add|save|panel|edit|save-[0-9a-f-]{36}):([0-9a-z]{6,9}):([A-Za-z0-9_-]{22})$/;
 const GAME_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const COLOR = 0x6d63ed;
 const pickerKey = process.env.SESSION_SECRET || randomBytes(32);
@@ -168,19 +168,38 @@ async function setupView(store, interaction, ctx, t, notice = '') {
       .setLabel(t('Remove manager role', 'Kezelői rang levétele')).setStyle(ButtonStyle.Secondary));
     rows.push(buttons);
   }
+  if (games.length) {
+    rows.push(new ActionRowBuilder().addComponents(new StringSelectMenuBuilder()
+      .setCustomId(setupId(interaction, 'edit'))
+      .setPlaceholder(t('Edit a saved game', 'Mentett játék szerkesztése'))
+      .addOptions(games.slice(0, 25).map(game => ({ label: game.name.slice(0, 100), value: String(game.id) })))));
+  }
   if (games.length) rows.push(new ActionRowBuilder().addComponents(new ChannelSelectMenuBuilder().setCustomId(setupId(interaction, 'panel'))
     .setPlaceholder(t('Publish the panel in…', 'Panel kihelyezése ide…')).addChannelTypes(ChannelType.GuildText)));
   return { content: notice, embeds: [embed], components: rows, allowedMentions: { parse: [] } };
 }
 
-function newGameModal(interaction, t) {
-  return new ModalBuilder().setTitle(t('Add a game', 'Játék hozzáadása')).setCustomId(setupId(interaction, 'save'))
+function newGameModal(interaction, t, game = null) {
+  const name = new TextInputBuilder().setCustomId('name').setStyle(TextInputStyle.Short).setMinLength(2).setMaxLength(80).setRequired(true);
+  const role = new RoleSelectMenuBuilder().setCustomId('role').setRequired(true).setMinValues(1).setMaxValues(1);
+  const first = new TextInputBuilder().setCustomId('first').setStyle(TextInputStyle.Short).setMaxLength(100).setRequired(false);
+  const second = new TextInputBuilder().setCustomId('second').setStyle(TextInputStyle.Short).setMaxLength(100).setRequired(false);
+  if (game) {
+    name.setValue(game.name);
+    role.setDefaultRoles(game.role_id);
+    if (game.first_name !== `${game.name} 1`) first.setValue(game.first_name);
+    if (game.second_name !== `${game.name} 2`) second.setValue(game.second_name);
+  }
+  return new ModalBuilder()
+    .setTitle(game ? t('Edit a game', 'Játék szerkesztése') : t('Add a game', 'Játék hozzáadása'))
+    .setCustomId(setupId(interaction, game ? `save-${game.id}` : 'save'))
     .addLabelComponents(
-      new LabelBuilder().setLabel(t('Game name', 'Játék neve'))
-        .setDescription(t('The voice rooms use this name with 1 and 2.', 'A két hangcsatorna ezt a nevet kapja 1-es és 2-es számmal.'))
-        .setTextInputComponent(new TextInputBuilder().setCustomId('name').setStyle(TextInputStyle.Short).setMinLength(2).setMaxLength(80).setRequired(true)),
-      new LabelBuilder().setLabel(t('Player role', 'Játékosrang')).setRoleSelectMenuComponent(new RoleSelectMenuBuilder().setCustomId('role')
-        .setRequired(true).setMinValues(1).setMaxValues(1))
+      new LabelBuilder().setLabel(t('Game name', 'Játék neve')).setTextInputComponent(name),
+      new LabelBuilder().setLabel(t('Player role', 'Játékosrang')).setRoleSelectMenuComponent(role),
+      new LabelBuilder().setLabel(t('First voice room (optional)', 'Első hangcsatorna (opcionális)'))
+        .setDescription(t('Leave empty to use the game name + 1.', 'Üresen a játék neve + 1 lesz.')).setTextInputComponent(first),
+      new LabelBuilder().setLabel(t('Second voice room (optional)', 'Második hangcsatorna (opcionális)'))
+        .setDescription(t('Leave empty to use the game name + 2.', 'Üresen a játék neve + 2 lesz.')).setTextInputComponent(second)
     );
 }
 
@@ -200,7 +219,21 @@ async function handleSetup(store, interaction, t) {
   const message = content => ({ content, flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
   const selected = interaction.values?.length === 1 ? interaction.values[0] : null;
   if (action === 'add' && interaction.isButton()) return interaction.showModal(newGameModal(interaction, t));
-  const save = action === 'save' && interaction.isModalSubmit() && interaction.isFromMessage();
+  if (action === 'edit' && interaction.isStringSelectMenu() && GAME_ID.test(selected || '')) {
+    // A modal must be the initial response; keep this lookup short.
+    try {
+      await commandAccess(interaction);
+      const ctx = await store.context(interaction.guild, interaction.user.id);
+      const games = await store.listGames(ctx, { manage: true });
+      const game = games.find(item => String(item.id) === selected);
+      if (!game) return interaction.reply(message(t('This game no longer exists.', 'Ez a játék már nem létezik.')));
+      return await interaction.showModal(newGameModal(interaction, t, game));
+    } catch (error) {
+      return interaction.reply(message(gameVoiceError(error, t)));
+    }
+  }
+  const editingId = action?.startsWith('save-') ? action.slice(5) : null;
+  const save = (action === 'save' || GAME_ID.test(editingId || '')) && interaction.isModalSubmit() && interaction.isFromMessage();
   const category = action === 'category' && interaction.isChannelSelectMenu() && selected;
   const panel = action === 'panel' && interaction.isChannelSelectMenu() && selected;
   const admin = action === 'admin' && interaction.isRoleSelectMenu() && selected;
@@ -219,8 +252,12 @@ async function handleSetup(store, interaction, t) {
     } else if (save) {
       const name = interaction.fields.getTextInputValue('name');
       const roleId = interaction.fields.getSelectedRoles('role', true).firstKey();
-      const game = await store.saveGame(ctx, { name, roleId, createOnly: true });
-      notice = t(`Added **${escapeMarkdown(game.name)}**.`, `**${escapeMarkdown(game.name)}** hozzáadva.`);
+      const firstName = interaction.fields.getTextInputValue('first').trim() || `${name.trim()} 1`;
+      const secondName = interaction.fields.getTextInputValue('second').trim() || `${name.trim()} 2`;
+      const game = await store.saveGame(ctx, { id: editingId, name, roleId, firstName, secondName, createOnly: !editingId });
+      notice = editingId
+        ? t(`Updated **${escapeMarkdown(game.name)}**.`, `**${escapeMarkdown(game.name)}** módosítva.`)
+        : t(`Added **${escapeMarkdown(game.name)}**.`, `**${escapeMarkdown(game.name)}** hozzáadva.`);
     } else {
       const posted = await store.publishPanel(ctx, { id: panel }, panelPayload(t));
       ctx.settings = { ...ctx.settings, panel_channel_id: panel, panel_message_id: posted.id };
@@ -322,4 +359,4 @@ async function handleInteraction(interaction) {
   }
 }
 
-module.exports = { COMMAND, PREFIX, buildCommand, syncGuildCommand, handleInteraction };
+module.exports = { COMMAND, PREFIX, buildCommand, syncGuildCommand, handleInteraction, panelPayload, newGameModal, setupView };
