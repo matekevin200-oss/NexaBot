@@ -73,9 +73,10 @@ async function syncGuildCommand(guild) {
   return command;
 }
 
-function panelPayload(t, temporary = false) {
-  const embed = new EmbedBuilder().setColor(COLOR).setTitle(t('Game voice rooms', 'Játékos hangcsatornák'))
+function panelPayload(t, temporary = false, branding = null) {
+  const embed = new EmbedBuilder().setColor(branding?.primary || COLOR).setTitle(t('Game voice rooms', 'Játékos hangcsatornák'))
     .setDescription(temporary ? t('Choose a game to create one private voice room at a time (maximum two per game). A further click removes one empty room. Empty rooms are deleted after 10 minutes. Only the matching role can use them.', 'Válassz játékot egy privát hangcsatorna létrehozásához (játékonként maximum kettő). Ha már kettő van, újabb választással egy üres szobát törölhetsz. Az üres csatornák 10 perc után törlődnek. Csak a megfelelő játékosrang használhatja őket.') : t('Choose a game to create or open its two permanent voice rooms.', 'Válassz játékot a két állandó hangcsatornája létrehozásához vagy megnyitásához.'));
+  if (branding?.logoUrl) embed.setThumbnail(branding.logoUrl);
   const row = new ActionRowBuilder().addComponents(new ButtonBuilder()
     .setCustomId(CHOOSE).setStyle(ButtonStyle.Primary).setLabel(t('Choose a game', 'Játék kiválasztása')));
   return { embeds: [embed], components: [row], allowedMentions: { parse: [] } };
@@ -403,7 +404,7 @@ async function handleSetup(store, interaction, t) {
 }
 
 async function publishGamePanel(store, ctx, channel, t) {
-  return store.publishPanel(ctx, channel, panelPayload(t, ctx.guild.id === GAMING_COMMUNITY_ID));
+  return store.publishPanel(ctx, channel, panelPayload(t, ctx.guild.id === GAMING_COMMUNITY_ID, require('./config').getGuildConfig(ctx.guild.id).branding));
 }
 
 async function handlePublicChoice(store, interaction) {
