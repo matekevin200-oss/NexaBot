@@ -136,7 +136,7 @@ async function categoryAndBot(guild, id) {
 }
 
 function overwrites(guildId, botId, playerRoleId, adminRoleId) {
-  const roles = [...new Set([playerRoleId, adminRoleId].filter(Boolean))];
+  const roles = [...new Set([playerRoleId, guildId === GAMING_COMMUNITY_ID ? null : adminRoleId].filter(Boolean))];
   return [
     { id: guildId, type: OverwriteType.Role, deny: VOICE_PERMISSIONS },
     ...roles.map(id => ({ id, type: OverwriteType.Role, allow: VOICE_PERMISSIONS })),
@@ -158,7 +158,7 @@ function validGameId(id) {
 }
 
 function accessToGame(ctx, game) {
-  return ctx.manages || ctx.member.roles.cache.has(game.role_id);
+  return ctx.member.roles.cache.has(game.role_id) || (ctx.guild.id !== GAMING_COMMUNITY_ID && ctx.manages);
 }
 
 async function listGames(ctx, { manage = false } = {}) {
@@ -370,6 +370,26 @@ async function recoverCreation(guild, bot, game, slot, requestId) {
   return room;
 }
 
+async function enforceRolePrivacy(ctx, game, channel, bot, renew) {
+  if (ctx.guild.id !== GAMING_COMMUNITY_ID) return channel;
+  const desired = overwrites(ctx.guild.id, bot.id, game.role_id, null);
+  const actual = channel.permissionOverwrites.cache;
+  const equal = actual.size === desired.length && desired.every(item => {
+    const current = actual.get(item.id);
+    return current && current.type === item.type &&
+      current.allow.bitfield === new PermissionsBitField(item.allow || 0n).bitfield &&
+      current.deny.bitfield === new PermissionsBitField(item.deny || 0n).bitfield;
+  });
+  if (!equal) {
+    if (!channel.permissionsFor(bot)?.has(PermissionFlagsBits.ManageRoles)) {
+      fail(403, 'NEXA needs Manage Permissions to make the existing voice room private.', 'A meglévő VC rangjogosultságainak javításához jogosultságkezelés kell a NEXA-nak.');
+    }
+    await renew();
+    return channel.edit({ permissionOverwrites: desired, reason: 'Gaming Community role-only voice access' });
+  }
+  return channel;
+}
+
 async function openSlot(ctx, game, slot, { category, bot }, renew, createChannel) {
   const guild = ctx.guild;
   await renew();
@@ -377,10 +397,10 @@ async function openSlot(ctx, game, slot, { category, bot }, renew, createChannel
   const saved = rows[0];
   if (saved?.request_id) {
     const recovered = await recoverCreation(guild, bot, game, slot, saved.request_id);
-    if (recovered) return recovered;
+    if (recovered) return enforceRolePrivacy(ctx, game, recovered, bot, renew);
   } else if (saved?.channel_id) {
     const channel = await trackedVoice(guild, saved.channel_id);
-    if (channel) return channel;
+    if (channel) return enforceRolePrivacy(ctx, game, channel, bot, renew);
     await query('UPDATE nexabot_game_voice_slots SET channel_id=NULL WHERE guild_id=$1 AND game_id=$2 AND slot=$3 AND channel_id=$4', [guild.id, game.id, slot, saved.channel_id]);
   }
   await renew();
@@ -443,7 +463,7 @@ async function openGame(ctx, gameId, { createChannel = createChannelOnce } = {})
 const GAMING_COMMUNITY_ID = '1461695326409719966';
 
 // One administrator action provisions two persistent, role-restricted channels per selected role.
-async function provisionRolePairs(ctx, { categoryId, roleIds }) {
+async function provisionRolePairs(ctx, { categoryId, roleIds, createNow = true }) {
   if (ctx.guild.id !== GAMING_COMMUNITY_ID) fail(403, 'This setup is only available in Gaming Community.', 'Ez a beállítás csak a Gaming Community szerveren használható.');
   const ids = [...new Set(roleIds || [])];
   if (!ids.length || ids.length > 10 || ids.some(id => !ID.test(id) || id === ctx.guild.id)) {
@@ -489,9 +509,20 @@ async function provisionRolePairs(ctx, { categoryId, roleIds }) {
         if (!plan.existing) {
           game = (await query('INSERT INTO nexabot_game_voice_games(id,guild_id,name,role_id,first_name,second_name) VALUES($1,$2,$3,$4,$5,$6) RETURNING *', [game.id, guild.id, game.name, game.role_id, game.first_name, game.second_name])).rows[0];
         }
-        const first = await openSlot(current, game, 1, location, renew, createChannelOnce);
-        const second = await openSlot(current, game, 2, location, renew, createChannelOnce);
-        results.push({ roleId: plan.role.id, channels: [first, second] });
+        if (createNow) {
+          const first = await openSlot(current, game, 1, location, renew, createChannelOnce);
+          const second = await openSlot(current, game, 2, location, renew, createChannelOnce);
+          results.push({ roleId: plan.role.id, channels: [first, second] });
+        } else {
+          // Existing tracked channels must also use the role-only policy; do not create missing ones yet.
+          const { rows } = await query('SELECT channel_id FROM nexabot_game_voice_slots WHERE guild_id=$1 AND game_id=$2', [guild.id, game.id]);
+          for (const row of rows) {
+            if (!row.channel_id) continue;
+            const channel = await trackedVoice(guild, row.channel_id);
+            if (channel) await enforceRolePrivacy(current, game, channel, location.bot, renew);
+          }
+          results.push({ roleId: plan.role.id, channels: [], configured: true });
+        }
       } catch (error) {
         await recordError(error, { command: 'game_voice_role_pairs', guildId: guild.id, userId: current.member.id }).catch(() => null);
         results.push({ roleId: plan.role.id, error: error.hungarian || 'A létrehozás nem fejeződött be. Ismételd meg a parancsot; a mentett csatornák megmaradnak.' });
@@ -501,4 +532,4 @@ async function provisionRolePairs(ctx, { categoryId, roleIds }) {
   });
 }
 
-module.exports = { SCHEMA, GameVoiceError, context, getSettings, configure, listGames, saveGame, publishPanel, getPanelGameContext, openGame, provisionRolePairs, GAMING_COMMUNITY_ID };
+module.exports = { SCHEMA, GameVoiceError, context, getSettings, configure, listGames, saveGame, publishPanel, getPanelGameContext, openGame, provisionRolePairs, GAMING_COMMUNITY_ID, accessToGame, overwrites };
