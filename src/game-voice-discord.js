@@ -73,19 +73,9 @@ async function syncGuildCommand(guild) {
   return command;
 }
 
-function panelPayload(t, temporary = false, games = []) {
+function panelPayload(t, temporary = false) {
   const embed = new EmbedBuilder().setColor(COLOR).setTitle(t('Game voice rooms', 'Játékos hangcsatornák'))
     .setDescription(temporary ? t('Choose a game to create one private voice room at a time (maximum two per game). A further click removes one empty room. Empty rooms are deleted after 10 minutes. Only the matching role can use them.', 'Válassz játékot egy privát hangcsatorna létrehozásához (játékonként maximum kettő). Ha már kettő van, újabb választással egy üres szobát törölhetsz. Az üres csatornák 10 perc után törlődnek. Csak a megfelelő játékosrang használhatja őket.') : t('Choose a game to create or open its two permanent voice rooms.', 'Válassz játékot a két állandó hangcsatornája létrehozásához vagy megnyitásához.'));
-  if (temporary) {
-    const options = games.slice(0, 25).map(game => ({
-      label: game.name.slice(0, 100), value: String(game.id)
-    }));
-    const components = options.length ? [new ActionRowBuilder().addComponents(
-      new StringSelectMenuBuilder().setCustomId(PUBLIC_CHOOSE)
-        .setPlaceholder(t('Choose a game', 'Játék kiválasztása')).setMinValues(1).setMaxValues(1).addOptions(options)
-    )] : [];
-    return { embeds: [embed], components, allowedMentions: { parse: [] } };
-  }
   const row = new ActionRowBuilder().addComponents(new ButtonBuilder()
     .setCustomId(CHOOSE).setStyle(ButtonStyle.Primary).setLabel(t('Choose a game', 'Játék kiválasztása')));
   return { embeds: [embed], components: [row], allowedMentions: { parse: [] } };
@@ -413,9 +403,7 @@ async function handleSetup(store, interaction, t) {
 }
 
 async function publishGamePanel(store, ctx, channel, t) {
-  const temporary = ctx.guild.id === GAMING_COMMUNITY_ID;
-  const games = temporary ? await store.listGames(ctx, { manage: true }) : [];
-  return store.publishPanel(ctx, channel, panelPayload(t, temporary, games));
+  return store.publishPanel(ctx, channel, panelPayload(t, ctx.guild.id === GAMING_COMMUNITY_ID));
 }
 
 async function handlePublicChoice(store, interaction) {
@@ -441,12 +429,49 @@ async function handlePublicChoice(store, interaction) {
   }
 }
 
+async function handlePersonalChoice(store, interaction, t) {
+  const opening = interaction.isButton();
+  if (opening) await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  else {
+    // Never delete a shared message. Only a personal ephemeral picker can be consumed.
+    if (!interaction.message?.flags?.has(MessageFlags.Ephemeral)) { await interaction.deferUpdate(); return; }
+    await interaction.deferUpdate();
+  }
+  let keepPicker = false;
+  try {
+    if (interaction.guildId !== GAMING_COMMUNITY_ID || !interaction.guild ||
+        interaction.guild.id !== interaction.guildId ||
+        interaction.message?.author?.id !== interaction.client.user?.id) return;
+    await commandAccess(interaction);
+    const ctx = await store.context(interaction.guild, interaction.user.id);
+    const panel = opening ? { channelId: channelOf(interaction), messageId: interaction.message?.id } : parsePicker(interaction);
+    if (!panel?.channelId || !panel.messageId) return;
+    const games = await store.getPanelGameContext(ctx, panel);
+    if (!games.length) return;
+    if (opening) {
+      // Only a private selector, without text, embed, or operation-feedback message.
+      const picker = gameMenu(interaction, panel.channelId, panel.messageId, games, t);
+      await interaction.editReply({ content: null, embeds: [], components: picker.components, allowedMentions: { parse: [] } });
+      keepPicker = true;
+      return;
+    }
+    const gameId = interaction.values?.[0];
+    if (interaction.values?.length !== 1 || !GAME_ID.test(gameId || '') || !games.some(game => String(game.id) === gameId)) return;
+    await store.openGame(ctx, gameId);
+  } catch (error) {
+    if (!error.status || error.status >= 500) await recordError(error, { command: 'game_voice_personal_choose', guildId: interaction.guildId, userId: interaction.user.id }).catch(() => null);
+  } finally {
+    if (!keepPicker) await interaction.deleteReply().catch(() => null);
+  }
+}
+
 async function handleInteraction(interaction) {
   const store = require('./game-voice');
   const locale = localeFor(interaction.guildId);
   const t = (en, hu) => locale === 'en' ? en : hu;
   const autocomplete = interaction.isAutocomplete();
   if (String(interaction.customId || '').startsWith(SETUP_PREFIX)) return handleSetup(store, interaction, t);
+  if (interaction.guildId === GAMING_COMMUNITY_ID && ((interaction.customId === CHOOSE && interaction.isButton()) || (PICKER.test(String(interaction.customId || '')) && interaction.isStringSelectMenu()))) return handlePersonalChoice(store, interaction, t);
   if (interaction.guildId === GAMING_COMMUNITY_ID && interaction.customId === PUBLIC_CHOOSE && interaction.isStringSelectMenu()) return handlePublicChoice(store, interaction);
   if (!autocomplete) await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   const reply = (content, components) => interaction.editReply({ content, components, allowedMentions: { parse: [] } });
@@ -551,4 +576,4 @@ async function handleInteraction(interaction) {
   }
 }
 
-module.exports = { COMMAND, PREFIX, buildCommand, syncGuildCommand, handleInteraction, panelPayload, newGameModal, setupView, bulkRolePicker, handleSetup, resolveRoleInput, handlePublicChoice, publishGamePanel };
+module.exports = { COMMAND, PREFIX, buildCommand, syncGuildCommand, handleInteraction, panelPayload, newGameModal, setupView, bulkRolePicker, handleSetup, resolveRoleInput, handlePublicChoice, publishGamePanel, handlePersonalChoice };
