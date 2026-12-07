@@ -404,7 +404,7 @@ async function createAnnouncement(guild, fallbackChannel, user, title, text, ima
   const channel = configuredChannel(guild, 'announcements') || fallbackChannel;
   if (!channel?.isTextBased()) throw new Error('A bejelentési csatorna nincs beállítva.');
   if (image && !/^https:\/\//i.test(image)) throw new Error('A képhez teljes HTTPS-hivatkozást adj meg.');
-  const embed = baseEmbed(title, text, COLORS.primary).addFields({ name: 'Közzétette', value: `${user}` });
+  const embed = baseEmbed(title, text, COLORS.primary);
   if (image) embed.setImage(image);
   await channel.send({ embeds: [embed] });
   return channel;
