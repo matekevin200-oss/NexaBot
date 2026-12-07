@@ -36,7 +36,8 @@ assert.ok(!gameVoiceCommands.options.some(option => option.name === 'letrehozas'
 assert.ok(!gameVoiceModule.buildCommand({ guild: true }).toJSON().options.some(option => option.name === 'letrehozas'), 'other guilds do not get bulk creation');
 const gamingBulk = gamingCommand.options.find(option => option.name === 'letrehozas');
 assert.ok(gamingBulk.options[0].required && gamingBulk.options[0].name === 'kategoria');
-assert.deepEqual(gamingBulk.options.map(option => option.name), ['kategoria'], 'setup cannot create rooms immediately');
+assert.deepEqual(gamingBulk.options.map(option => option.name), ['kategoria', 'csatorna', 'rangok'], 'one command configures roles, category and panel without creating rooms');
+assert.ok(gamingBulk.options.every(option => option.required));
 const gamingPicker = gameVoiceModule.bulkRolePicker({ ...gameVoiceInteraction, guildId: '1461695326409719966' }, '123456789012345679').components[0].toJSON().components[0];
 assert.equal(gamingPicker.min_values, 0);
 assert.equal(gamingPicker.max_values, 10);
@@ -68,6 +69,19 @@ const temporaryPanel = gameVoiceModule.panelPayload(gameVoiceHu, true).embeds[0]
 assert.ok(temporaryPanel.description.includes('10 perc'));
 assert.ok(!read('src/game-voice.js').split('async function provisionRolePairs')[1].split('const EMPTY_VOICE_MS')[0].includes('await openSlot('), 'role setup does not create channels');
 
+const availableRoles = new Map([
+  [role, { id: role, name: '🚀 𝐌𝐢𝐧𝐞𝐜𝐫𝐚𝐟𝐭' }],
+  [managerRole, { id: managerRole, name: '🌙 GTA V' }],
+  [botId, { id: botId, name: 'Bot', managed: true }]
+]);
+assert.deepEqual(gameVoiceModule.resolveRoleInput('Minecraft, GTA V', availableRoles, voiceStore.GAMING_COMMUNITY_ID), [role, managerRole]);
+assert.deepEqual(gameVoiceModule.resolveRoleInput('<@&' + role + '> <@&' + managerRole + '>', availableRoles, voiceStore.GAMING_COMMUNITY_ID), [role, managerRole]);
+assert.throws(() => gameVoiceModule.resolveRoleInput('Minecraft, missing', availableRoles, voiceStore.GAMING_COMMUNITY_ID), /Nem található/);
+assert.throws(() => gameVoiceModule.resolveRoleInput('Bot', availableRoles, voiceStore.GAMING_COMMUNITY_ID), /Nem található/);
+const preselected = gameVoiceModule.bulkRolePicker({ ...gameVoiceInteraction, guildId: voiceStore.GAMING_COMMUNITY_ID }, gameVoiceInteraction.channelId, [role, managerRole], botId);
+assert.ok(preselected.content.includes('<#' + botId + '>'));
+assert.deepEqual(preselected.components[0].toJSON().components[0].default_values.map(item => item.id), [role, managerRole]);
+assert.equal(preselected.components[1].toJSON().components[0].disabled, false);
 async function verifyBulkConfirmation() {
   const interaction = { ...gameVoiceInteraction, guildId: voiceStore.GAMING_COMMUNITY_ID };
   const draft = gameVoiceModule.bulkRolePicker(interaction, interaction.channelId);
