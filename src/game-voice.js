@@ -186,7 +186,26 @@ async function trackedVoice(guild, channelId) {
   return channel;
 }
 
-function slotName(game, slot) {
+const GAMING_VOICE_NAMES = Object.freeze({
+  'fortnite': ['│・🪂・・FORTNITE', '│・🪂・・FORTNITE'],
+  'valorant': ['│・🎯・・VALORANT', '│・🎯・・VALORANT'],
+  'minecraft': ['│・⛏️・・MINECRAFT', '│・⛏️・・MINECRAFT'],
+  'roblox': ['│・🎮・・ROBLOX', '│・🎮・・ROBLOX'],
+  'cs2': ['│・💣・・CS2', '│・💣・・CS2'],
+  'rob run': ['│・💰・・ROB RUN', '│・💰・・ROB RUN'],
+  'gta v': ['│・🚘・・GTA V', '╰・🚘・・GTA V']
+});
+
+function gamingRoleKey(name) {
+  return String(name || '').normalize('NFKC').toLowerCase().replace(/^[^\p{L}\p{N}]+/u, '').trim().replace(/\s+/gu, ' ');
+}
+
+function slotName(game, slot, guildId = game.guild_id, roleName = '') {
+  if (guildId === GAMING_COMMUNITY_ID) {
+    const names = GAMING_VOICE_NAMES[gamingRoleKey(roleName)] || GAMING_VOICE_NAMES[gamingRoleKey(game.name)];
+    if (names) return names[slot - 1];
+    return safeName('│・🎮・・' + String(game.name).normalize('NFKC').toUpperCase().slice(0, 80), 100);
+  }
   return slot === 1 ? game.first_name : game.second_name;
 }
 
@@ -204,7 +223,7 @@ async function reconfigure(ctx, games, next, renew, save, permissionsChanged) {
         await renew();
         const channel = await trackedVoice(guild, row.channel_id);
         if (!channel) continue;
-        const change = { name: slotName(game, row.slot), parent: category.id, lockPermissions: false };
+        const change = { name: slotName(game, row.slot, guild.id, guild.roles.cache.get(game.role_id)?.name), parent: category.id, lockPermissions: false };
         if (permissionsChanged) {
           if (!channel.permissionsFor(bot)?.has(PermissionFlagsBits.ManageRoles)) {
             fail(403, 'NEXA needs Manage Permissions on the game voice channels to change their roles.', 'A játékhangcsatornák rangjainak módosításához jogosultságkezelés kell a NEXA-nak.');
@@ -422,7 +441,7 @@ async function openSlot(ctx, game, slot, { category, bot }, renew, createChannel
   let channel;
   try {
     channel = await createChannel(guild, {
-      type: ChannelType.GuildVoice, name: slotName(game, slot), parent: category.id,
+      type: ChannelType.GuildVoice, name: slotName(game, slot, guild.id, guild.roles.cache.get(game.role_id)?.name), parent: category.id,
       permissionOverwrites: overwrites(guild.id, bot.id, game.role_id, ctx.settings.admin_role_id), reason: requestReason(requestId)
     });
   } catch (error) {
@@ -446,6 +465,36 @@ async function accessibleGame(ctx, gameId) {
   return game;
 }
 
+async function openOneGamingRoom(current, game, location, renew, createChannel) {
+  const guild = current.guild;
+  const { rows } = await query('SELECT slot,channel_id,request_id FROM nexabot_game_voice_slots WHERE guild_id=$1 AND game_id=$2', [guild.id,game.id]);
+  const available = [];
+  const existing = [];
+  // Resolve both saved slots under the existing guild lock before issuing any new create request.
+  for (const slot of [1,2]) {
+    const saved = rows.find(row => Number(row.slot) === slot);
+    let channel = null;
+    if (saved?.request_id) {
+      // A previous ambiguous creation must be resolved first; never issue a second POST blindly.
+      channel = await recoverCreation(guild, location.bot, game, slot, saved.request_id);
+    } else if (saved?.channel_id) {
+      channel = await trackedVoice(guild, saved.channel_id);
+      if (!channel) await clearTrackedSlot(guild.id, saved.channel_id);
+    }
+    if (!channel) { available.push(slot); continue; }
+    channel = await enforceRolePrivacy(current, game, channel, location.bot, renew);
+    const name = slotName(game, slot, guild.id, guild.roles.cache.get(game.role_id)?.name);
+    if (channel.name !== name) {
+      await renew();
+      channel = await channel.edit({ name, reason: 'Gaming Community game voice naming' });
+    }
+    existing.push(channel);
+  }
+  if (!available.length) return { game, channels: existing, created: false };
+  const channel = await openSlot(current, game, available[0], location, renew, createChannel);
+  return { game, channels: [channel], created: true };
+}
+
 async function openGame(ctx, gameId, { createChannel = createChannelOnce } = {}) {
   const key = `${ctx.guild.id}:${validGameId(gameId)}`;
   if (openings.has(key)) {
@@ -457,6 +506,7 @@ async function openGame(ctx, gameId, { createChannel = createChannelOnce } = {})
     const game = await accessibleGame(current, gameId);
     const location = await categoryAndBot(current.guild, current.settings.category_id);
     await guildRole(current.guild, game.role_id);
+    if (current.guild.id === GAMING_COMMUNITY_ID) return openOneGamingRoom(current, game, location, renew, createChannel);
     const first = await openSlot(current, game, 1, location, renew, createChannel);
     const second = await openSlot(current, game, 2, location, renew, createChannel);
     return { game, channels: [first, second] };
@@ -500,7 +550,10 @@ async function provisionRolePairs(ctx, { categoryId, roleIds }) {
       if (used.has(name.toLowerCase())) name = safeName(name.slice(0, 55) + ' (' + role.id + ')', 80);
       if (used.has(name.toLowerCase())) fail(409, 'A saved game already uses this name.', 'Már van ilyen nevű mentett játék.');
       used.add(name.toLowerCase());
-      plans.push({ role, game: { id: randomUUID(), name, role_id: role.id, first_name: name + ' 1', second_name: name + ' 2' }, existing: false });
+      const game = { id: randomUUID(), name, role_id: role.id };
+      game.first_name = slotName(game, 1, guild.id, role.name);
+      game.second_name = slotName(game, 2, guild.id, role.name);
+      plans.push({ role, game, existing: false });
     }
     if (games.length + plans.filter(plan => !plan.existing).length > MAX_GAMES) fail(409, 'At most 25 game role pairs can be stored.', 'Legfeljebb 25 játékos rangpár menthető összesen.');
     if (!current.settings) {
@@ -521,11 +574,14 @@ async function provisionRolePairs(ctx, { categoryId, roleIds }) {
           game = (await query('INSERT INTO nexabot_game_voice_games(id,guild_id,name,role_id,first_name,second_name) VALUES($1,$2,$3,$4,$5,$6) RETURNING *', [game.id, guild.id, game.name, game.role_id, game.first_name, game.second_name])).rows[0];
         }
         // Setup saves roles only. Rooms are created exclusively through the member panel.
-        const { rows } = await query('SELECT channel_id FROM nexabot_game_voice_slots WHERE guild_id=$1 AND game_id=$2', [guild.id, game.id]);
+        const { rows } = await query('SELECT slot,channel_id FROM nexabot_game_voice_slots WHERE guild_id=$1 AND game_id=$2', [guild.id, game.id]);
         for (const row of rows) {
           if (!row.channel_id) continue;
-          const channel = await trackedVoice(guild, row.channel_id);
-          if (channel) await enforceRolePrivacy(current, game, channel, location.bot, renew);
+          let channel = await trackedVoice(guild, row.channel_id);
+          if (!channel) continue;
+          channel = await enforceRolePrivacy(current, game, channel, location.bot, renew);
+          const name = slotName(game, Number(row.slot), guild.id, plan.role.name);
+          if (channel.name !== name) { await renew(); await channel.edit({ name, reason: 'Gaming Community game voice naming' }); }
         }
         results.push({ roleId: plan.role.id, channels: [], configured: true });
       } catch (error) {
@@ -642,4 +698,4 @@ function startCleanup(client) {
   return timer;
 }
 
-module.exports = { SCHEMA, GameVoiceError, context, getSettings, configure, listGames, saveGame, publishPanel, validatePanelTarget, getPanelGameContext, openGame, provisionRolePairs, GAMING_COMMUNITY_ID, accessToGame, overwrites, startCleanup, nextEmptySince, emptyVoiceDue, EMPTY_VOICE_MS };
+module.exports = { SCHEMA, GameVoiceError, context, getSettings, configure, listGames, saveGame, publishPanel, validatePanelTarget, getPanelGameContext, openGame, provisionRolePairs, GAMING_COMMUNITY_ID, accessToGame, overwrites, startCleanup, nextEmptySince, emptyVoiceDue, EMPTY_VOICE_MS, slotName, openOneGamingRoom };
