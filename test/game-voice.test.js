@@ -82,6 +82,77 @@ const preselected = gameVoiceModule.bulkRolePicker({ ...gameVoiceInteraction, gu
 assert.ok(preselected.content.includes('<#' + botId + '>'));
 assert.deepEqual(preselected.components[0].toJSON().components[0].default_values.map(item => item.id), [role, managerRole]);
 assert.equal(preselected.components[1].toJSON().components[0].disabled, false);
+const desiredGameNames = [
+  ['Fortnite', '│・🪂・・FORTNITE', '│・🪂・・FORTNITE'],
+  ['Valorant', '│・🎯・・VALORANT', '│・🎯・・VALORANT'],
+  ['Minecraft', '│・⛏️・・MINECRAFT', '│・⛏️・・MINECRAFT'],
+  ['Roblox', '│・🎮・・ROBLOX', '│・🎮・・ROBLOX'],
+  ['Cs2', '│・💣・・CS2', '│・💣・・CS2'],
+  ['Rob Run', '│・💰・・ROB RUN', '│・💰・・ROB RUN'],
+  ['GTA V', '│・🚘・・GTA V', '╰・🚘・・GTA V']
+];
+for (const [name, first, second] of desiredGameNames) {
+  assert.equal(voiceStore.slotName({ name }, 1, voiceStore.GAMING_COMMUNITY_ID), first);
+  assert.equal(voiceStore.slotName({ name }, 2, voiceStore.GAMING_COMMUNITY_ID), second);
+}
+assert.equal(voiceStore.slotName({ name: '🚀 𝐌𝐢𝐧𝐞𝐜𝐫𝐚𝐟𝐭' }, 1, voiceStore.GAMING_COMMUNITY_ID), '│・⛏️・・MINECRAFT');
+assert.equal(voiceStore.slotName({ name: 'Minecraft', first_name: 'Other server' }, 1, '123456789012345678'), 'Other server');
+assert.ok(temporaryPanel.description.includes('maximum kettő'));
+assert.ok(read('src/game-voice-discord.js').includes('await interaction.deleteReply().catch(() => null)'));
+
+async function verifySingleCreation() {
+  const discord = require('discord.js');
+  const vm = require('node:vm');
+  const slots = new Map(), rooms = new Map();
+  let created = 0;
+  const dbQuery = async (sql, args) => {
+    if (sql.startsWith('SELECT slot,channel_id,request_id')) return { rows: [...slots.values()] };
+    if (sql.startsWith('SELECT channel_id,request_id')) return { rows: slots.has(args[2]) ? [slots.get(args[2])] : [] };
+    if (sql.startsWith('INSERT INTO nexabot_game_voice_slots')) {
+      slots.set(args[2], { slot: args[2], channel_id: null, request_id: args[3] });
+      return { rows: [{ slot: args[2] }] };
+    }
+    if (sql.startsWith('UPDATE nexabot_game_voice_slots SET channel_id=$5')) {
+      slots.set(args[2], { slot: args[2], channel_id: args[4], request_id: null });
+      return { rows: [{ channel_id: args[4] }] };
+    }
+    if (sql.startsWith('UPDATE nexabot_game_voice_slots SET channel_id=NULL')) {
+      for (const [slot,row] of slots) if (row.channel_id === args[1]) slots.delete(slot);
+      return { rows: [] };
+    }
+    throw Error('Unexpected query: ' + sql);
+  };
+  const moduleMock = { exports: {} };
+  vm.runInNewContext(read('src/game-voice.js'), { module: moduleMock, require: name =>
+    name === './config' ? { dbQuery } : name === './telemetry' ? { recordAudit: async () => {}, recordError: async () => {} } : require(name) });
+  const guildId = voiceStore.GAMING_COMMUNITY_ID;
+  const guild = { id: guildId, roles: { cache: new Map([[role, {name:'Minecraft'}]]) },
+    channels: { fetch: async id => rooms.get(id) || null } };
+  const ctx = { guild, settings: { admin_role_id: null }, member: { id: managerRole } };
+  const game = { id: '12345678-1234-4123-8123-123456789012', name: 'Minecraft', role_id: role };
+  const location = { category: {id: '123456789012345690'}, bot: { id: botId } };
+  const create = async (_guild, data) => {
+    created++;
+    const room = { id: String(123456789012345690n + BigInt(created)), name: data.name,
+      type: discord.ChannelType.GuildVoice, guildId,
+      permissionOverwrites: { cache: new Map(data.permissionOverwrites.map(item => [item.id, {
+        type: item.type, allow: new discord.PermissionsBitField(item.allow || 0n), deny: new discord.PermissionsBitField(item.deny || 0n)
+      }])) } };
+    rooms.set(room.id, room);
+    return room;
+  };
+  const click = () => moduleMock.exports.openOneGamingRoom(ctx, game, location, async () => {}, create);
+  assert.equal((await click()).channels.length, 1);
+  assert.equal(created, 1);
+  assert.equal((await click()).channels.length, 1);
+  assert.equal(created, 2);
+  assert.equal((await click()).created, false);
+  assert.equal(created, 2);
+  rooms.delete(slots.get(1).channel_id);
+  assert.equal((await click()).created, true);
+  assert.equal(created, 3, 'a deleted slot can be recreated with one click');
+}
+
 async function verifyBulkConfirmation() {
   const interaction = { ...gameVoiceInteraction, guildId: voiceStore.GAMING_COMMUNITY_ID };
   const draft = gameVoiceModule.bulkRolePicker(interaction, interaction.channelId);
@@ -120,4 +191,4 @@ async function verifyBulkConfirmation() {
   await button(rows[1].custom_id);
   assert.equal(replies.length, 2, 'cancelled draft cannot be saved');
 }
-verifyBulkConfirmation().then(() => console.log('Game voice panel checks passed.')).catch(error => { console.error(error); process.exitCode = 1; });
+verifySingleCreation().then(verifyBulkConfirmation).then(() => console.log('Game voice panel checks passed.')).catch(error => { console.error(error); process.exitCode = 1; });
