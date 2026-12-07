@@ -4639,7 +4639,7 @@ async function syncBrandingPanels(guild, config, botUser) {
     if(!message||message.author?.id!==botUser.id)return;
     const payload=await makePayload(message);
     if(!payload)return;
-    await message.edit(payload);result.updated++;
+    await message.edit(require('./next-design').prepareEdit(message,payload,guild.id));result.updated++;
   };
   if(guild.id===require('./game-voice').GAMING_COMMUNITY_ID)await attempt('game_voice',async()=>{
     const settings=await require('./game-voice').getSettings(guild.id);
@@ -5941,12 +5941,13 @@ async function handleRequest(client, request, response, healthProvider = null) {
         }
         requestedConfig = configFromForm(guild, form);
         validateConfiguration(requestedConfig, guild.id);
+        const previousCommandLanguage = getGuildConfig(guild.id).commandLanguage;
         const config = await setGuildConfig(guild.id, requestedConfig, { actorId: session.user.id });
         await recordAudit('dashboard_settings_save', { actorId: session.user.id, guildId: guild.id });
         const results = await Promise.allSettled([
           syncConfiguredPanels(guild, config, client.user),
           syncBrandingPanels(guild, config, client.user),
-          syncGuildCommandLanguage(guild, config.commandLanguage)
+          previousCommandLanguage === config.commandLanguage ? Promise.resolve() : syncGuildCommandLanguage(guild, config.commandLanguage)
         ]);
         let ticketSyncError = false;
         for (const result of results) {
