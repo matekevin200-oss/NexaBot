@@ -270,6 +270,17 @@ client.once(Events.ClientReady, async (readyClient) => {
     await require('./dashboard').syncAllTicketPanels(readyClient).then(({ checked, failed }) => {
       console.log(`Ticketpanelek megjelenésének szinkronja: ${checked} szerver ellenőrizve, ${failed} hibás.`);
     }).catch((error) => recordError(error, { command: 'ticket_panel_sync_all' }));
+    // Apply currently saved branding to Gaming Community immediately on deploy.
+    const brandingGuild=readyClient.guilds.cache.get(require('./game-voice').GAMING_COMMUNITY_ID);
+    if(brandingGuild?.available){
+      const dashboard=require('./dashboard'),config=require('./config').getGuildConfig(brandingGuild.id);
+      const sync=await Promise.allSettled([
+        dashboard.syncConfiguredPanels(brandingGuild,config,readyClient.user,{skipTickets:true}),
+        dashboard.syncBrandingPanels(brandingGuild,config,readyClient.user)
+      ]);
+      for(const item of sync)if(item.status==='rejected')await recordError(item.reason,{command:'gaming_branding_startup',guildId:brandingGuild.id}).catch(()=>null);
+      console.log('Gaming Community arculat szinkron: '+JSON.stringify(sync.map(item=>item.status==='fulfilled'?{status:item.status,result:item.value}:{status:item.status,error:String(item.reason?.message||item.reason)})));
+    }
     await require('./ticket-operations').syncAllTicketMessages(readyClient).then(({ checked, failed }) => {
       console.log(`Aktív ticketüzenetek szinkronja: ${checked} frissítve, ${failed} hibás.`);
     }).catch((error) => recordError(error, { command: 'ticket_message_sync_all' }));
