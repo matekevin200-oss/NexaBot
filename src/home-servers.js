@@ -17,6 +17,22 @@ function eligible(client, guildId, settings) {
   return publicGuildAllowed(client, guildId) && !settings.blacklistedGuilds.includes(guildId);
 }
 
+function statusFor(client, guildId, settings, row, now = Date.now()) {
+  const guild = client.guilds.cache.get(guildId);
+  if (!guild) return ['missing', 'A NEXA nincs a szerveren'];
+  if (guild.available === false) return ['unavailable', 'Discord átmenetileg nem elérhető'];
+  if ((settings.hiddenGuilds || []).includes(guildId)) return ['hidden', 'Elrejtett szerver'];
+  if ((settings.blacklistedGuilds || []).includes(guildId)) return ['blocked', 'Letiltott szerver'];
+  if (!row) return ['ready', 'Hirdethető'];
+  if (row.expires_at && new Date(row.expires_at).getTime() <= now) return ['expired', 'Lejárt meghívó'];
+  if (!inviteCode(`https://discord.gg/${row.invite_code}`)) return ['invalid', 'Hibás meghívókód'];
+  return ['live', 'Közzétéve'];
+}
+
+function searchKey(value) {
+  return String(value || '').normalize('NFKD').replace(/\p{M}/gu, '').toLocaleLowerCase('hu');
+}
+
 async function list(client) {
   if (!isPersistentStore()) return [];
   const settings = getOwnerSettings();
@@ -77,7 +93,7 @@ async function route(client, request, response, url, session, helpers) {
       if (action === 'remove') {
         await query('DELETE FROM nexabot_home_servers WHERE guild_id=$1', [id]);
       } else if (action === 'publish') {
-        if (!eligible(client, id, settings)) return fail(400, 'Ez a szerver nem jeleníthető meg nyilvánosan.');
+        if (!eligible(client, id, settings)) return fail(400, statusFor(client, id, settings, null)[1]);
         const code = inviteCode(String(form.get('invite') || '').trim());
         if (!code) return fail(400, 'Adj meg egy érvényes Discord-meghívólinket.');
         const invite = await client.fetchInvite(code).catch(() => null);
@@ -93,31 +109,67 @@ async function route(client, request, response, url, session, helpers) {
       return redirect(response, `${path}?saved=1`, null, 303);
     }
     if (request.method !== 'GET') return fail(405, 'Nem támogatott kérés.');
-    const guilds = [...client.guilds.cache.values()].filter((guild) => eligible(client, guild.id, settings))
-      .sort((a, b) => a.name.localeCompare(b.name, 'hu'));
-    const options = guilds.map((guild) => `<option value="${esc(guild.id)}">${esc(guild.name)}</option>`).join('');
+    const guilds = [...client.guilds.cache.values()].sort((a, b) => a.name.localeCompare(b.name, 'hu'));
     const rows = await query('SELECT guild_id, invite_code, expires_at FROM nexabot_home_servers ORDER BY published_at DESC,guild_id');
+    const byId = new Map(rows.map(row => [row.guild_id, row]));
+    const allIds = [...new Set([...guilds.map(guild => guild.id), ...byId.keys()])];
+    const entries = allIds.map(id => {
+      const guild = client.guilds.cache.get(id);
+      const row = byId.get(id);
+      const [state, label] = statusFor(client, id, settings, row);
+      return { id, guild, row, state, label, name: guild?.name || id };
+    });
+    const requested = String(url.searchParams.get('guild') || '');
+    const selected = entries.find(entry => entry.id === requested && eligible(client, entry.id, settings));
+    const q = String(url.searchParams.get('q') || '').slice(0,100);
+    const filter = ['all','live','ready','problem'].includes(url.searchParams.get('status')) ? url.searchParams.get('status') : 'all';
+    const liveCount = entries.filter(entry => entry.state === 'live').length;
+    const readyCount = entries.filter(entry => entry.state === 'ready').length;
+    const problemCount = entries.length - liveCount - readyCount;
+    const matches = entries.filter(entry => (!q || searchKey(entry.name + ' ' + entry.id).includes(searchKey(q)))
+      && (filter === 'all' || entry.state === filter || (filter === 'problem' && !['live','ready'].includes(entry.state))));
+    const options = guilds.filter(guild => eligible(client, guild.id, settings)).map(guild =>
+      `<option value="${esc(guild.id)}"${selected?.id === guild.id ? ' selected' : ''}>${esc(guild.name)}</option>`).join('');
     const csrf = `<input type="hidden" name="csrf" value="${esc(session.csrf)}">`;
-    const items = rows.map((row) => {
-      const guild = client.guilds.cache.get(row.guild_id);
-      const isVisible = eligible(client, row.guild_id, settings) && (!row.expires_at || new Date(row.expires_at).getTime() > Date.now());
-      return `<tr><td>${esc(guild?.name || row.guild_id)}</td><td><code>https://discord.gg/${esc(row.invite_code)}</code></td>
-        <td>${isVisible ? 'Megjelenik' : 'Inaktív'}</td><td><form method="post" action="${path}">${csrf}
-        <input type="hidden" name="guild" value="${esc(row.guild_id)}"><button class="btn secondary" type="submit" name="operation" value="remove">Levétel</button></form></td></tr>`;
+    const items = matches.map(entry => {
+      const { id, guild, row, state, label, name } = entry;
+      const manage = eligible(client, id, settings) ? `<a class="btn secondary" href="${path}?guild=${encodeURIComponent(id)}#promotion-form">${row ? 'Meghívó cseréje' : 'Hirdetés beállítása'}</a>` : '';
+      const remove = row ? `<form method="post" action="${path}">${csrf}<input type="hidden" name="guild" value="${esc(id)}"><button class="btn secondary" type="submit" name="operation" value="remove">Levétel</button></form>` : '';
+      const icon = guild?.iconURL?.({size:64});
+      return `<tr><td><div class="promotion-identity">${icon ? `<img src="${esc(icon)}" alt="" width="34" height="34" loading="lazy">` : ''}<div><strong>${esc(name)}</strong><small>${esc(id)}</small></div></div></td>
+        <td>${Number.isInteger(guild?.memberCount) ? guild.memberCount.toLocaleString('hu-HU') : '—'}</td>
+        <td><span class="promotion-status" data-state="${state}">${esc(label)}</span></td>
+        <td>${row ? `<code>https://discord.gg/${esc(row.invite_code)}</code><small>${row.expires_at ? esc(new Date(row.expires_at).toLocaleString('hu-HU',{timeZone:'Europe/Budapest'})) : 'Nincs lejárati dátum'}</small>` : '—'}</td>
+        <td><div class="promotion-actions">${manage}${remove || (!manage ? '—' : '')}</div></td></tr>`;
     }).join('');
-    return sendHtml(response, 200, layout(title, `<div class="page-head"><div><h1>${title}</h1></div>
+    return sendHtml(response, 200, layout(title, `<style>
+      .promotion-identity,.promotion-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+      .promotion-identity img{border-radius:9px;object-fit:cover}.promotion-identity small,.promotion-table td small{display:block;color:var(--muted);font-size:12px;overflow-wrap:anywhere}
+      .promotion-status{display:inline-block;padding:5px 9px;border-radius:8px;border:1px solid var(--line);font-size:12px;font-weight:600}
+      .promotion-status[data-state=live]{color:#79e3ab;background:#16352b}.promotion-status[data-state=ready]{color:#b4a1ff;background:#2c2347}
+      .promotion-status:not([data-state=live]):not([data-state=ready]){color:#ffbd8b;background:#402b2a}
+      .promotion-table td{vertical-align:middle}.promotion-table code{overflow-wrap:anywhere}.promotion-actions form{margin:0}
+      .promotion-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:16px}
+      .promotion-metrics>a{display:block;border:1px solid var(--line);border-radius:12px;padding:14px;text-decoration:none}
+      .promotion-metrics strong{display:block;font-size:26px}.promotion-metrics span{color:var(--muted)}
+      .promotion-filter{display:flex;gap:10px;flex-wrap:wrap;align-items:end;margin-bottom:12px}.promotion-filter label{flex:1;min-width:150px}
+      </style><div class="page-head"><div><h1>${title}</h1><p class="muted">Hirdetések, meghívók és szerverállapotok egy helyen.</p></div>
       <a class="btn secondary" href="/#featured-servers">Kezdőlap megnyitása</a></div>
       ${url.searchParams.get('saved') === '1' ? '<div class="notice">A hirdetési lista frissült.</div>' : ''}
-      <section class="card section"><h2>Szerver kiemelése</h2><form method="post" action="${path}">${csrf}
+      <div class="promotion-metrics">${[['all','Nyilvántartott',entries.length],['live','Közzétéve',liveCount],['ready','Hirdethető',readyCount],['problem','Figyelmet igényel',problemCount]].map(([key,label,count])=>`<a class="card" href="${path}?status=${key}"><strong>${count}</strong><span>${label}</span></a>`).join('')}</div>
+      <section class="card section" id="promotion-form"><h2>Szerver kiemelése</h2><form method="post" action="${path}">${csrf}
         <div class="field-grid"><label>Discord-szerver<select name="guild" required><option value="">Válassz szervert</option>${options}</select></label>
-        <label>Nyilvános Discord-meghívó<input name="invite" type="text" inputmode="url" maxlength="130" required placeholder="https://discord.gg/…"></label></div>
+        <label>Nyilvános Discord-meghívó<input name="invite" type="text" inputmode="url" maxlength="130" required placeholder="https://discord.gg/…" value="${selected?.row ? esc('https://discord.gg/'+selected.row.invite_code) : ''}"></label></div>
+        <p class="muted">A meghívót mentéskor ellenőrizzük a Discordon. Csak a kiválasztott szerverhez tartozó érvényes meghívó menthető.</p>
         <button class="btn" type="submit" name="operation" value="publish">Közzététel a kezdőlapon</button></form></section>
-      ${items ? `<section class="card section"><h2>Kijelölt szerverek</h2><div class="table-wrap"><table>
-        <thead><tr><th>Szerver</th><th>Meghívó</th><th>Állapot</th><th>Művelet</th></tr></thead><tbody>${items}</tbody></table></div></section>` : ''}`, session));
+      <section class="card section"><h2>Összes szerver állapota</h2>
+      <form class="promotion-filter" method="get" action="${path}"><label>Keresés név vagy ID alapján<input type="search" name="q" value="${esc(q)}" maxlength="100" placeholder="Szerver neve vagy azonosítója"></label><label>Állapot<select name="status">${[['all','Összes'],['live','Közzétéve'],['ready','Hirdethető'],['problem','Figyelmet igényel']].map(([key,label])=>`<option value="${key}"${filter===key?' selected':''}>${label}</option>`).join('')}</select></label><button class="btn secondary" type="submit">Szűrés</button><a class="btn secondary" href="${path}">Törlés</a></form>
+      <p class="muted">${matches.length} találat. A közzétett állapot a tárolt meghívó és a bot szervertagsága alapján értendő; a visszavont meghívó mentéskor ellenőrizhető újra.</p>
+      <div class="table-wrap"><table class="promotion-table"><thead><tr><th>Szerver</th><th>Tagok</th><th>Állapot</th><th>Meghívó / lejárat</th><th>Művelet</th></tr></thead><tbody>${items || '<tr><td colspan="5">Nincs találat.</td></tr>'}</tbody></table></div></section>`, session));
   } catch (error) {
     await recordError(error, { command: 'home_server_promotion', userId: session.user.id }).catch(() => null);
     return fail(503, 'A szerverhirdetések átmenetileg nem érhetők el.');
   }
 }
 
-module.exports = { carousel, list, route };
+module.exports = { carousel, list, route, statusFor, searchKey };
