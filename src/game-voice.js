@@ -440,4 +440,65 @@ async function openGame(ctx, gameId, { createChannel = createChannelOnce } = {})
   }
 }
 
-module.exports = { SCHEMA, GameVoiceError, context, getSettings, configure, listGames, saveGame, publishPanel, getPanelGameContext, openGame };
+const GAMING_COMMUNITY_ID = '1461695326409719966';
+
+// One administrator action provisions two persistent, role-restricted channels per selected role.
+async function provisionRolePairs(ctx, { categoryId, roleIds }) {
+  if (ctx.guild.id !== GAMING_COMMUNITY_ID) fail(403, 'This setup is only available in Gaming Community.', 'Ez a beállítás csak a Gaming Community szerveren használható.');
+  const ids = [...new Set(roleIds || [])];
+  if (!ids.length || ids.length > 10 || ids.some(id => !ID.test(id) || id === ctx.guild.id)) {
+    fail(400, 'Choose between 1 and 10 server roles.', 'Válassz 1–10 szerverrangot. Az @everyone rang nem használható.');
+  }
+  return withGuildLease(ctx, async (current, renew) => {
+    if (!current.canSetup) fail(403, 'Only the server owner or an administrator can create role rooms.', 'A rangokhoz tartozó csatornákat csak a szervertulajdonos vagy admin hozhatja létre.');
+    const { guild } = current;
+    if (current.settings && current.settings.category_id !== categoryId) {
+      fail(409, 'Use the existing game voice category or deliberately change it in /jatekvc beallitas.', 'Válaszd a már beállított játékos VC-kategóriát, vagy módosítsd külön a /jatekvc beallitas paranccsal.');
+    }
+    const location = await categoryAndBot(guild, categoryId);
+    const roles = [];
+    for (const id of ids) {
+      await renew();
+      const role = await guild.roles.fetch(id, { force: true });
+      if (!role || role.managed || role.id === guild.id) fail(400, 'Choose ordinary server roles, not managed integration roles.', 'Normál szerverrangokat válassz, ne bot- vagy integrációs rangot.');
+      roles.push(role);
+    }
+    const games = (await query('SELECT * FROM nexabot_game_voice_games WHERE guild_id=$1', [guild.id])).rows;
+    const plans = [];
+    const used = new Set(games.map(game => game.name.toLowerCase()));
+    for (const role of roles) {
+      const existing = games.filter(game => game.role_id === role.id);
+      if (existing.length > 1) fail(409, 'Multiple games already use this role. Resolve that in the existing game settings.', 'Egy kiválasztott ranghoz több játék van mentve. Előbb rendezd a meglévő játékbeállításokat.');
+      if (existing.length) { plans.push({ role, game: existing[0], existing: true }); continue; }
+      let name = safeName(role.name.trim().slice(0, 80), 80);
+      if (used.has(name.toLowerCase())) name = safeName(name.slice(0, 55) + ' (' + role.id + ')', 80);
+      if (used.has(name.toLowerCase())) fail(409, 'A saved game already uses this name.', 'Már van ilyen nevű mentett játék.');
+      used.add(name.toLowerCase());
+      plans.push({ role, game: { id: randomUUID(), name, role_id: role.id, first_name: name + ' 1', second_name: name + ' 2' }, existing: false });
+    }
+    if (games.length + plans.filter(plan => !plan.existing).length > MAX_GAMES) fail(409, 'At most 25 game role pairs can be stored.', 'Legfeljebb 25 játékos rangpár menthető összesen.');
+    if (!current.settings) {
+      await renew();
+      current.settings = (await query('INSERT INTO nexabot_game_voice_settings(guild_id,category_id) VALUES($1,$2) RETURNING *', [guild.id, categoryId])).rows[0];
+    }
+    const results = [];
+    for (const plan of plans) {
+      let game = plan.game;
+      try {
+        await renew();
+        if (!plan.existing) {
+          game = (await query('INSERT INTO nexabot_game_voice_games(id,guild_id,name,role_id,first_name,second_name) VALUES($1,$2,$3,$4,$5,$6) RETURNING *', [game.id, guild.id, game.name, game.role_id, game.first_name, game.second_name])).rows[0];
+        }
+        const first = await openSlot(current, game, 1, location, renew, createChannelOnce);
+        const second = await openSlot(current, game, 2, location, renew, createChannelOnce);
+        results.push({ roleId: plan.role.id, channels: [first, second] });
+      } catch (error) {
+        await recordError(error, { command: 'game_voice_role_pairs', guildId: guild.id, userId: current.member.id }).catch(() => null);
+        results.push({ roleId: plan.role.id, error: error.hungarian || 'A létrehozás nem fejeződött be. Ismételd meg a parancsot; a mentett csatornák megmaradnak.' });
+      }
+    }
+    return results;
+  });
+}
+
+module.exports = { SCHEMA, GameVoiceError, context, getSettings, configure, listGames, saveGame, publishPanel, getPanelGameContext, openGame, provisionRolePairs, GAMING_COMMUNITY_ID };
