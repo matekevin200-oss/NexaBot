@@ -16,7 +16,7 @@ const PICKER = /^game_voice:open:([0-9]{16,22}):([0-9]{16,22}):([0-9a-z]{6,9}):(
 const SETUP_CONTROL = /^game_voice:setup:(category|admin|clear|add|save|panel|edit|save-[0-9a-f-]{36}|bulk(?:select|save|cancel)-[0-9a-f]{16}-[0-9a-z]{1,6}):([0-9a-z]{6,9}):([A-Za-z0-9_-]{22})$/;
 const GAME_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const COLOR = 0x6d63ed;
-const pickerKey = process.env.SESSION_SECRET || randomBytes(32);
+const pickerKey = process.env.SESSION_SECRET || process.env.DISCORD_TOKEN || randomBytes(32);
 const english = value => ({ 'en-US': value, 'en-GB': value });
 const bulkDrafts = new Map();
 const BULK_DRAFT_MS = 10 * 60 * 1000;
@@ -74,7 +74,7 @@ async function syncGuildCommand(guild) {
 
 function panelPayload(t, temporary = false) {
   const embed = new EmbedBuilder().setColor(COLOR).setTitle(t('Game voice rooms', 'Játékos hangcsatornák'))
-    .setDescription(temporary ? t('Choose a game to create one private voice room at a time (maximum two per game). Empty rooms are deleted after 10 minutes. Only the matching role can use them.', 'Válassz játékot egy privát hangcsatorna létrehozásához (játékonként maximum kettő). Az üres csatornák 10 perc után törlődnek. Csak a megfelelő játékosrang használhatja őket.') : t('Choose a game to create or open its two permanent voice rooms.', 'Válassz játékot a két állandó hangcsatornája létrehozásához vagy megnyitásához.'));
+    .setDescription(temporary ? t('Choose a game to create one private voice room at a time (maximum two per game). A further click removes one empty room. Empty rooms are deleted after 10 minutes. Only the matching role can use them.', 'Válassz játékot egy privát hangcsatorna létrehozásához (játékonként maximum kettő). Ha már kettő van, újabb választással egy üres szobát törölhetsz. Az üres csatornák 10 perc után törlődnek. Csak a megfelelő játékosrang használhatja őket.') : t('Choose a game to create or open its two permanent voice rooms.', 'Válassz játékot a két állandó hangcsatornája létrehozásához vagy megnyitásához.'));
   const row = new ActionRowBuilder().addComponents(new ButtonBuilder()
     .setCustomId(CHOOSE).setStyle(ButtonStyle.Primary).setLabel(t('Choose a game', 'Játék kiválasztása')));
   return { embeds: [embed], components: [row], allowedMentions: { parse: [] } };
@@ -241,7 +241,7 @@ function bulkRolePicker(interaction, categoryId, roleIds = [], panelChannelId = 
 
 async function handleBulkDraft(store, interaction, action, t, message) {
   const [kind, id, revision] = action.split('-');
-  const draft = bulkDrafts.get(id);
+  const draft = store.loadDraft ? await store.loadDraft(id) : bulkDrafts.get(id);
   if (interaction.guildId !== GAMING_COMMUNITY_ID || !draft || draft.expiresAt <= Date.now() ||
       draft.guildId !== interaction.guildId || draft.userId !== interaction.user.id ||
       draft.channelId !== channelOf(interaction) || (draft.messageId && draft.messageId !== interaction.message?.id) ||
@@ -255,11 +255,16 @@ async function handleBulkDraft(store, interaction, action, t, message) {
     if (ids.length > 10 || ids.some(roleId => !/^\d{16,22}$/.test(roleId) || roleId === interaction.guildId)) {
       return interaction.reply(message('Legfeljebb 10 normál rangot válassz. Az @everyone nem használható.'));
     }
+    const previousVersion = draft.version;
     draft.roleIds = ids;
     draft.version++;
+    if (store.advanceDraft && !await store.advanceDraft(draft, previousVersion)) return interaction.reply(message('A kiválasztás már megváltozott. Használd az aktuális menüt.'));
     return interaction.update(bulkDraftPayload(interaction, draft));
   }
   if (kind === 'bulkcancel' && interaction.isButton()) {
+    draft.busy = true;
+    if (store.advanceDraft && !await store.advanceDraft(draft, draft.version)) return interaction.reply(message('A kiválasztás már megváltozott.'));
+    if (store.deleteDraft) await store.deleteDraft(id);
     bulkDrafts.delete(id);
     return interaction.update({ content: 'A rangok kiválasztása megszakítva. Semmit nem mentettem.', components: [], allowedMentions: { parse: [] } });
   }
@@ -269,9 +274,11 @@ async function handleBulkDraft(store, interaction, action, t, message) {
   draft.busy = true;
   await interaction.deferUpdate();
   try {
+    if (store.advanceDraft && !await store.advanceDraft(draft, draft.version)) return interaction.followUp(message('A kiválasztás már megváltozott vagy mentés alatt áll.'));
     await commandAccess(interaction);
     const ctx = await store.context(interaction.guild, interaction.user.id);
     if (!ctx.canSetup) {
+      if (store.deleteDraft) await store.deleteDraft(id);
       bulkDrafts.delete(id);
       return await interaction.editReply({ content: 'Ehhez szervertulajdonosi vagy adminisztrátori jogosultság szükséges.', components: [] });
     }
@@ -291,10 +298,12 @@ async function handleBulkDraft(store, interaction, action, t, message) {
         panelNote = '\n\n⚠️ A rangok mentve, de a panel kihelyezése sikertelen: ' + gameVoiceError(error, t) + ' Használd a /jatekvc panel parancsot.';
       }
     } else if (draft.panelChannelId) panelNote = '\n\n⚠️ A panel nem került ki, mert nem sikerült minden rangot menteni.';
+    if (store.deleteDraft) await store.deleteDraft(id);
     bulkDrafts.delete(id);
     return await interaction.editReply({ content: '**Játékos VC-k: ' + success + '/' + results.length + ' rang mentve**\n' + lines.join('\n') + panelNote, components: [], allowedMentions: { parse: [] } });
   } catch (error) {
     bulkDrafts.delete(id);
+    if (store.deleteDraft) await store.deleteDraft(id).catch(() => null);
     if (!error.status) await recordError(error, { command: 'game_voice_role_pairs', guildId: interaction.guildId, userId: interaction.user.id }).catch(() => null);
     return interaction.editReply({ content: gameVoiceError(error, t), components: [], allowedMentions: { parse: [] } });
   }
@@ -451,7 +460,13 @@ async function handleInteraction(interaction) {
         let roleIds;
         try { roleIds = resolveRoleInput(options.getString('rangok', true), await interaction.guild.roles.fetch(), interaction.guildId); }
         catch (error) { return reply(error.message); }
-        return interaction.editReply(bulkRolePicker(interaction, category.id, roleIds, panelChannel.id));
+        const payload = bulkRolePicker(interaction, category.id, roleIds, panelChannel.id);
+        const draftId = SETUP_CONTROL.exec(payload.components[0].components[0].data.custom_id)?.[1]?.split('-')[1];
+        const draft = bulkDrafts.get(draftId);
+        if (!draft) throw Error('Game voice setup draft missing');
+        await store.saveDraft(draft);
+        bulkDrafts.delete(draftId);
+        return interaction.editReply(payload);
       }
       case 'beallitas': {
         const category = options.getChannel('kategoria');
