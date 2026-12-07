@@ -492,7 +492,22 @@ async function openOneGamingRoom(current, game, location, renew, createChannel) 
     }
     existing.push(channel);
   }
-  if (!available.length) return { game, channels: existing, created: false };
+  if (!available.length) {
+    // At the two-room limit a further click removes one empty room, newest slot first.
+    // Never delete an occupied room, or a room moved out of the configured category.
+    for (const candidate of [...existing].reverse()) {
+      if (candidate.parentId !== location.category.id || voiceOccupied(guild, candidate.id)) continue;
+      await renew();
+      const channel = await trackedVoice(guild, candidate.id);
+      if (!channel || channel.parentId !== location.category.id || voiceOccupied(guild, candidate.id)) continue;
+      try { await channel.delete('NEXA game voice: empty room removed by player request'); }
+      catch (error) { if (Number(error.code) !== 10003) throw error; }
+      await clearTrackedSlot(guild.id, channel.id);
+      await recordAudit('game_voice_empty_deleted_by_player', { guildId: guild.id, actorId: current.member.id, targetId: channel.id }).catch(() => null);
+      return { game, channels: existing.filter(room => room.id !== channel.id), created: false, deleted: true };
+    }
+    return { game, channels: existing, created: false, deleted: false };
+  }
   const channel = await openSlot(current, game, available[0], location, renew, createChannel);
   return { game, channels: [channel], created: true };
 }
