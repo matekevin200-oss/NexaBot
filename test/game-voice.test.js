@@ -31,4 +31,27 @@ assert.ok(read('src/config.js').includes("require('./game-voice').SCHEMA"));
 assert.ok(order.includes('src/game-voice.js') && order.includes('src/game-voice-discord.js'));
 
 
+const gamingCommand = gameVoiceModule.buildCommand({ guild: true, gamingCommunity: true }).toJSON();
+assert.ok(!gameVoiceCommands.options.some(option => option.name === 'letrehozas'), 'bulk creation is not global');
+assert.ok(!gameVoiceModule.buildCommand({ guild: true }).toJSON().options.some(option => option.name === 'letrehozas'), 'other guilds do not get bulk creation');
+const gamingBulk = gamingCommand.options.find(option => option.name === 'letrehozas');
+assert.ok(gamingBulk.options[0].required && gamingBulk.options[0].name === 'kategoria');
+assert.equal(gamingBulk.options[1].name, 'azonnal');
+const gamingPicker = gameVoiceModule.bulkRolePicker({ ...gameVoiceInteraction, guildId: '1461695326409719966' }, '123456789012345679').components[0].toJSON().components[0];
+assert.equal(gamingPicker.min_values, 1);
+assert.equal(gamingPicker.max_values, 10);
+assert.ok(gamingPicker.custom_id.length <= 100 && gamingPicker.custom_id.startsWith('game_voice:setup:bulk-0-'));
+const voiceStore = require('../src/game-voice.js');
+assert.equal(voiceStore.GAMING_COMMUNITY_ID, '1461695326409719966');
+const role = '123456789012345681', managerRole = '123456789012345682', botId = '123456789012345683';
+const ctxWith = { guild: { id: voiceStore.GAMING_COMMUNITY_ID }, manages: false, member: { roles: { cache: new Map([[role, {}]]) } } };
+const ctxWithout = { ...ctxWith, manages: true, member: { roles: { cache: new Map([[managerRole, {}]]) } } };
+assert.equal(voiceStore.accessToGame(ctxWith, { role_id: role }), true);
+assert.equal(voiceStore.accessToGame(ctxWithout, { role_id: role }), false, 'manager role does not bypass the player panel');
+const permissions = voiceStore.overwrites(voiceStore.GAMING_COMMUNITY_ID, botId, role, managerRole);
+assert.deepEqual(permissions.map(item => item.id), [voiceStore.GAMING_COMMUNITY_ID, role, botId]);
+const { PermissionFlagsBits } = require('discord.js');
+assert.ok(permissions[0].deny.includes(PermissionFlagsBits.ViewChannel) && permissions[0].deny.includes(PermissionFlagsBits.Connect));
+assert.ok(permissions[1].allow.includes(PermissionFlagsBits.ViewChannel) && permissions[1].allow.includes(PermissionFlagsBits.Connect));
+
 console.log('Game voice panel checks passed.');
