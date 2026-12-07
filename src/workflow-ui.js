@@ -5,6 +5,9 @@ function ticketOptionsFromForm(form,current={},validRole=()=>null) {
   return ticketOptions({
     maxOpenPerUser:form.get('ticket_max_open'),
     panelChannelTypes:current.panelChannelTypes,
+    openingTitle:form.has('ticket_opening_present')?form.get('ticket_opening_title'):current.openingTitle,
+    openingText:form.has('ticket_opening_present')?form.get('ticket_opening_text'):current.openingText,
+    openingProfile:form.has('ticket_opening_present')?form.has('ticket_opening_profile'):current.openingProfile,
     allowCreatorClose:form.has('ticket_creator_close'),allowCreatorReopen:form.has('ticket_creator_reopen'),
     requireCloseReason:form.has('ticket_require_reason'),transcriptOnClose:form.has('ticket_transcript'),ratingEnabled:form.has('ticket_rating'),
     agentRoleIds:form.getAll('ticket_agent_roles').map(validRole).filter(Boolean),customTypes:parse(form.get('ticket_custom_types'),['key','label']),
