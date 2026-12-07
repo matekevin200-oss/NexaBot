@@ -114,6 +114,32 @@ assert.ok(voiceStore.SCHEMA.includes('nexabot_game_voice_drafts'));
 assert.ok(read('src/game-voice-discord.js').includes('await store.saveDraft(draft)'));
 assert.ok(read('src/game-voice-discord.js').includes('await interaction.deleteReply().catch(() => null)'));
 
+function verifyBranding() {
+  const vm=require('node:vm');
+  const branding={primary:'#7c3aed',accent:'#c084fc',logoUrl:'https://example.com/logo.png',ticketImageUrl:'https://example.com/ticket.png'};
+  const mod={exports:{}};
+  let v2=false;
+  vm.runInNewContext(read('src/panels.js'),{module:mod,require:name=>
+    name==='./config'?{getGuildConfig:()=>({branding})}:
+    name==='./next-design'?{get:()=>({componentsV2:v2})}:require(name)});
+  const classic=mod.exports.ticketPanel('Test','hu',['support'],{},[],voiceStore.GAMING_COMMUNITY_ID);
+  const embed=classic.embeds[0].toJSON();
+  assert.equal(embed.color,0x7c3aed);
+  assert.equal(embed.thumbnail.url,branding.logoUrl);
+  assert.equal(embed.image.url,branding.ticketImageUrl);
+  v2=true;
+  const modern=mod.exports.ticketPanel('Test','hu',['support'],{},[],voiceStore.GAMING_COMMUNITY_ID);
+  const container=modern.components[0].toJSON();
+  assert.equal(container.accent_color,0x7c3aed);
+  assert.ok(container.components.some(component=>component.type===12&&component.items[0].media.url===branding.ticketImageUrl));
+  const game=gameVoiceModule.panelPayload(gameVoiceHu,true,branding).embeds[0].toJSON();
+  assert.equal(game.color,0x7c3aed);
+  assert.equal(game.thumbnail.url,branding.logoUrl);
+  assert.ok(read('src/dashboard.js').includes('syncBrandingPanels(guild, config, client.user)'));
+  assert.ok(read('src/index.js').includes('Gaming Community arculat szinkron'));
+}
+verifyBranding();
+
 async function verifyPublicChoice() {
   const vm = require('node:vm');
   const mod = {exports:{}};
