@@ -121,7 +121,7 @@ function verifyBranding() {
   let v2=false;
   vm.runInNewContext(read('src/panels.js'),{module:mod,require:name=>
     name==='./config'?{getGuildConfig:()=>({branding})}:
-    name==='./next-design'?{get:()=>({componentsV2:v2})}:require(name)});
+    name==='./next-design'?{get:()=>({componentsV2:v2})}:name==='./constants'?require('../src/constants'):require(name)});
   const classic=mod.exports.ticketPanel('Test','hu',['support'],{},[],voiceStore.GAMING_COMMUNITY_ID);
   const embed=classic.embeds[0].toJSON();
   assert.equal(embed.color,0x7c3aed);
