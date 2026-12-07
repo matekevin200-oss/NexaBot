@@ -26,9 +26,8 @@ function buildCommand({ guild = false, gamingCommunity = false } = {}) {
     .setDescriptionLocalizations(english('Permanent game voice channels and roles.'));
   if (!guild) command.setContexts(InteractionContextType.Guild);
   if (guild && gamingCommunity) command.addSubcommand(sub => sub.setName('letrehozas')
-    .setDescription('1–10 rang kiválasztása, rangonként két állandó hangcsatorna létrehozása.')
-    .addChannelOption(option => option.setName('kategoria').setDescription('A hangcsatornák kategóriája').setRequired(true).addChannelTypes(ChannelType.GuildCategory))
-    .addBooleanOption(option => option.setName('azonnal').setDescription('Igen: azonnal létrejönnek; nem: a játékos a panelen nyitja meg őket.')));
+    .setDescription('1–10 rang mentése a játékospanelhez; a VC-k csak kérésre jönnek létre.')
+    .addChannelOption(option => option.setName('kategoria').setDescription('A hangcsatornák kategóriája').setRequired(true).addChannelTypes(ChannelType.GuildCategory)));
   return command
     .addSubcommand(sub => sub.setName('beallitas').setNameLocalizations(null)
       .setDescription('A játékhangcsatornák vezetett beállítása.')
@@ -69,9 +68,9 @@ async function syncGuildCommand(guild) {
   return command;
 }
 
-function panelPayload(t) {
+function panelPayload(t, temporary = false) {
   const embed = new EmbedBuilder().setColor(COLOR).setTitle(t('Game voice rooms', 'Játékos hangcsatornák'))
-    .setDescription(t('Choose a game to create or open its two permanent voice rooms.', 'Válassz játékot a két állandó hangcsatornája létrehozásához vagy megnyitásához.'));
+    .setDescription(temporary ? t('Choose a game to open two private voice rooms. Empty rooms are deleted after 10 minutes. Only players with the matching role can open them.', 'Válassz játékot a két privát hangcsatorna létrehozásához. Az üres csatornák 10 perc után törlődnek. Csak a megfelelő játékosrang használhatja őket.') : t('Choose a game to create or open its two permanent voice rooms.', 'Válassz játékot a két állandó hangcsatornája létrehozásához vagy megnyitásához.'));
   const row = new ActionRowBuilder().addComponents(new ButtonBuilder()
     .setCustomId(CHOOSE).setStyle(ButtonStyle.Primary).setLabel(t('Choose a game', 'Játék kiválasztása')));
   return { embeds: [embed], components: [row], allowedMentions: { parse: [] } };
@@ -184,10 +183,10 @@ async function setupView(store, interaction, ctx, t, notice = '') {
   return { content: notice, embeds: [embed], components: rows, allowedMentions: { parse: [] } };
 }
 
-function bulkRolePicker(interaction, categoryId, createNow = false) {
-  const menu = new RoleSelectMenuBuilder().setCustomId(setupId(interaction, 'bulk-' + (createNow ? '1' : '0') + '-' + categoryId))
+function bulkRolePicker(interaction, categoryId) {
+  const menu = new RoleSelectMenuBuilder().setCustomId(setupId(interaction, 'bulk-0-' + categoryId))
     .setPlaceholder('Válassz 1–10 játékosrangot').setMinValues(1).setMaxValues(10);
-  return { content: 'Válassz legfeljebb 10 rangot. ' + (createNow ? 'A NEXA azonnal létrehozza mindegyikhez a két privát VC-t.' : 'A játékosok csak a saját rangjukhoz tartozó két privát VC-t hozhatják létre a játékospanelen.') + ' A mentett csatornákat újrahasználja.', components: [new ActionRowBuilder().addComponents(menu)], allowedMentions: { parse: [] } };
+  return { content: 'Válassz legfeljebb 10 rangot. Most csak a rangok mentése történik. A játékosok a panelen hozhatják létre a saját rangjuk két privát VC-jét. Az üres csatornák 10 perc után törlődnek.', components: [new ActionRowBuilder().addComponents(menu)], allowedMentions: { parse: [] } };
 }
 
 function newGameModal(interaction, t, game = null) {
@@ -237,8 +236,8 @@ async function handleSetup(store, interaction, t) {
       const ctx = await store.context(interaction.guild, interaction.user.id);
       if (!ctx.canSetup) return await interaction.editReply({ content: 'Ehhez szervertulajdonosi vagy adminisztrátori jogosultság szükséges.', components: [] });
       await interaction.editReply({ content: 'A kiválasztott rangok hangcsatornáinak létrehozása folyamatban van…', components: [] });
-      const [, mode, categoryId] = action.split('-');
-      const results = await store.provisionRolePairs(ctx, { categoryId, roleIds: interaction.values, createNow: mode === '1' });
+      const [, , categoryId] = action.split('-');
+      const results = await store.provisionRolePairs(ctx, { categoryId, roleIds: interaction.values });
       const lines = results.map(result => result.error
         ? `⚠️ <@&${result.roleId}> — ${result.error}`
         : `✅ <@&${result.roleId}> — ${result.configured ? 'Panelről létrehozható' : result.channels.map(channel => '<#' + channel.id + '>').join(' · ')}`);
@@ -290,7 +289,7 @@ async function handleSetup(store, interaction, t) {
         ? t(`Updated **${escapeMarkdown(game.name)}**.`, `**${escapeMarkdown(game.name)}** módosítva.`)
         : t(`Added **${escapeMarkdown(game.name)}**.`, `**${escapeMarkdown(game.name)}** hozzáadva.`);
     } else {
-      const posted = await store.publishPanel(ctx, { id: panel }, panelPayload(t));
+      const posted = await store.publishPanel(ctx, { id: panel }, panelPayload(t, interaction.guildId === GAMING_COMMUNITY_ID));
       ctx.settings = { ...ctx.settings, panel_channel_id: panel, panel_message_id: posted.id };
       notice = t(`Panel published in <#${panel}>.`, `A panel megjelent itt: <#${panel}>.`);
     }
@@ -351,7 +350,7 @@ async function handleInteraction(interaction) {
       case 'letrehozas': {
         if (interaction.guildId !== GAMING_COMMUNITY_ID || !ctx.canSetup) return reply('Ez a funkció csak a Gaming Community szerver adminisztrátorainak elérhető.');
         const category = options.getChannel('kategoria', true);
-        return interaction.editReply(bulkRolePicker(interaction, category.id, options.getBoolean('azonnal') === true));
+        return interaction.editReply(bulkRolePicker(interaction, category.id));
       }
       case 'beallitas': {
         const category = options.getChannel('kategoria');
@@ -377,7 +376,7 @@ async function handleInteraction(interaction) {
       }
       case 'panel': {
         const channel = options.getChannel('csatorna', true);
-        const message = await store.publishPanel(ctx, channel, panelPayload(t));
+        const message = await store.publishPanel(ctx, channel, panelPayload(t, interaction.guildId === GAMING_COMMUNITY_ID));
         return reply(t(`Game panel published in <#${channel.id}>. ${message.url || ''}`, `A játékpanel megjelent itt: <#${channel.id}>. ${message.url || ''}`).trim());
       }
       case 'lista': {
