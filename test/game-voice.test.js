@@ -38,9 +38,9 @@ const gamingBulk = gamingCommand.options.find(option => option.name === 'letreho
 assert.ok(gamingBulk.options[0].required && gamingBulk.options[0].name === 'kategoria');
 assert.deepEqual(gamingBulk.options.map(option => option.name), ['kategoria'], 'setup cannot create rooms immediately');
 const gamingPicker = gameVoiceModule.bulkRolePicker({ ...gameVoiceInteraction, guildId: '1461695326409719966' }, '123456789012345679').components[0].toJSON().components[0];
-assert.equal(gamingPicker.min_values, 1);
+assert.equal(gamingPicker.min_values, 0);
 assert.equal(gamingPicker.max_values, 10);
-assert.ok(gamingPicker.custom_id.length <= 100 && gamingPicker.custom_id.startsWith('game_voice:setup:bulk-0-'));
+assert.ok(gamingPicker.custom_id.length <= 100 && gamingPicker.custom_id.startsWith('game_voice:setup:bulkselect-'));
 const voiceStore = require('../src/game-voice.js');
 assert.equal(voiceStore.GAMING_COMMUNITY_ID, '1461695326409719966');
 const role = '123456789012345681', managerRole = '123456789012345682', botId = '123456789012345683';
@@ -68,4 +68,42 @@ const temporaryPanel = gameVoiceModule.panelPayload(gameVoiceHu, true).embeds[0]
 assert.ok(temporaryPanel.description.includes('10 perc'));
 assert.ok(!read('src/game-voice.js').split('async function provisionRolePairs')[1].split('const EMPTY_VOICE_MS')[0].includes('await openSlot('), 'role setup does not create channels');
 
-console.log('Game voice panel checks passed.');
+async function verifyBulkConfirmation() {
+  const interaction = { ...gameVoiceInteraction, guildId: voiceStore.GAMING_COMMUNITY_ID };
+  const draft = gameVoiceModule.bulkRolePicker(interaction, interaction.channelId);
+  const controls = payload => payload.components.flatMap(row => row.toJSON().components);
+  let rows = controls(draft);
+  assert.equal(rows[1].label, 'Rangok mentése');
+  assert.equal(rows[1].disabled, true, 'empty draft cannot be saved');
+  assert.equal(rows[2].label, 'Mégse');
+  let updates = [], replies = [], writes = 0;
+  const store = { provisionRolePairs() { writes++; throw Error('Must not save on selection or cancellation'); } };
+  const base = { ...interaction, guild: { id: interaction.guildId }, client: { user: { id: botId } },
+    message: { id: '123456789012345690', author: { id: botId }, channelId: interaction.channelId, guildId: interaction.guildId },
+    update: async payload => { updates.push(payload); }, reply: async payload => { replies.push(payload); } };
+  const select = (customId, values) => gameVoiceModule.handleSetup(store, { ...base, customId, values,
+    isRoleSelectMenu: () => true, isButton: () => false }, gameVoiceHu);
+  const button = customId => gameVoiceModule.handleSetup(store, { ...base, customId,
+    isRoleSelectMenu: () => false, isButton: () => true }, gameVoiceHu);
+  const staleSave = rows[1].custom_id;
+  await select(rows[0].custom_id, [role, managerRole]);
+  rows = controls(updates.at(-1));
+  assert.equal(rows[1].disabled, false);
+  assert.deepEqual(rows[0].default_values.map(item => item.id), [role, managerRole]);
+  assert.equal(writes, 0);
+  await button(staleSave);
+  assert.equal(replies.length, 1, 'stale controls cannot save a newer draft');
+  await select(rows[0].custom_id, [role]);
+  rows = controls(updates.at(-1));
+  assert.deepEqual(rows[0].default_values.map(item => item.id), [role]);
+  assert.equal(writes, 0);
+  await select(rows[0].custom_id, []);
+  rows = controls(updates.at(-1));
+  assert.equal(rows[1].disabled, true, 'clearing selection disables saving again');
+  await button(rows[2].custom_id);
+  assert.equal(updates.at(-1).components.length, 0);
+  assert.equal(writes, 0);
+  await button(rows[1].custom_id);
+  assert.equal(replies.length, 2, 'cancelled draft cannot be saved');
+}
+verifyBulkConfirmation().then(() => console.log('Game voice panel checks passed.')).catch(error => { console.error(error); process.exitCode = 1; });
