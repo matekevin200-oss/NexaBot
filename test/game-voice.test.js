@@ -67,6 +67,19 @@ assert.equal(voiceStore.nextEmptySince(null, false, t0 + 700000), t0 + 700000, '
 assert.ok(read('src/index.js').includes("require('./game-voice').startCleanup(readyClient)"));
 const temporaryPanel = gameVoiceModule.panelPayload(gameVoiceHu, true).embeds[0].toJSON();
 assert.ok(temporaryPanel.description.includes('10 perc'));
+const publicGames = [
+  { id: '12345678-1234-4123-8123-123456789012', name: 'Minecraft', role_id: role },
+  { id: '12345678-1234-4123-8123-123456789013', name: 'Roblox', role_id: managerRole }
+];
+const publicPayload = gameVoiceModule.panelPayload(gameVoiceHu, true, publicGames);
+const publicSelect = publicPayload.components[0].toJSON().components[0];
+assert.equal(publicSelect.custom_id, 'game_voice:public_choose');
+assert.equal(publicSelect.min_values, 1);
+assert.equal(publicSelect.max_values, 1);
+assert.deepEqual(publicSelect.options.map(option => option.value), publicGames.map(game => game.id));
+assert.ok(!publicPayload.content);
+assert.ok(read('src/game-voice-discord.js').includes('await interaction.deferUpdate();'));
+assert.ok(read('src/game-voice-discord.js').includes('if (!games.some(game => String(game.id) === gameId)) return;'));
 assert.ok(!read('src/game-voice.js').split('async function provisionRolePairs')[1].split('const EMPTY_VOICE_MS')[0].includes('await openSlot('), 'role setup does not create channels');
 
 const availableRoles = new Map([
@@ -102,6 +115,31 @@ assert.ok(temporaryPanel.description.includes('egy üres szobát törölhetsz'))
 assert.ok(voiceStore.SCHEMA.includes('nexabot_game_voice_drafts'));
 assert.ok(read('src/game-voice-discord.js').includes('await store.saveDraft(draft)'));
 assert.ok(read('src/game-voice-discord.js').includes('await interaction.deleteReply().catch(() => null)'));
+
+async function verifyPublicChoice() {
+  const vm = require('node:vm');
+  const mod = {exports:{}};
+  vm.runInNewContext(read('src/game-voice-discord.js'), { module:mod, process, Buffer, require: name =>
+    name === './i18n' ? { localeFor: () => 'hu' } :
+    name === './telemetry' ? { recordError: async () => {} } :
+    name === './platform-moderation' ? { commandAccess: async () => {} } : require(name) });
+  let allowed = [publicGames[0]], opened = [], acknowledgements = 0, replies = 0;
+  const store = { context: async () => ({}), getPanelGameContext: async () => allowed,
+    openGame: async (_ctx,id) => opened.push(id) };
+  const id = voiceStore.GAMING_COMMUNITY_ID;
+  const base = { guildId:id, guild:{id}, user:{id:role}, channelId:'123456789012345690',
+    client:{user:{id:botId}}, message:{id:'123456789012345691', author:{id:botId}},
+    deferUpdate:async () => {acknowledgements++;}, reply:async () => {replies++;}, followUp:async () => {replies++;} };
+  await mod.exports.handlePublicChoice(store,{...base,values:[publicGames[1].id]});
+  assert.equal(opened.length,0);
+  await mod.exports.handlePublicChoice(store,{...base,values:[publicGames[0].id]});
+  assert.deepEqual(opened,[publicGames[0].id]);
+  allowed = [];
+  await mod.exports.handlePublicChoice(store,{...base,values:[publicGames[0].id]});
+  assert.equal(opened.length,1);
+  assert.equal(acknowledgements,3);
+  assert.equal(replies,0,'no private or public response to a selection');
+}
 
 async function verifySingleCreation() {
   const discord = require('discord.js');
@@ -202,4 +240,4 @@ async function verifyBulkConfirmation() {
   await button(rows[1].custom_id);
   assert.equal(replies.length, 2, 'cancelled draft cannot be saved');
 }
-verifySingleCreation().then(verifyBulkConfirmation).then(() => console.log('Game voice panel checks passed.')).catch(error => { console.error(error); process.exitCode = 1; });
+verifyPublicChoice().then(verifySingleCreation).then(verifyBulkConfirmation).then(() => console.log('Game voice panel checks passed.')).catch(error => { console.error(error); process.exitCode = 1; });
