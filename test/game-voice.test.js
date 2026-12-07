@@ -163,6 +163,31 @@ function verifySharedTicketBanner() {
  assert.ok(read('src/dashboard.js').includes('syncAllTicketMessages(client,guild.id)'));
 }
 verifySharedTicketBanner();
+function verifyAnnouncementAppearance(){
+ const vm=require('node:vm'),mod={exports:{}};
+ const branding={primary:'#8000ff',announcementColor:'#7c3aed',announcementImageUrl:'https://example.com/announcement.png',announcementFooter:'Gaming Community Staff',announcementProfile:true,announcementTimestamp:true};
+ vm.runInNewContext(read('src/community.js'),{module:mod,URL,require:name=>name==='./config'?{getGuildConfig:()=>({branding})}:name==='./constants'?require('../src/constants'):name==='./utils'?{}:require(name)});
+ const guild={id:voiceStore.GAMING_COMMUNITY_ID,name:'Gaming Community'},user={id:role,username:'Test',globalName:'Test author',displayAvatarURL:()=> 'https://cdn.discordapp.com/avatars/'+role+'/abc.png'};
+ const payload=mod.exports.announcementPayload(guild,user,{title:'Bejelentés',text:'Szöveg'});
+ const embed=payload.embeds[0].toJSON();
+ assert.equal(embed.color,0x7c3aed);
+ assert.equal(embed.image.url,branding.announcementImageUrl);
+ assert.equal(embed.author.name,user.globalName);
+ assert.equal(embed.author.icon_url,user.displayAvatarURL());
+ assert.equal(embed.thumbnail.url,user.displayAvatarURL());
+ assert.equal(embed.footer.text,branding.announcementFooter);
+ assert.ok(embed.timestamp);
+ assert.equal(payload.allowedMentions.parse.length,0);
+ const override=mod.exports.announcementPayload(guild,user,{title:'Másik',text:'Szöveg',image:'https://example.com/override.png',color:'#123456',timestamp:false}).embeds[0].toJSON();
+ assert.equal(override.image.url,'https://example.com/override.png');
+ assert.equal(override.color,0x123456);
+ assert.equal(override.timestamp,undefined);
+ branding.announcementProfile=false;
+ assert.equal(mod.exports.announcementPayload(guild,user,{text:'Szöveg'}).embeds[0].toJSON().author,undefined);
+ assert.ok(read('src/dashboard.js').includes('id="announcements"'));
+ assert.ok(read('src/dashboard.js').includes('id="ticket-opening"'));
+}
+verifyAnnouncementAppearance();
 async function verifyTicketOpening() {
  const vm=require('node:vm'),mod={exports:{}};
  const branding={ticketImageUrl:'https://example.com/banner.png'};
