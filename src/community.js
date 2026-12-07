@@ -337,7 +337,7 @@ function rolePanel(guild, roleIds, type = 'select', copy = {}) {
   const embed = baseEmbed(
     title,
     [description, instructions, closing].filter(Boolean).join('\n\n'),
-    COLORS.primary
+    getGuildConfig(guild.id).branding.primary
   );
   if (entries.length) {
     embed.addFields({
@@ -557,12 +557,12 @@ async function handleCommunityCommand(interaction) {
     const message = await interaction.channel.send(payload);
     if (reactionRoles.length) {
       for (const item of reactionRoles) await message.react(item.emoji);
-      await dbQuery(
-        `INSERT INTO nexabot_role_panels (guild_id, channel_id, message_id, panel_type, roles)
-         VALUES ($1, $2, $3, 'reaction', $4::jsonb) ON CONFLICT (message_id) DO UPDATE SET roles = EXCLUDED.roles`,
-        [interaction.guildId, interaction.channelId, message.id, JSON.stringify(reactionRoles)]
-      );
     }
+    await dbQuery(
+      `INSERT INTO nexabot_role_panels (guild_id, channel_id, message_id, panel_type, roles)
+       VALUES ($1, $2, $3, $4, $5::jsonb) ON CONFLICT (message_id) DO UPDATE SET roles = EXCLUDED.roles`,
+      [interaction.guildId, interaction.channelId, message.id, type, JSON.stringify(type==='reaction'?reactionRoles:roleIds)]
+    );
     const selectedCount = roleIds.length;
     const mode = type === 'button' ? 'gombbal' : type === 'reaction' ? 'reakcióval' : 'választómenüvel';
     return interaction.reply({ content: `✅ A rangpanel elkészült: **${selectedCount} rang**, ${mode}.`, flags: EPHEMERAL });
