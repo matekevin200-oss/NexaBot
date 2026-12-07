@@ -74,7 +74,7 @@ async function syncGuildCommand(guild) {
 
 function panelPayload(t, temporary = false) {
   const embed = new EmbedBuilder().setColor(COLOR).setTitle(t('Game voice rooms', 'Játékos hangcsatornák'))
-    .setDescription(temporary ? t('Choose a game to open two private voice rooms. Empty rooms are deleted after 10 minutes. Only players with the matching role can open them.', 'Válassz játékot a két privát hangcsatorna létrehozásához. Az üres csatornák 10 perc után törlődnek. Csak a megfelelő játékosrang használhatja őket.') : t('Choose a game to create or open its two permanent voice rooms.', 'Válassz játékot a két állandó hangcsatornája létrehozásához vagy megnyitásához.'));
+    .setDescription(temporary ? t('Choose a game to create one private voice room at a time (maximum two per game). Empty rooms are deleted after 10 minutes. Only the matching role can use them.', 'Válassz játékot egy privát hangcsatorna létrehozásához (játékonként maximum kettő). Az üres csatornák 10 perc után törlődnek. Csak a megfelelő játékosrang használhatja őket.') : t('Choose a game to create or open its two permanent voice rooms.', 'Válassz játékot a két állandó hangcsatornája létrehozásához vagy megnyitásához.'));
   const row = new ActionRowBuilder().addComponents(new ButtonBuilder()
     .setCustomId(CHOOSE).setStyle(ButtonStyle.Primary).setLabel(t('Choose a game', 'Játék kiválasztása')));
   return { embeds: [embed], components: [row], allowedMentions: { parse: [] } };
@@ -222,7 +222,7 @@ function bulkDraftPayload(interaction, draft) {
   return {
     content: '**Játékosrangok beállítása**\nKategória: <#' + draft.categoryId + '>' + (draft.panelChannelId ? '\nPanel: <#' + draft.panelChannelId + '>' : '') + '\n\n' +
       (draft.roleIds.length ? '**Kiválasztott rangok (' + draft.roleIds.length + '/10):**\n' + draft.roleIds.map(id => '• <@&' + id + '>').join('\n') : 'Még nincs kiválasztott rang.') +
-      '\n\nA választás még nincs mentve. A rangokat a **Rangok mentése** gombbal véglegesítheted. A VC-k csak a játékospanel használatakor jönnek létre.',
+      '\n\nA választás még nincs mentve. A rangokat a **Rangok mentése** gombbal véglegesítheted. A VC-k csak a játékospanel használatakor, egyesével jönnek létre.',
     components: [new ActionRowBuilder().addComponents(menu), buttons], allowedMentions: { parse: [] }
   };
 }
@@ -433,6 +433,11 @@ async function handleInteraction(interaction) {
         return reply(t('You do not have the role for this game.', 'Ehhez a játékhoz nincs meg a szerepköröd.'));
       }
       const { game, channels } = await store.openGame(ctx, gameId);
+      if (interaction.guildId === GAMING_COMMUNITY_ID) {
+        // Discord still requires an acknowledgement; remove the private response instead of posting success messages.
+        await interaction.deleteReply().catch(() => null);
+        return;
+      }
       return reply(t(`**${escapeMarkdown(game.name)}** · Your two voice rooms are ready.`, `**${escapeMarkdown(game.name)}** · A két hangcsatorna elérhető.`),
         [voiceRoomLinks(interaction.guildId, channels, t)]);
     }
