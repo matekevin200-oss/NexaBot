@@ -115,18 +115,22 @@ function verificationPanel(language = 'hu') {
 }
 
 async function upsertVerificationPanel(guild, channel, botId) {
-  const language = getGuildConfig(guild.id).language;
-  const messages = await channel.messages.fetch({ limit: 50 }).catch(() => null);
+  const config = getGuildConfig(guild.id);
+  const language = config.language;
+  const payload = verificationPanel(language);
+  payload.embeds[0].setColor(config.branding.primary);
+  if(config.branding.logoUrl)payload.embeds[0].setThumbnail(config.branding.logoUrl);
+  const messages = await channel.messages.fetch({ limit: 50 });
   const existing = messages?.find((message) =>
     message.author.id === botId && message.components.some((row) =>
       row.components.some((component) => component.customId === 'engagement_verify')
     )
   );
   if (existing) {
-    await existing.edit(verificationPanel(language));
+    await existing.edit(require('./next-design').prepareEdit(existing,payload,guild.id));
     return existing;
   }
-  return channel.send(verificationPanel(language));
+  return channel.send(payload);
 }
 
 async function handleVerificationButton(interaction) {
