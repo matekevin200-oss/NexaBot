@@ -23,6 +23,10 @@ CREATE TABLE IF NOT EXISTS nexabot_game_voice_slots (
   FOREIGN KEY (guild_id,game_id) REFERENCES nexabot_game_voice_games(guild_id,id),
   CHECK (channel_id IS NULL OR request_id IS NULL)
 );
+CREATE TABLE IF NOT EXISTS nexabot_game_voice_drafts (
+  id TEXT PRIMARY KEY, payload JSONB NOT NULL, expires_at TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX IF NOT EXISTS nexabot_game_voice_drafts_expiry ON nexabot_game_voice_drafts(expires_at);
 CREATE TABLE IF NOT EXISTS nexabot_game_voice_leases (
   guild_id TEXT PRIMARY KEY, token UUID NOT NULL, expires_at TIMESTAMPTZ NOT NULL
 );`;
@@ -715,4 +719,25 @@ function startCleanup(client) {
   return timer;
 }
 
-module.exports = { SCHEMA, GameVoiceError, context, getSettings, configure, listGames, saveGame, publishPanel, validatePanelTarget, getPanelGameContext, openGame, provisionRolePairs, GAMING_COMMUNITY_ID, accessToGame, overwrites, startCleanup, nextEmptySince, emptyVoiceDue, EMPTY_VOICE_MS, slotName, openOneGamingRoom };
+async function saveDraft(draft) {
+  await query('DELETE FROM nexabot_game_voice_drafts WHERE expires_at<=NOW()');
+  await query('INSERT INTO nexabot_game_voice_drafts(id,payload,expires_at) VALUES($1,$2::jsonb,to_timestamp($3/1000.0))',
+    [draft.id, JSON.stringify(draft), draft.expiresAt]);
+}
+
+async function loadDraft(id) {
+  return (await query('SELECT payload FROM nexabot_game_voice_drafts WHERE id=$1 AND expires_at>NOW()', [id])).rows[0]?.payload || null;
+}
+
+async function advanceDraft(draft, previousVersion) {
+  const result = await query(`UPDATE nexabot_game_voice_drafts SET payload=$2::jsonb WHERE id=$1 AND expires_at>NOW()
+    AND (payload->>'version')::integer=$3 AND NOT COALESCE((payload->>'busy')::boolean,false) RETURNING id`,
+    [draft.id, JSON.stringify(draft), previousVersion]);
+  return result.rows.length === 1;
+}
+
+async function deleteDraft(id) {
+  await query('DELETE FROM nexabot_game_voice_drafts WHERE id=$1', [id]);
+}
+
+module.exports = { SCHEMA, GameVoiceError, context, getSettings, configure, listGames, saveGame, publishPanel, validatePanelTarget, getPanelGameContext, openGame, provisionRolePairs, GAMING_COMMUNITY_ID, accessToGame, overwrites, startCleanup, nextEmptySince, emptyVoiceDue, EMPTY_VOICE_MS, slotName, openOneGamingRoom, saveDraft, loadDraft, advanceDraft, deleteDraft };
