@@ -5952,6 +5952,7 @@ async function handleRequest(client, request, response, healthProvider = null) {
         const results = await Promise.allSettled([
           syncConfiguredPanels(guild, config, client.user),
           syncBrandingPanels(guild, config, client.user),
+          moduleEnabled(guild.id,'tickets') ? require('./ticket-operations').syncAllTicketMessages(client,guild.id) : Promise.resolve(),
           previousCommandLanguage === config.commandLanguage ? Promise.resolve() : syncGuildCommandLanguage(guild, config.commandLanguage)
         ]);
         let ticketSyncError = false;
