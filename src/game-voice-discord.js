@@ -13,7 +13,7 @@ const PREFIX = 'game_voice:';
 const CHOOSE = `${PREFIX}choose`;
 const SETUP_PREFIX = `${PREFIX}setup:`;
 const PICKER = /^game_voice:open:([0-9]{16,22}):([0-9]{16,22}):([0-9a-z]{6,9}):([A-Za-z0-9_-]{22})$/;
-const SETUP_CONTROL = /^game_voice:setup:(category|admin|clear|add|save|panel|edit|save-[0-9a-f-]{36}|bulk-[0-9]{16,22}):([0-9a-z]{6,9}):([A-Za-z0-9_-]{22})$/;
+const SETUP_CONTROL = /^game_voice:setup:(category|admin|clear|add|save|panel|edit|save-[0-9a-f-]{36}|bulk-[01]-[0-9]{16,22}):([0-9a-z]{6,9}):([A-Za-z0-9_-]{22})$/;
 const GAME_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const COLOR = 0x6d63ed;
 const pickerKey = process.env.SESSION_SECRET || randomBytes(32);
@@ -27,7 +27,8 @@ function buildCommand({ guild = false, gamingCommunity = false } = {}) {
   if (!guild) command.setContexts(InteractionContextType.Guild);
   if (guild && gamingCommunity) command.addSubcommand(sub => sub.setName('letrehozas')
     .setDescription('1–10 rang kiválasztása, rangonként két állandó hangcsatorna létrehozása.')
-    .addChannelOption(option => option.setName('kategoria').setDescription('A hangcsatornák kategóriája').setRequired(true).addChannelTypes(ChannelType.GuildCategory)));
+    .addChannelOption(option => option.setName('kategoria').setDescription('A hangcsatornák kategóriája').setRequired(true).addChannelTypes(ChannelType.GuildCategory))
+    .addBooleanOption(option => option.setName('azonnal').setDescription('Igen: azonnal létrejönnek; nem: a játékos a panelen nyitja meg őket.')));
   return command
     .addSubcommand(sub => sub.setName('beallitas').setNameLocalizations(null)
       .setDescription('A játékhangcsatornák vezetett beállítása.')
@@ -183,10 +184,10 @@ async function setupView(store, interaction, ctx, t, notice = '') {
   return { content: notice, embeds: [embed], components: rows, allowedMentions: { parse: [] } };
 }
 
-function bulkRolePicker(interaction, categoryId) {
-  const menu = new RoleSelectMenuBuilder().setCustomId(setupId(interaction, 'bulk-' + categoryId))
+function bulkRolePicker(interaction, categoryId, createNow = false) {
+  const menu = new RoleSelectMenuBuilder().setCustomId(setupId(interaction, 'bulk-' + (createNow ? '1' : '0') + '-' + categoryId))
     .setPlaceholder('Válassz 1–10 játékosrangot').setMinValues(1).setMaxValues(10);
-  return { content: 'Válassz legfeljebb 10 rangot. A NEXA mindegyikhez két állandó, ranghoz kötött hangcsatornát készít a kiválasztott kategóriában. A mentett csatornákat újrahasználja.', components: [new ActionRowBuilder().addComponents(menu)], allowedMentions: { parse: [] } };
+  return { content: 'Válassz legfeljebb 10 rangot. ' + (createNow ? 'A NEXA azonnal létrehozza mindegyikhez a két privát VC-t.' : 'A játékosok csak a saját rangjukhoz tartozó két privát VC-t hozhatják létre a játékospanelen.') + ' A mentett csatornákat újrahasználja.', components: [new ActionRowBuilder().addComponents(menu)], allowedMentions: { parse: [] } };
 }
 
 function newGameModal(interaction, t, game = null) {
@@ -236,10 +237,11 @@ async function handleSetup(store, interaction, t) {
       const ctx = await store.context(interaction.guild, interaction.user.id);
       if (!ctx.canSetup) return await interaction.editReply({ content: 'Ehhez szervertulajdonosi vagy adminisztrátori jogosultság szükséges.', components: [] });
       await interaction.editReply({ content: 'A kiválasztott rangok hangcsatornáinak létrehozása folyamatban van…', components: [] });
-      const results = await store.provisionRolePairs(ctx, { categoryId: action.slice(5), roleIds: interaction.values });
+      const [, mode, categoryId] = action.split('-');
+      const results = await store.provisionRolePairs(ctx, { categoryId, roleIds: interaction.values, createNow: mode === '1' });
       const lines = results.map(result => result.error
         ? `⚠️ <@&${result.roleId}> — ${result.error}`
-        : `✅ <@&${result.roleId}> — ${result.channels.map(channel => '<#' + channel.id + '>').join(' · ')}`);
+        : `✅ <@&${result.roleId}> — ${result.configured ? 'Panelről létrehozható' : result.channels.map(channel => '<#' + channel.id + '>').join(' · ')}`);
       const success = results.filter(result => !result.error).length;
       return await interaction.editReply({ content: `**Játékos VC-k: ${success}/${results.length} rang elkészült**\n` + lines.join('\n'), components: [], allowedMentions: { parse: [] } });
     } catch (error) {
@@ -349,7 +351,7 @@ async function handleInteraction(interaction) {
       case 'letrehozas': {
         if (interaction.guildId !== GAMING_COMMUNITY_ID || !ctx.canSetup) return reply('Ez a funkció csak a Gaming Community szerver adminisztrátorainak elérhető.');
         const category = options.getChannel('kategoria', true);
-        return interaction.editReply(bulkRolePicker(interaction, category.id));
+        return interaction.editReply(bulkRolePicker(interaction, category.id, options.getBoolean('azonnal') === true));
       }
       case 'beallitas': {
         const category = options.getChannel('kategoria');
