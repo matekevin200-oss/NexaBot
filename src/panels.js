@@ -5,6 +5,8 @@ const {
   ContainerBuilder,
   EmbedBuilder,
   MessageFlags,
+  MediaGalleryBuilder,
+  MediaGalleryItemBuilder,
   ModalBuilder,
   RoleSelectMenuBuilder,
   StringSelectMenuBuilder,
@@ -96,7 +98,11 @@ function ticketPanel(customDescription = null, language = 'hu', enabledTypes = n
   const description=(isDefaultDescription
     ? l(language,'Kattints az alábbi gombra, és írd le röviden az ügyedet.','Click the button below and briefly describe your request.')
     : configuredDescription).slice(0,4000);
-  const embed = new EmbedBuilder().setColor(0x5865f2).setDescription(description);
+  const branding = guildId ? require('./config').getGuildConfig(guildId).branding : null;
+  const color = branding?.primary || '#5865f2';
+  const embed = new EmbedBuilder().setColor(color).setDescription(description);
+  if (branding?.ticketImageUrl) embed.setImage(branding.ticketImageUrl);
+  if (branding?.logoUrl) embed.setThumbnail(branding.logoUrl);
   const types = [...allowedTypes];
   const components = Array.from({ length: Math.ceil(types.length / 5) }, (_, index) =>
     row(...types.slice(index * 5, index * 5 + 5).map(type => new ButtonBuilder()
@@ -107,8 +113,9 @@ function ticketPanel(customDescription = null, language = 'hu', enabledTypes = n
   );
   const appearance = guildId && require('./next-design').get(guildId);
   if (!appearance?.componentsV2) return { embeds: [embed], components };
-  const container = new ContainerBuilder().setAccentColor(0x5865f2)
+  const container = new ContainerBuilder().setAccentColor(parseInt(color.slice(1),16))
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(description));
+  if (branding?.ticketImageUrl) container.addMediaGalleryComponents(new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL(branding.ticketImageUrl)));
   for (const component of components) container.addActionRowComponents(component);
   return { flags: MessageFlags.IsComponentsV2, components: [container], allowedMentions: { parse: [] } };
 }
