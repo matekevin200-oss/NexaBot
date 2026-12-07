@@ -295,17 +295,23 @@ async function fetchMessage(channel, id) {
   });
 }
 
-async function publishPanel(ctx, channel, payload) {
-  return withGuildLease(ctx, async (current, renew) => {
-    assertManagement(current);
-    assertConfigured(current);
-    const { guild, member, settings } = current;
+async function validatePanelTarget(ctx, channel) {
+  const { guild, member } = ctx;
     const target = await resolveChannel(guild, channel?.id);
     const bot = guild.members.me || await guild.members.fetchMe();
     if (target?.guildId !== guild.id || target.type !== ChannelType.GuildText || !target.permissionsFor(member)?.has(PermissionFlagsBits.ViewChannel) ||
         !target.permissionsFor(bot)?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks])) {
       fail(403, 'Choose a server text channel you can see and where NEXA can send the panel.', 'Olyan szöveges csatornát válassz, amelyet látsz, és ahová a NEXA elküldheti a panelt.');
     }
+  return { target, bot };
+}
+
+async function publishPanel(ctx, channel, payload) {
+  return withGuildLease(ctx, async (current, renew) => {
+    assertManagement(current);
+    assertConfigured(current);
+    const { guild, member, settings } = current;
+    const { target, bot } = await validatePanelTarget(current, channel);
     const previous = settings.panel_channel_id === target.id && settings.panel_message_id ? await fetchMessage(target, settings.panel_message_id) : null;
     await renew();
     if (previous?.author?.id === bot.id) return previous.edit(payload);
@@ -475,9 +481,6 @@ async function provisionRolePairs(ctx, { categoryId, roleIds }) {
   return withGuildLease(ctx, async (current, renew) => {
     if (!current.canSetup) fail(403, 'Only the server owner or an administrator can create role rooms.', 'A rangokhoz tartozó csatornákat csak a szervertulajdonos vagy admin hozhatja létre.');
     const { guild } = current;
-    if (current.settings && current.settings.category_id !== categoryId) {
-      fail(409, 'Use the existing game voice category or deliberately change it in /jatekvc beallitas.', 'Válaszd a már beállított játékos VC-kategóriát, vagy módosítsd külön a /jatekvc beallitas paranccsal.');
-    }
     const location = await categoryAndBot(guild, categoryId);
     const roles = [];
     for (const id of ids) {
@@ -503,6 +506,11 @@ async function provisionRolePairs(ctx, { categoryId, roleIds }) {
     if (!current.settings) {
       await renew();
       current.settings = (await query('INSERT INTO nexabot_game_voice_settings(guild_id,category_id) VALUES($1,$2) RETURNING *', [guild.id, categoryId])).rows[0];
+    }
+    if (current.settings.category_id !== categoryId) {
+      const next = { ...current.settings, category_id: categoryId };
+      const save = async () => (await query('UPDATE nexabot_game_voice_settings SET category_id=$2,updated_at=NOW() WHERE guild_id=$1 RETURNING *', [guild.id, categoryId])).rows[0];
+      current.settings = await reconfigure(current, games, next, renew, save, true);
     }
     const results = [];
     for (const plan of plans) {
@@ -634,4 +642,4 @@ function startCleanup(client) {
   return timer;
 }
 
-module.exports = { SCHEMA, GameVoiceError, context, getSettings, configure, listGames, saveGame, publishPanel, getPanelGameContext, openGame, provisionRolePairs, GAMING_COMMUNITY_ID, accessToGame, overwrites, startCleanup, nextEmptySince, emptyVoiceDue, EMPTY_VOICE_MS };
+module.exports = { SCHEMA, GameVoiceError, context, getSettings, configure, listGames, saveGame, publishPanel, validatePanelTarget, getPanelGameContext, openGame, provisionRolePairs, GAMING_COMMUNITY_ID, accessToGame, overwrites, startCleanup, nextEmptySince, emptyVoiceDue, EMPTY_VOICE_MS };
