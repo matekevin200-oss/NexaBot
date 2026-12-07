@@ -139,6 +139,30 @@ function verifyBranding() {
   assert.ok(read('src/index.js').includes('Gaming Community arculat szinkron'));
 }
 verifyBranding();
+function verifySharedTicketBanner() {
+ const vm=require('node:vm'),mod={exports:{}};
+ vm.runInNewContext(read('src/platform-panels.js'),{module:mod,require:name=>name==='./platform-core'?{}:name==='./config'?{moduleEnabled:()=>true}:require(name)});
+ const url='https://example.com/banner.png',branding={primary:'#8000ff',ticketImageUrl:url};
+ const button={type:2,style:1,custom_id:'ticket_type:partnership',label:'Partner'};
+ const row={type:1,components:[button]};
+ const v2={flags:32768,components:[{type:17,accent_color:1,components:[{type:10,content:'Custom partner text'},row]}]};
+ const modern=mod.exports.applyTicketBanner(v2,branding);
+ assert.equal(modern.components[0].accent_color,0x8000ff);
+ assert.equal(modern.components[0].components[0].content,'Custom partner text');
+ assert.equal(modern.components[0].components[1].items[0].media.url,url);
+ assert.equal(modern.components[0].components[2].components[0].custom_id,button.custom_id);
+ assert.equal(v2.components[0].components.length,2,'stored source unchanged');
+ assert.equal(mod.exports.applyTicketBanner(modern,{...branding,ticketImageUrl:''}).components[0].components.length,2);
+ const legacy={embeds:[{description:'Support',image:{url:'https://example.com/old.png'}}],components:[row]};
+ const changed=mod.exports.applyTicketBanner(legacy,branding);
+ assert.equal(changed.embeds[0].image.url,url);
+ assert.equal(changed.embeds[0].description,'Support');
+ assert.equal(changed.components[0].components[0].label,'Partner');
+ assert.equal(mod.exports.applyTicketBanner({embeds:[{description:'Other'}],components:[]},branding).embeds[0].image,undefined);
+ assert.ok(read('src/dashboard.js').includes('refreshRegistered(guild,botUser.id,channelIds)'));
+ assert.ok(read('src/dashboard.js').includes('syncAllTicketMessages(client,guild.id)'));
+}
+verifySharedTicketBanner();
 
 async function verifyPublicChoice() {
   const vm = require('node:vm');
