@@ -825,6 +825,11 @@ async function initializeConfigStore() {
       );
       CREATE INDEX IF NOT EXISTS nexabot_ai_message_lookup
         ON nexabot_ai_messages (guild_id, user_id, created_at DESC);
+      CREATE TABLE IF NOT EXISTS nexabot_lfg_voice_panels (
+        message_id TEXT PRIMARY KEY, guild_id TEXT NOT NULL, text_channel_id TEXT NOT NULL,
+        voice_channel_id TEXT NOT NULL, had_people BOOLEAN NOT NULL DEFAULT FALSE
+      );
+      CREATE INDEX IF NOT EXISTS nexabot_lfg_voice_lookup ON nexabot_lfg_voice_panels(guild_id,voice_channel_id);
       CREATE TABLE IF NOT EXISTS nexabot_giveaways (
         message_id TEXT PRIMARY KEY,
         guild_id TEXT NOT NULL,

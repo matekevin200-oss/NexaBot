@@ -180,6 +180,8 @@ function registerEvents(client) {
     handleReactionRole(reaction, user, false).catch(() => null);
     handleStarboardReaction(reaction, user).catch(() => null);
   });
+  listen(Events.VoiceStateUpdate, (oldState,newState)=>require('./lfg').handleVoiceState(oldState,newState));
+  listen(Events.ChannelDelete, channel=>require('./lfg').handleChannelDelete(channel));
   listen(Events.VoiceStateUpdate, handleTempVoice);
   listen(Events.VoiceStateUpdate, (oldState, newState) => require('./voice-rooms').handleVoiceState(oldState, newState));
   listen(Events.ChannelDelete, (channel) => require('./voice-rooms').handleChannelDelete(channel));
