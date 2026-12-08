@@ -165,6 +165,7 @@ function registerEvents(client) {
   });
 
   listen(Events.MessageCreate, async message=>{if(message.guild&&!message.author?.bot)await require('./platform-core').observed(message.guild.id,'message',message.id);await require('./platform-tickets').capture(message);});
+  listen(Events.MessageCreate, message=>require('./announcement-art').handleMessage(message));
   listen(Events.MessageCreate, handleMessageXp);
   listen(Events.MessageCreate, handleAfkMessage);
   listen(Events.MessageCreate, handleAutoResponse);

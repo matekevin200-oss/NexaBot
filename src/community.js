@@ -433,7 +433,8 @@ async function assertAnnouncementChannel(guild,channel,user){
 async function createAnnouncement(guild, fallbackChannel, user, title, text, image = null, explicitChannel = null) {
  const channel=explicitChannel||configuredChannel(guild,'announcements')||fallbackChannel;
  await assertAnnouncementChannel(guild,channel,user);
- await channel.send(announcementPayload(guild,user,{title,text,image}));
+ const input={title,text,image};
+ await channel.send(await require('./announcement-art').applyArt(guild,channel,input,announcementPayload(guild,user,input)));
  return channel;
 }
 
@@ -650,14 +651,16 @@ async function handleCommunityCommand(interaction) {
     }
     if (fields.length) embed.addFields(fields);
 
-    try{await assertAnnouncementChannel(interaction.guild,channel,interaction.user);}catch(error){return interaction.reply({content:'❌ '+error.message,flags:EPHEMERAL});}
+    await interaction.deferReply({flags:EPHEMERAL});
+    try{await assertAnnouncementChannel(interaction.guild,channel,interaction.user);}catch(error){return interaction.editReply({content:'❌ '+error.message});}
     const me = interaction.guild.members.me || await interaction.guild.members.fetchMe().catch(() => null);
     const permissions = me && channel.permissionsFor(me);
     if (!permissions?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks])) {
-      return interaction.reply({ content: `❌ A NEXA-nak a ${channel} csatornában **Csatorna megtekintése**, **Üzenetek küldése** és **Beágyazott linkek** jogosultság kell.`, flags: EPHEMERAL });
+      return interaction.editReply({ content: `❌ A NEXA-nak a ${channel} csatornában **Csatorna megtekintése**, **Üzenetek küldése** és **Beágyazott linkek** jogosultság kell.` });
     }
-    await channel.send({ embeds: [embed], allowedMentions: { parse: [] } });
-    return interaction.reply({ content: `✅ Az embed elkészült: ${channel}.`, flags: EPHEMERAL });
+    const artInput={title:interaction.options.getString('cim'),text:[interaction.options.getString('leiras',true),...fields.map(f=>f.name+' '+f.value)].join('\n'),image,color:colorText};
+    await channel.send(await require('./announcement-art').applyArt(interaction.guild,channel,artInput,{embeds:[embed],allowedMentions:{parse:[]}}));
+    return interaction.editReply({ content: `✅ Az embed elkészült: ${channel}.` });
   }
 
   if (name === 'nyeremenyjatek') {

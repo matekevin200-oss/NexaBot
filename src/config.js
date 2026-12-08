@@ -398,7 +398,9 @@ function defaultConfig(guildId) {
       announcementColor: '',
       announcementFooter: '',
       announcementProfile: true,
-      announcementTimestamp: true
+      announcementTimestamp: true,
+      announcementAutoMode: String(guildId)==='1461695326409719966'?'commands':'off',
+      announcementAutoChannels: []
     },
     logging: Object.fromEntries(LOG_KEYS.map((key) => [key, true]))
   };
@@ -663,6 +665,8 @@ function sanitizeConfig(guildId, input = {}) {
   config.branding.announcementFooter = String(input.branding?.announcementFooter||'').trim().slice(0,250);
   config.branding.announcementProfile = input.branding?.announcementProfile !== false;
   config.branding.announcementTimestamp = input.branding?.announcementTimestamp !== false;
+  config.branding.announcementAutoMode = ['off','commands','staff'].includes(input.branding?.announcementAutoMode)?input.branding.announcementAutoMode:defaults.branding.announcementAutoMode;
+  config.branding.announcementAutoChannels = [...new Set((Array.isArray(input.branding?.announcementAutoChannels)?input.branding.announcementAutoChannels:[]).map(sanitizeId).filter(Boolean))].slice(0,20);
   for (const key of LOG_KEYS) config.logging[key] = input.logging?.[key] === undefined ? defaults.logging[key] : Boolean(input.logging[key]);
   return config;
 }

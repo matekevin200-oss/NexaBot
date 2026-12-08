@@ -134,3 +134,4 @@ src/rewind.js
 src/rewind-web.js
 src/home-servers.js
 src/lfg.js
+src/announcement-art.js
