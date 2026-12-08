@@ -74,7 +74,7 @@ function payload(state,hu,now=Date.now()){
   const row=new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId(buttonId('join',state)).setLabel(tr(hu,'Csatlakozás','Join')).setStyle(ButtonStyle.Success).setDisabled(closed||full),
     new ButtonBuilder().setCustomId(buttonId('leave',state)).setLabel(tr(hu,'Kilépés','Leave')).setStyle(ButtonStyle.Secondary).setDisabled(closed),
-    new ButtonBuilder().setCustomId(buttonId('close',state)).setLabel(tr(hu,'Lezárás','Close')).setStyle(ButtonStyle.Danger).setDisabled(closed));
+    new ButtonBuilder().setCustomId(buttonId('close',state)).setLabel(tr(hu,'Lezárás','Close')).setStyle(ButtonStyle.Danger).setDisabled(Boolean(state.closed)&&!expired));
   return {embeds:[embed],components:[row],allowedMentions:{parse:[]}};
 }
 function change(state,action,userId,staff,now=Date.now()){
@@ -135,6 +135,37 @@ async function handleCommand(i){
   if(notify)roleCooldown.set(roleKey,now+300000);
   try{return await i.reply(pingPayload(payload(state,hu,now),notify?role:null));}catch(e){cooldown.delete(key);if(notify)roleCooldown.delete(roleKey);throw e;}
 }
+async function moveToGroupVoice(i,state){
+  if(!state.voiceId)return 'none';
+  const channel=i.guild.channels.cache.get(state.voiceId)||await i.guild.channels.fetch(state.voiceId).catch(()=>null);
+  if(!channel)return 'missing';
+  const member=await i.guild.members.fetch({user:i.user.id,force:true}).catch(()=>null);
+  if(!canUseVoice(channel,member,i.guildId))return 'denied';
+  const voice=i.guild.voiceStates.cache.get(i.user.id);
+  if(voice?.channelId===channel.id)return 'there';
+  if(!voice?.channelId)return 'disconnected';
+  if(channel.userLimit>0&&channel.members?.size>=channel.userLimit)return 'full';
+  const bot=i.guild.members.me;
+  if(!bot||!voice.channel?.permissionsFor(bot)?.has(PermissionFlagsBits.MoveMembers)
+    ||!channel.permissionsFor(bot)?.has(PermissionFlagsBits.MoveMembers)
+    ||!canUseVoice(channel,bot,i.guildId))return 'bot_permissions';
+  try{
+    await member.voice.setChannel(channel,'NEXA LFG: member clicked Join');
+    return 'moved';
+  }catch(error){console.warn('NEXA LFG voice move failed:',error.code||error.message);return 'failed';}
+}
+function moveFeedback(result,hu,guildId,voiceId){
+  const link='https://discord.com/channels/'+guildId+'/'+voiceId;
+  const messages={
+    disconnected:tr(hu,'Jelentkeztél! A Discord nem engedi, hogy a bot hangcsatornába kapcsoljon, ha még nem vagy bent egyben. Csatlakozz itt: ','You joined the group! Discord requires you to connect to voice yourself: ')+link,
+    missing:tr(hu,'Jelentkeztél, de a hangcsatorna már nem érhető el.','You joined the group, but the voice channel no longer exists.'),
+    denied:tr(hu,'Jelentkeztél, de nincs hozzáférésed a hangcsatornához.','You joined the group, but cannot access its voice channel.'),
+    full:tr(hu,'Jelentkeztél, de a hangcsatorna jelenleg megtelt.','You joined the group, but its voice channel is full.'),
+    bot_permissions:tr(hu,'Jelentkeztél, de a NEXA nem tud áthelyezni. A hangcsatorna: ','You joined the group, but NEXA lacks move permissions. Voice channel: ')+link,
+    failed:tr(hu,'Jelentkeztél, de az áthelyezés sikertelen. Csatlakozz itt: ','You joined the group, but the move failed. Join here: ')+link
+  };
+  return messages[result]||null;
+}
 async function handleButton(i){
   const hu=localeFor(i.guildId)==='hu';
   if(!i.guildId||i.message?.author?.id!==i.client.user.id)return i.reply({content:tr(hu,'Érvénytelen panel.','Invalid panel.'),flags:MessageFlags.Ephemeral});
@@ -144,15 +175,37 @@ async function handleButton(i){
   const feedback=content=>i.followUp({content,flags:MessageFlags.Ephemeral,allowedMentions:{parse:[]}});
   await previous;
   try{
-    const message=await i.channel.messages.fetch({message:key,force:true});
+    const message=await i.channel.messages.fetch({message:key,force:true}).catch(error=>{if(Number(error?.code)===10008)return null;throw error;});
+    if(!message)return feedback(tr(hu,'Ezt a csapatkeresőt már lezárták.','This group has already been closed.'));
     const state=parseMessage(message,i.customId);
     if(!state)return feedback(tr(hu,'Ez a panel már nem használható.','This panel is no longer available.'));
     const staff=Boolean(i.memberPermissions?.has(PermissionFlagsBits.ManageMessages));
     const result=change(state,state.action,i.user.id,staff);
-    if(result==='ok')return await message.edit(payload(state,hu));
-    if(result==='expired'){if(!state.closed){state.closed=true;await message.edit(payload(state,hu));}return feedback(tr(hu,'A jelentkezés lezárult.','Signups are closed.'));}
+    if(result==='ok'&&state.action==='close'){
+      await message.delete();
+      return feedback(tr(hu,'A csapatkeresőt lezártam és töröltem.','Group closed and deleted.'));
+    }
+    if(result==='ok'){
+      await message.edit(payload(state,hu));
+      if(state.action==='join'&&state.voiceId){
+        const outcome=await moveToGroupVoice(i,state);
+        const info=moveFeedback(outcome,hu,i.guildId,state.voiceId);
+        if(info)return feedback(info);
+      }
+      return;
+    }
+    if(result==='already'&&state.action==='join'&&state.voiceId){
+      const outcome=await moveToGroupVoice(i,state);
+      const info=moveFeedback(outcome,hu,i.guildId,state.voiceId);
+      return feedback(info||tr(hu,'Már jelentkeztél.','You already joined.'));
+    }
+    if(result==='expired'){
+      if(state.action==='close'&&(i.user.id===state.host||staff)){await message.delete();return feedback(tr(hu,'A csapatkeresőt töröltem.','Group deleted.'));}
+      if(!state.closed){state.closed=true;await message.edit(payload(state,hu));}
+      return feedback(tr(hu,'A jelentkezés lezárult.','Signups are closed.'));
+    }
     const responses={denied:tr(hu,'Csak a szervező vagy moderátor zárhatja le.','Only the host or a moderator can close this group.'),already:tr(hu,'Már jelentkeztél.','You already joined.'),full:tr(hu,'A csapat megtelt.','The group is full.'),host:tr(hu,'Szervezőként a lezárás gombot használd.','As host, use Close instead.'),absent:tr(hu,'Nem vagy a csapatban.','You are not in the group.')};
     return feedback(responses[result]||tr(hu,'Érvénytelen művelet.','Invalid action.'));
   }finally{release();if(locks.get(key)===current)locks.delete(key);}
 }
-module.exports={COMMAND,PREFIX,buildCommand,handleCommand,handleButton,change,parseMessage,payload,canUseVoice,gameKey,safeGameRole,matchingRole,pingPayload,safeImage,imageFor};
+module.exports={COMMAND,PREFIX,buildCommand,handleCommand,handleButton,change,parseMessage,payload,canUseVoice,gameKey,safeGameRole,matchingRole,pingPayload,safeImage,imageFor,moveToGroupVoice,moveFeedback};
