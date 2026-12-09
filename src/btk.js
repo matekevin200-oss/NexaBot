@@ -9,6 +9,8 @@ const DATA = require('./btk-data');
 
 const EPHEMERAL = MessageFlags.Ephemeral;
 const COLOR = 0x7865f4;
+const BTK_PUBLISHER_ID = '1221443482829193270';
+function canPublish(userId) { return String(userId || '') === BTK_PUBLISHER_ID; }
 const SETTINGS_DEFAULTS = Object.freeze({
   enabled: true,
   maxPrisonMinutes: 240,
@@ -130,7 +132,7 @@ async function requireAccess(interaction) {
       (message && !message.flags.has(EPHEMERAL) && message.id !== panel.message_id)) {
     const currentPanel = panel?.channel_id === channelId
       ? ` https://discord.com/channels/${interaction.guildId}/${channelId}/${panel.message_id}` : '';
-    const guidance = !panel && isBotOwner(interaction.user.id) ? ' Helyezd ki újra a panelt a /nexa panel paranccsal.' : '';
+    const guidance = !panel && canPublish(interaction.user.id) ? ' Helyezd ki újra a panelt a /nexa panel paranccsal.' : '';
     fail(`A szerver aktuális BTK-paneljéről indítsd a műveletet.${currentPanel}${guidance}`, 403);
   }
   return settings || await enabledSettings(interaction.guildId);
@@ -207,7 +209,28 @@ function panelPayload() {
     .setFooter({ text: `${DATA.documentId} • ${DATA.version}` })], components: [row1, row2], allowedMentions: { parse: [] } };
 }
 
+async function savePublication(guildId, channelId, messageId, previousId, actorId) {
+  const saved = await query(`WITH saved AS (
+    INSERT INTO nexabot_btk_panels(guild_id,channel_id,message_id)
+    VALUES($1,$2,$3) ON CONFLICT(guild_id) DO UPDATE SET
+      channel_id=EXCLUDED.channel_id,message_id=EXCLUDED.message_id,updated_at=NOW()
+    WHERE nexabot_btk_panels.message_id=$4 RETURNING guild_id,message_id
+  ), installation AS (
+    INSERT INTO nexabot_btk_installations(guild_id) SELECT guild_id FROM saved
+    ON CONFLICT(guild_id) DO NOTHING
+  ), enabled AS (
+    INSERT INTO nexabot_btk_settings(guild_id,settings,updated_by)
+    SELECT guild_id,'{"enabled":true}'::jsonb,$5 FROM saved
+    ON CONFLICT(guild_id) DO UPDATE SET
+      settings=nexabot_btk_settings.settings || '{"enabled":true}'::jsonb,
+      updated_by=EXCLUDED.updated_by,updated_at=NOW()
+    WHERE nexabot_btk_settings.settings->>'enabled'='false'
+  ) SELECT message_id FROM saved`, [guildId,channelId,messageId,previousId,actorId]);
+  if (!saved.rows.length) fail('A panel közben máshová került. Próbáld újra.', 409);
+}
+
 async function publishPanel(interaction) {
+  if (!canPublish(interaction.user?.id)) fail('A BTK-panelt csak a kijelölt tulajdonosi fiók helyezheti ki.', 403);
   const { guild, guildId, channel } = interaction;
   const previous = await publishedPanel(guildId);
   const payload = panelPayload();
@@ -219,16 +242,15 @@ async function publishPanel(interaction) {
       if (error.code !== 10008) throw error;
     }
   }
-  if (message?.author.id === interaction.client.user.id) return message.edit(payload);
+  if (message?.author.id === interaction.client.user.id) {
+    const edited = await message.edit(payload);
+    await savePublication(guildId,channel.id,message.id,previous.message_id,interaction.user.id);
+    return edited;
+  }
 
   const created = await channel.send(payload);
   try {
-    const saved = await query(`INSERT INTO nexabot_btk_panels(guild_id,channel_id,message_id)
-      VALUES($1,$2,$3) ON CONFLICT(guild_id) DO UPDATE SET
-      channel_id=EXCLUDED.channel_id,message_id=EXCLUDED.message_id,updated_at=NOW()
-      WHERE nexabot_btk_panels.message_id=$4 RETURNING message_id`,
-    [guildId, channel.id, created.id, previous?.message_id || null]);
-    if (!saved.rowCount) fail('A panel közben máshová került. Próbáld újra.', 409);
+    await savePublication(guildId, channel.id, created.id, previous?.message_id || null, interaction.user.id);
   } catch (error) {
     await created.delete().catch(() => null);
     throw error;
@@ -427,15 +449,13 @@ async function showManagement(interaction, settings) {
 
 async function openPanel(interaction) {
   try {
-    if (!interaction.guildId || !isBotOwner(interaction.user.id)) {
-      fail('A BTK-panelt a NexaBot tulajdonosa helyezheti ki.', 403);
+    if (!interaction.guildId || !canPublish(interaction.user?.id)) {
+      fail('A BTK-panelt csak a kijelölt tulajdonosi fiók helyezheti ki.', 403);
     }
     if (!interaction.channel?.isSendable?.() || interaction.channel.isThread?.()) {
       fail('A BTK-panelt egy szervercsatornában helyezd ki.', 400);
     }
     await interaction.deferReply({ flags: EPHEMERAL });
-    if (!await isInstalled(interaction.guildId)) fail('Ezen a szerveren korábban nem lett BTK-panel közzétéve.', 403);
-    await enabledSettings(interaction.guildId);
     const message = await publishPanel(interaction);
     return interaction.editReply(`✅ A BTK-panel elérhető ebben a csatornában. ${message.url}`);
   } catch (error) {
@@ -541,4 +561,4 @@ async function restoreArticleVersion(guildId, actorId, paragraph, version, reaso
   return saveArticle(guildId, actorId, { ...snapshot, number: Number(paragraph), active: true }, reason || `Visszaállítás a ${version}. verzióból`);
 }
 
-module.exports = { DATA, openPanel, handleButton, handleModal, isInstalled, getArticles, getArticle, getSettings, saveSettings, saveArticle, restoreArticleVersion, seedCanonicalDataset };
+module.exports = { DATA, canPublish, openPanel, handleButton, handleModal, isInstalled, getArticles, getArticle, getSettings, saveSettings, saveArticle, restoreArticleVersion, seedCanonicalDataset };

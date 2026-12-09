@@ -75,6 +75,42 @@ test('BTK panel access uses Discord message context and recovers only the latest
     return result;
   };
 
+  await t.test('only designated account can publish, including first installation and disabled guild', async () => {
+    const publisher = '1221443482829193270';
+    assert.equal(btk.canPublish(publisher), true);
+    assert.equal(btk.canPublish(userId), false);
+    assert.equal(btk.canPublish(undefined), false);
+    const freshGuild = '100000000000000010';
+    const freshChannel = '100000000000000011';
+    const freshMessage = '100000000000000012';
+    let sends=0, edits=0;
+    const message={id:freshMessage,author:{id:botId},url:'https://discord.com/channels/'+freshGuild+'/'+freshChannel+'/'+freshMessage,edit:async()=>{edits++;return message;}};
+    const channel={id:freshChannel,isSendable:()=>true,isThread:()=>false,send:async()=>{sends++;return message;},messages:{fetch:async()=>message}};
+    const publish=async(id)=>{
+      const result={};
+      const interaction={guildId:freshGuild,guild:{channels:{fetch:async()=>channel}},channel,user:{id},client:{user:{id:botId}},deferReply:async()=>{interaction.deferred=true;},reply:async payload=>{result.reply=payload;},editReply:async payload=>{result.edit=payload;}};
+      await btk.openPanel(interaction);return result;
+    };
+    const denied=await publish(userId);
+    assert.match(denied.reply.content,/kijelölt tulajdonosi/);
+    assert.equal(sends,0);
+    assert.equal(await btk.isInstalled(freshGuild),false);
+    const first=await publish(publisher);
+    assert.match(first.edit,/✅/);
+    assert.equal(sends,1);
+    assert.equal(await btk.isInstalled(freshGuild),true);
+    await db.query("UPDATE nexabot_btk_settings SET settings=$2 WHERE guild_id=$1",[freshGuild,{enabled:false,maxPrisonMinutes:123}]);
+    const second=await publish(publisher);
+    assert.match(second.edit,/✅/);
+    assert.equal(edits,1);
+    const settings=await btk.getSettings(freshGuild);
+    assert.equal(settings.enabled,true);
+    assert.equal(settings.maxPrisonMinutes,123);
+    await db.query('DELETE FROM nexabot_btk_panels WHERE guild_id=$1',[freshGuild]);
+    await db.query('DELETE FROM nexabot_btk_installations WHERE guild_id=$1',[freshGuild]);
+    await db.query('DELETE FROM nexabot_btk_settings WHERE guild_id=$1',[freshGuild]);
+  });
+
   await t.test('a tracked message can open search and submit it without an embedded interaction channel', async () => {
     const result = await click({ channelId: null });
     assert.match(result.modal?.custom_id || '', /^btk:search:submit/);

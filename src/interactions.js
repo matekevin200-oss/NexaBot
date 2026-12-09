@@ -1337,6 +1337,8 @@ async function handleInteraction(interaction) {
         || interaction.isChannelSelectMenu() || interaction.isRoleSelectMenu() || interaction.isModalSubmit()))) {
       return await gameVoice.handleInteraction(interaction);
     }
+    // BTK publication has its own exact-account authorization, independent of server command role settings.
+    if (interaction.isChatInputCommand() && interaction.commandName === 'nexa' && interaction.options.getSubcommand() === 'panel') return await require('./btk').openPanel(interaction);
     if (interaction.isChatInputCommand()) { await require('./platform-moderation').commandAccess(interaction);if(await require('./next-commands').handle(interaction))return;return await handleCommand(interaction); }
     if ((interaction.isButton() || interaction.isModalSubmit() || interaction.isStringSelectMenu()) && String(interaction.customId || '').startsWith('eco:')) return await interaction.reply({ content: 'Ez a funkció már nem érhető el.', flags: require('discord.js').MessageFlags.Ephemeral });
     if(interaction.isButton()&&['platform_mod_pause','platform_mod_resume'].includes(interaction.customId))return require('./platform-moderation').panel(interaction);
