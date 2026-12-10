@@ -55,3 +55,7 @@ A **Ticketek → Autopilot tudásbázis** oldalon a szerverkezelők jóváhagyha
 ## Sentinel incidensek
 
 A **Biztonsági radar** a Discord auditnaplójából rögzíti például az Adminisztrátor, a Rangok kezelése és a Webhookok kezelése engedélyek új kiosztását. Az incidens megnyitása után a szerverkezelő rögzítheti a vizsgálat állapotát és indoklását, többek között téves riasztásként jelölheti az eseményt. Az eredeti auditbizonyíték és a vizsgálat előzményei visszanézhetők.
+
+## Self-Healing üzenetkézbesítés
+
+Az ütemezett üzenet előkészítésekor észlelt átmeneti kapcsolati hibákat a háttérfolyamat 30, 60 és 120 másodperces késleltetéssel, legfeljebb háromszor próbálja újra. Az automatizálási futásnapló mutatja a következő próbálkozás időpontját. Ha a küldés már elindult és a Discord eredménye bizonytalan, az ügyintéző a csatornában ellenőrizheti a kézbesítést.
