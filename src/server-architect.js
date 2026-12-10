@@ -1,5 +1,6 @@
 const crypto = require('node:crypto');
 const { ChannelType, EmbedBuilder, PermissionFlagsBits } = require('discord.js');
+const { BELV_GUILD_ID } = require('./constants');
 const {
   dbQuery,
   getGuildConfig,
@@ -484,8 +485,10 @@ async function applyServerBlueprint(guild, planInput, actorId, options = {}) {
       }
       roles[spec.key] = role;
     }
-    const top = botMember.roles.highest.position;
-    await guild.roles.setPositions(plan.roles.map((spec, index) => roles[spec.key] ? ({ role: roles[spec.key], position: Math.max(1, top - index - 1) }) : null).filter(Boolean)).catch(() => null);
+    if (guild.id !== BELV_GUILD_ID) {
+      const top = botMember.roles.highest.position;
+      await guild.roles.setPositions(plan.roles.map((spec, index) => roles[spec.key] ? ({ role: roles[spec.key], position: Math.max(1, top - index - 1) }) : null).filter(Boolean)).catch(() => null);
+    }
     const ownerRole = roles[plan.roles[0]?.key];
     const ownerMember = await guild.members.fetch(actorId).catch(() => null);
     if (ownerMember && ownerRole && ownerRole.editable && !ownerMember.roles.cache.has(ownerRole.id)) await ownerMember.roles.add(ownerRole, 'NEXA OS Studio primary owner role').catch(() => null);
