@@ -37,3 +37,11 @@ A Rewind a Discord-szerver tulajdonosának érhető el a `/dashboard/guild/<szer
 5. A feltöltés után a változáslistában válaszd ki a visszaállítandó elemeket, futtasd a próbaüzemet, majd hagyd jóvá a tervet. A NEXA a Discord által engedélyezett szerepköröket, csatornákat és kapcsolódó beállításokat tudja helyreállítani. Az újra létrehozott szerepkörök és csatornák új Discord-azonosítót kapnak. Üzenetek, privát üzenetek, illetve a tagok korábbi szerepkör-kiosztásai nem részei a pillanatképnek.
 
 Kulcscsere esetén az új kulcs kerüljön a lista elejére, a régebbiek utána, vesszővel elválasztva. A régi mentésekhez a saját kulcsuk szükséges. A kulcsot a mentésfájloktól elkülönítve őrizd.
+
+## Pulse ticketválaszidő
+
+A **Statisztikák** oldalon válassz kezdő- és zárónapot. Az első rögzített ügyintézői válaszig eltelt idő mediánja és átlaga a kiválasztott UTC-napokon nyitott ticketekből számol. A kártya a minta nagyságát is megmutatja a nyitott ticketek számához viszonyítva. Hiányzó vagy a ticket megnyitása előtti időpont kimarad a számításból. A GENESIS az utolsó hét UTC-nap összesített válaszidejét megjeleníti a kiinduló és az aktuális mutatók között. Régebben mentett GENESIS-tervek korábbi kiinduló adatai a mentéskori mezőket tartalmazzák.
+
+## Build és ellenőrzés
+
+A forrásváltozások futtatásához használd az `npm start` parancsot, amely friss bundle-t készít a `src/` alapján. A bundle önállóan is újraépíthető a `node scripts/build-bundle.cjs` paranccsal. A három új integrációs ellenőrzés a `node --test test/genesis.test.js test/rewind.test.js test/pulse.test.js` paranccsal futtatható. A teljes tesztparancs a meglévő BELV-tesztnél megáll az eredeti `main` ágon is.

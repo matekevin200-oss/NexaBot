@@ -2,6 +2,7 @@ const core = require('./platform-core');
 const config = require('./config');
 const cfg = require('./next-config');
 const intelligence = require('./next-intelligence');
+const analytics = require('./next-analytics');
 
 const PATHS = ['modules.welcome', 'tickets.maxOpenPerUser', 'tickets.transcriptOnClose'];
 const SCHEMA = {
@@ -67,12 +68,14 @@ function preview(guildId, settings, result) {
 }
 
 async function metrics(guild) {
-  const [tickets, messages] = await Promise.all([
+  const dates = analytics.range(new URLSearchParams({ days: '7' }));
+  const [tickets, messages, responses] = await Promise.all([
     core.query('SELECT status, COUNT(*)::int AS count FROM nexabot_tickets WHERE guild_id=$1 GROUP BY status ORDER BY status', [guild.id]),
     core.query(`SELECT SUM(count)::bigint AS count FROM nexabot_activity_counts
-      WHERE guild_id=$1 AND event='message' AND day >= (NOW() AT TIME ZONE 'UTC')::date - 6`, [guild.id])
+      WHERE guild_id=$1 AND event='message' AND day BETWEEN $2::date AND $3::date`, [guild.id, dates.start, dates.end]),
+    analytics.ticketResponse(guild.id, dates)
   ]);
-  return { members: guild.memberCount ?? null, tickets: tickets.rows, messages7d: messages.rows[0]?.count ?? null };
+  return { members: guild.memberCount ?? null, tickets: tickets.rows, messages7d: messages.rows[0]?.count ?? null, responses };
 }
 
 async function propose(guild, actor, { goal, consent, requestKey }) {

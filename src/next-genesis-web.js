@@ -41,6 +41,11 @@ async function page(guild, session, { form, button, values }) {
     <dt>${t('Members', 'Tagok')}</dt><dd>${esc(observed.members ?? '—')}</dd>
     <dt>${t('Recorded messages, last seven UTC dates', 'Rögzített üzenetek, az utolsó hét UTC-napon')}</dt>
     <dd>${esc(observed.messages7d ?? t('No recorded data', 'Nincs rögzített adat'))}</dd>
+    ${observed.responses ? `<dt>${t('Average recorded first staff reply, last seven UTC dates',
+      'Átlagos rögzített első ügyintézői válaszidő, az utolsó hét UTC-napon')}</dt>
+      <dd>${observed.responses.meanSeconds === null ? '—' :
+        esc(observed.responses.meanSeconds) + ' ' + t('s', 'mp')} ·
+        ${esc(observed.responses.recorded)}/${esc(observed.responses.opened)} ${t('tickets', 'ticket')}</dd>` : ''}
     <dt>${t('Recorded tickets by status', 'Rögzített ticketek státusz szerint')}</dt>
     <dd>${observed.tickets.map(({ status, count }) => esc(status) + ' · ' + esc(count)).join(' / ') || '0'}</dd>
   </dl>`;

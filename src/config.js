@@ -963,6 +963,7 @@ async function initializeConfigStore() {
       ALTER TABLE nexabot_tickets ADD COLUMN IF NOT EXISTS rating_comment TEXT;
       ALTER TABLE nexabot_tickets ADD COLUMN IF NOT EXISTS revision INTEGER NOT NULL DEFAULT 1;
       ALTER TABLE nexabot_tickets ADD COLUMN IF NOT EXISTS first_response_at TIMESTAMPTZ;
+      CREATE INDEX IF NOT EXISTS nexabot_ticket_guild_created ON nexabot_tickets(guild_id,created_at);
 
       CREATE TABLE IF NOT EXISTS nexabot_guild_memberships (
         guild_id TEXT PRIMARY KEY,
