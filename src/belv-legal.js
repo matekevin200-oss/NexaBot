@@ -153,96 +153,6 @@ async function setup(i){
   await schema();await dbQuery('INSERT INTO nexabot_belv_legal_setup(guild_id,status) VALUES($1,$2) ON CONFLICT(guild_id) DO UPDATE SET status=$2,updated_at=NOW()',[g.id,'installing']);
   for(const item of ROLES){let r=role(g,item.name);if(!r){r=await g.roles.create({name:item.name,color:item.color,permissions:[],hoist:false,mentionable:false,reason:'BELV belső jogi osztály'});created.push('rang: '+item.name);}else existing.push('rang: '+item.name);roleIds[item.name]=r.id;}
   let lawyerGroup=role(g,LAWYER_ROLE);if(!lawyerGroup){lawyerGroup=await g.roles.create({name:LAWYER_ROLE,color:0x244F7A,permissions:[],hoist:false,mentionable:false,reason:'BELV jogi ügyvéd-hozzáférési csoport'});created.push('rang: '+LAWYER_ROLE);}else existing.push('rang: '+LAWYER_ROLE);roleIds[LAWYER_ROLE]=lawyerGroup.id;
-  const movableRoles=[...g.roles.cache.values()].filter(r=>!r.managed&&r.id!==g.roles.everyone.id&&r.position<(bot.roles?.highest?.position||Infinity));
-  const roleRank=r=>classifyBelvRole(r,rankMap());
-  const leaders=movableRoles.map(r=>({r,rank:roleRank(r)})).filter(x=>x.rank&&x.rank.min<=19).sort((a,b)=>a.rank.min-b.rank.min||b.r.position-a.r.position);
-  const normalizedRoleName=value=>[...String(value||'').normalize('NFD')].filter(ch=>{const cp=ch.codePointAt(0);return cp<0x300||cp>0x36f;}).join('').toLowerCase();
-  const roleGroupOrder=(roles,keys)=>roles.sort((a,b)=>{
-   const ai=keys.findIndex(key=>normalizedRoleName(a.name).includes(key));
-   const bi=keys.findIndex(key=>normalizedRoleName(b.name).includes(key));
-   return (ai<0?keys.length:ai)-(bi<0?keys.length:bi)||b.position-a.position;
-  });
-  const separatorMarks=new Set(['-','—','_','─','━']),separatorSymbols=new Set(['|','•','·','…']);
-  const separators=roleGroupOrder(movableRoles.filter(r=>{
-   const chars=[...String(r.name||'').trim()],count=chars.filter(ch=>separatorMarks.has(ch)).length;
-   return count>=4&&chars.every(ch=>separatorMarks.has(ch)||separatorSymbols.has(ch)||ch.trim()==='');
-  }),[]);
-  const separatorIds=new Set(separators.map(r=>r.id));
-  const used=new Set([...leaders.map(x=>x.r.id),...separatorIds]);
-  const take=(predicate,sorter=(a,b)=>b.position-a.position)=>{
-   const found=movableRoles.filter(r=>!used.has(r.id)&&predicate(r)).sort(sorter);
-   for(const r of found)used.add(r.id);
-   return found;
-  };
-  const adminRoles=take(r=>r.permissions.has(PermissionFlagsBits.Administrator));
-  const bomoRoles=take(r=>normalizedRoleName(r.name).includes('bomo'),(a,b)=>{
-   const order=['parancsnok','parancsnokhelyettes','vezeto operativ','operativ tiszt','fedett ugynok','jelolt'];
-   const ai=order.findIndex(key=>normalizedRoleName(a.name).includes(key)),bi=order.findIndex(key=>normalizedRoleName(b.name).includes(key));
-   return (ai<0?order.length:ai)-(bi<0?order.length:bi)||b.position-a.position;
-  });
-  const legalOrder=[ROLES[0].name,ROLES[1].name,ROLES[2].name,ROLES[3].name,LAWYER_ROLE,ROLES[4].name,ROLES[5].name]
-   .map(name=>role(g,name)).filter(r=>r&&!used.has(r.id));
-  for(const r of legalOrder)used.add(r.id);
-  const belvStaffRoles=take(r=>{const rank=roleRank(r);return Boolean(rank&&rank.min>=20);},(a,b)=>(roleRank(a)?.min||999)-(roleRank(b)?.min||999)||b.position-a.position);
-  const disciplineRoles=take(r=>['figyelmeztet','fegyelmi','warn','strike','buntet'].some(key=>normalizedRoleName(r.name).includes(key)));
-  const trainingRoles=take(r=>['kikepzo','kikepzes','tananyag','vizsga','gyakornok'].some(key=>normalizedRoleName(r.name).includes(key)));
-  const otherRoles=take(()=>true);
-  const groups=[
-   {name:'Adminisztráció',roles:adminRoles},
-   {name:'BELV vezetőség',roles:leaders.map(x=>x.r)},
-   {name:'BOMO',roles:bomoRoles},
-   {name:'Jogi osztály',roles:legalOrder},
-   {name:'BELV állomány',roles:belvStaffRoles},
-   {name:'Figyelmeztetések és fegyelem',roles:disciplineRoles},
-   {name:'Képzés',roles:trainingRoles},
-   {name:'Egyéb rangok',roles:otherRoles}
-  ].filter(group=>group.roles.length);
-  const colorUpdates=new Map();
-  const setColor=(r,color)=>{if(r)colorUpdates.set(r.id,{role:r,color});};
-  for(const {r,rank} of leaders){
-   const color=rank.min<=1?0x812A38:rank.min<=2?0x963B45:rank.min<=3?0x825E39:rank.min<=9?0x96682F:rank.min<=14?0x8B7736:0x4D5F70;
-   setColor(r,color);
-  }
-  for(const r of bomoRoles){
-   const name=normalizedRoleName(r.name);
-   const color=name.includes('parancsnokhelyettes')?0x963B45:name.includes('parancsnok')?0x812A38:name.includes('vezeto operativ')?0x8C5A24:name.includes('operativ tiszt')?0x225C50:name.includes('fedett ugynok')?0x29445D:0x687783;
-   setColor(r,color);
-  }
-  const legalColors=[0x812A38,0x96612F,0x27465F,0x315B78,0x315B78,0x719BB7,0x91B2C3];
-  legalOrder.forEach((r,index)=>setColor(r,legalColors[index]||0x315B78));
-  const staffColors=[
-   [20,24,0x67517D],[25,34,0x555D75],[35,39,0x2D536D],[40,49,0x355D73],
-   [50,59,0x2F665E],[60,69,0x3D615D],[70,89,0x4E6E69],[90,99,0x778D8D]
-  ];
-  for(const r of belvStaffRoles){
-   const rank=roleRank(r),range=staffColors.find(([min,max])=>rank&&rank.min>=min&&rank.min<=max);
-   if(range)setColor(r,range[2]);
-  }
-  for(const r of disciplineRoles)setColor(r,0x913844);
-  for(const r of trainingRoles)setColor(r,0x718DA1);
-  let recolored=0;
-  for(const {role:target,color} of colorUpdates.values()){
-   if(target.color===color)continue;
-   try{await target.edit({color,reason:'BELV rangok egységes, komoly színpalettája'});recolored++;}
-   catch(e){errors.push('Rang színe ('+target.name+'): '+e.message);}
-  }
-  const orderedRoles=[];
-  let separatorIndex=0;
-  for(let index=0;index<groups.length;index++){
-   if(index>0&&separatorIndex<separators.length)orderedRoles.push(separators[separatorIndex++]);
-   orderedRoles.push(...groups[index].roles);
-  }
-  while(separatorIndex<separators.length)orderedRoles.push(separators[separatorIndex++]);
-  const orderedUnique=[...new Map(orderedRoles.map(r=>[r.id,r])).values()];
-  if(orderedUnique.length){
-   const topPosition=Math.max(...adminRoles.map(r=>r.position),...leaders.map(x=>x.r.position));
-   if(!Number.isFinite(topPosition)||topPosition-orderedUnique.length+1<1)errors.push('A BELV rangcsoportok elrendezéséhez nincs elég biztonságos rangpozíció.');
-   else{
-    const positions=orderedUnique.map((r,index)=>({role:r.id,position:topPosition-index}));
-    try{await g.roles.setPositions(positions);}
-    catch(e){errors.push('BELV kategóriás rangsorrend: '+e.message);}
-   }
-  }else errors.push('Nem találtam átrendezhető BELV-rangokat.');
   try{await syncAttorneyMemberships(g,lawyerGroup,errors);}catch(e){errors.push('Ügyvédek rang szinkronja: '+e.message);}
   const initial=await g.channels.fetch();
   for(const cat of CATS){
@@ -282,8 +192,8 @@ async function setup(i){
   }
   const expected=CATS.reduce((a,c)=>a+c.channels.length,0),complete=errors.length===0&&Object.keys(channelIds).length===expected;
   await dbQuery('UPDATE nexabot_belv_legal_setup SET status=$2,resources=$3::jsonb,updated_at=NOW() WHERE guild_id=$1',[g.id,complete?'completed':'partial',JSON.stringify({roles:roleIds,categories:categoryIds,channels:channelIds})]);
-  await audit(complete?'belv_legal_setup_completed':'belv_legal_setup_partial',i,{created:created.length,existing:existing.length,recolored,errors});
-  const lines=['**BELV Jogi és Ügyvédi Osztály '+(complete?'telepítve':'részben telepítve')+'.**','**Létrehozva:** '+(created.join(' • ')||'semmi új'),'**Már létezett:** '+(existing.join(' • ')||'nincs'),'**Rangszínek frissítve:** '+recolored];
+  await audit(complete?'belv_legal_setup_completed':'belv_legal_setup_partial',i,{created:created.length,existing:existing.length,errors});
+  const lines=['**BELV Jogi és Ügyvédi Osztály '+(complete?'telepítve':'részben telepítve')+'.**','**Létrehozva:** '+(created.join(' • ')||'semmi új'),'**Már létezett:** '+(existing.join(' • ')||'nincs')];
   if(errors.length)lines.push('**Ellenőrizendő:** '+errors.join(' • '));return i.editReply(lines.join('\n').slice(0,1950));
  }catch(e){
   await dbQuery('UPDATE nexabot_belv_legal_setup SET status=$2,updated_at=NOW() WHERE guild_id=$1',[g.id,'partial']).catch(()=>null);

@@ -14,11 +14,11 @@ const {
   isOwnerUser,
   isPersistentStore
 } = require('./config');
-const { COLORS } = require('./constants');
+const { COLORS, BELV_GUILD_ID } = require('./constants');
 const { recordAudit, recordError } = require('./telemetry');
 
 const SNAPSHOT_SCHEMA = 1;
-const CHRONOGUARD_DISABLED_GUILDS = new Set(['1517509643734221030']);
+const CHRONOGUARD_DISABLED_GUILDS = new Set([BELV_GUILD_ID]);
 const SEVERITY_WEIGHT = Object.freeze({ critical: 30, high: 16, medium: 8, low: 3 });
 
 function canonicalize(value) {
@@ -413,7 +413,7 @@ async function applySnapshotChanges(guild, snapshot, diff, options = {}) {
         continue;
       }
       await options.onCreated?.('role', roleData.id, roleIdMap.get(roleData.id));
-      if (options.restorePositions) {
+      if (options.restorePositions && guild.id !== BELV_GUILD_ID) {
         await options.beforeWrite?.();
         try {
           await guild.roles.setPosition(roleIdMap.get(roleData.id), roleData.position, { reason: 'NEXA REWIND' });
