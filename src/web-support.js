@@ -143,6 +143,8 @@ async function createWebTicket(client,user,{subject,category,content,priority='n
       await query('UPDATE nexabot_web_support_tickets SET channel_id=$1 WHERE id=$2',[channel.id,ticket.id]);ticket.channel_id=channel.id;
       const opening=await channel.send({embeds:[replyEmbed(ticket,{author_id:user.id,author_name:user.username,source:'web',content})],allowedMentions:{parse:[]},nonce:crypto.createHash('sha256').update(`WS:${ticket.opening_message_id}:${channel.id}`).digest('hex').slice(0,24),enforceNonce:true});
       await query("UPDATE nexabot_web_support_messages SET discord_state='synced',discord_message_id=$1 WHERE id=$2",[opening.id,ticket.opening_message_id]);
+      await require('./next-ticket-autopilot').announceOpen(channel,ticket,[supportRole.id,...options.agentRoleIds],{web:true})
+        .catch(error=>recordError(error,{command:'web_ticket_open_staff_notice',guildId:guild.id}).catch(()=>null));
       const controls=await postSupportControls(channel,ticket);
       await query("UPDATE nexabot_web_support_tickets SET discord_state='synced' WHERE id=$1",[ticket.id]);
       return {...ticket,control_message_id:controls.id,discord_state:'synced'};

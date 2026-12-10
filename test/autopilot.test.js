@@ -47,6 +47,14 @@ test('Autopilot limits context, scopes draft access, and uses approved active kn
       ('${guildId}',1,'${owner}','Törölt üzenet',FALSE,'deleted'),
       ('${otherGuild}',2,'${outsider}','Másik szerver adata',FALSE,'sent');
   `);
+  await db.exec(`
+    ALTER TABLE nexabot_tickets ADD COLUMN channel_id TEXT;
+    ALTER TABLE nexabot_tickets ADD COLUMN claimed_by TEXT;
+    ALTER TABLE nexabot_tickets ADD COLUMN locked BOOLEAN NOT NULL DEFAULT FALSE;
+    ALTER TABLE nexabot_tickets ADD COLUMN first_response_at TIMESTAMPTZ;
+    ALTER TABLE nexabot_ticket_messages ADD COLUMN discord_message_id TEXT;
+    ALTER TABLE nexabot_ticket_messages ADD COLUMN created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+  `);
   await db.exec(require('../src/next-schema'));
   const session = { user: { id: owner }, language: 'hu', csrf: 'session' };
   const submit = (view, action, values) => web.post(guild, session, view, new URLSearchParams({ action, ...values }));
@@ -60,7 +68,12 @@ test('Autopilot limits context, scopes draft access, and uses approved active kn
   assert.equal((await autopilot.knowledge(guild, owner)).length, 1);
 
   let calls = 0;
+  let automatedCalls = 0;
   t.mock.method(globalThis, 'fetch', async (_url, request) => {
+    if(JSON.parse(request.body).text.format.name==='nexa_ticket_auto') {
+      automatedCalls++;
+      return new Response(JSON.stringify({status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify({answer:true,language:'hu',articleId:'1'})}]}]}));
+    }
     calls++;
     const input = JSON.parse(JSON.parse(request.body).input);
     assert.deepEqual(input.context.messages, [{ speaker: 'requester', text: 'Beállítási segítség kell [redacted] [redacted]' }]);
@@ -88,4 +101,38 @@ test('Autopilot limits context, scopes draft access, and uses approved active kn
   assert.equal((await db.query('SELECT COUNT(*)::int AS count FROM nexabot_ticket_messages')).rows[0].count, 4);
   await db.exec("UPDATE nexabot_autopilot_drafts SET created_at=NOW()-INTERVAL '25 hours'");
   assert.equal(await autopilot.getDraft(guild, owner, 1, copilotId), null);
+  process.env.NEXA_AUTOPILOT_AUTO_GUILDS = '*';
+  const automatic=require('../src/next-ticket-autopilot');
+  const channelId='523456789012345678',staff='623456789012345678';
+  await db.query("UPDATE nexabot_tickets SET category='support', channel_id=$1 WHERE id=1",[channelId]);
+  const sent=[];
+  const channel={id:channelId,guild,topic:'nexabot-ticket|'+outsider+'|support',isTextBased:()=>true,
+    permissionsFor:()=>({has:()=>true}),async send(message){sent.push(message);return {id:String(sent.length)};}};
+  guild.roles={cache:new Map([[staff,{mentionable:true}]])};
+  guild.members.me={id:'723456789012345678'};
+  guild.channels={fetch:async()=>channel};
+  const client={guilds:{cache:new Map([[guildId,guild]])}};
+  const ticket=(await db.query('SELECT * FROM nexabot_tickets WHERE id=1')).rows[0];
+  await automatic.announceOpen(channel,ticket,[staff,staff,guildId]);
+  assert.deepEqual(sent[0].allowedMentions,{parse:[],roles:[staff]});
+  await automatic.handle({customId:'ticket-ai:allow',guildId,channelId,channel,user:{id:outsider},id:'823456789012345678',
+    async deferReply(){},async editReply(){}});
+  assert.match(sent[1].content,/What can I help/);
+  await db.query(`INSERT INTO nexabot_ticket_messages(guild_id,ticket_id,author_id,content,discord_message_id)
+      VALUES($1,1,$2,'A beállítási segítség kell.','message-open')`,[guildId,outsider]);
+  await automatic.enqueue(guildId,'message-open');
+  await automatic.tick(client);
+  assert.match(sent[2].content,/Nyisd meg a beállításlapot/);
+  await automatic.enqueue(guildId,'message-open');
+  await automatic.tick(client);
+  assert.equal(automatedCalls,1);
+  assert.equal(sent.length,3);
+  await db.query(`INSERT INTO nexabot_ticket_messages(guild_id,ticket_id,author_id,content,discord_message_id)
+      VALUES($1,1,$2,'Visszatérítés és fizetés','message-sensitive')`,[guildId,outsider]);
+  await automatic.enqueue(guildId,'message-sensitive');
+  await automatic.tick(client);
+  assert.match(sent[3].content,/human agent/);
+  assert.equal((await automatic.reviewState(guildId,1)).status,'human');
+  assert.equal(automatedCalls,1);
+
 });

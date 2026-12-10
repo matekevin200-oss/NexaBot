@@ -88,6 +88,23 @@ test('GENESIS web plans are isolated, idempotent and reversible on PostgreSQL', 
   await submit('genesis-apply', { id: result.id });
   await submit('genesis-apply', { id: result.id });
   assert.equal(config.getGuildConfig(guildId).tickets.maxOpenPerUser, 3);
+  const tracker = require('../src/next-goal-tracker');
+  const target = { id: result.id, metric: 'members', target: '9', days: '7', hours: '6' };
+  await submit('genesis-track-start', target);
+  await assert.rejects(submit('genesis-track-start', target), { status: 409 });
+  const client={ guilds:{ cache:new Map([[guildId,guild]]) } };
+  await tracker.tick(client);
+  let progress=(await tracker.list(guildId,actor,[result.id])).get(result.id);
+  assert.equal(progress.status,'tracking');
+  assert.equal(Number(progress.latest_value),7);
+  guild.memberCount=10;
+  await query('UPDATE nexabot_genesis_goals SET next_at=NOW() WHERE plan_id=$1',[result.id]);
+  await tracker.tick(client);
+  progress=(await tracker.list(guildId,actor,[result.id])).get(result.id);
+  assert.equal(progress.status,'reached');
+  assert.deepEqual(progress.recent.map(Number),[10,7]);
+  guild.memberCount=7;
+
   const current = config.getGuildConfig(guildId);
   await config.setGuildConfig(guildId, { ...current, tickets: { ...current.tickets, maxOpenPerUser: 4 } });
   await assert.rejects(submit('genesis-revert', { id: result.id }), { status: 409 });
@@ -98,7 +115,7 @@ test('GENESIS web plans are isolated, idempotent and reversible on PostgreSQL', 
   assert.equal(config.getGuildConfig(guildId).tickets.maxOpenPerUser, initial);
   assert.equal(config.getGuildConfig(guildId).modules.logging, false);
   assert.deepEqual((await query("SELECT action FROM nexabot_audit_logs WHERE action LIKE 'genesis_%' ORDER BY id")).rows.map(row => row.action),
-    ['genesis_plan_proposed', 'genesis_plan_applied', 'genesis_plan_reverted']);
+    ['genesis_plan_proposed', 'genesis_plan_applied', 'genesis_goal_started', 'genesis_goal_reached', 'genesis_plan_reverted']);
 
   process.env.NEXA_GENESIS_GUILDS = guildId;
   providerPlan = { ...providerPlan, changes: [{ path: 'modules.logging', value: 'false' }] };
