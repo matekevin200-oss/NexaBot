@@ -8,7 +8,7 @@ const { AuditLogEvent, PermissionFlagsBits, PermissionsBitField } = require('dis
 test('Rewind restores only the approved selection and rejects stale or reused plans', async () => {
   const db = new PGlite();
   try {
-    await db.exec('CREATE TABLE nexabot_config_versions (id BIGSERIAL PRIMARY KEY, guild_id TEXT, config JSONB, previous JSONB, created_at TIMESTAMPTZ DEFAULT NOW());');
+    await db.exec('CREATE TABLE nexabot_schema_migrations (version INTEGER PRIMARY KEY, name TEXT); CREATE TABLE nexabot_config_versions (id BIGSERIAL PRIMARY KEY, guild_id TEXT, config JSONB, previous JSONB, created_at TIMESTAMPTZ DEFAULT NOW());');
     await db.exec(require('../src/rewind-schema'));
     const configPath = require.resolve('../src/config');
     const config = require(configPath);
@@ -65,10 +65,12 @@ test('Rewind restores only the approved selection and rejects stale or reused pl
 
     const reviewed = await rewind.review(guild, snapshotId);
     assert.deepEqual(reviewed.diff.changes.map((item) => item.key), ['role:' + roleA, 'role:' + roleB]);
+    let deniedStatus;
     const wrongOwner = await web.route({ guilds: { cache: new Map([[guildId, guild]]) } }, { method: 'GET' }, {},
       new URL(`https://example.test/dashboard/guild/${guildId}/rewind`), { user: { id: roleA } },
-      { sendHtml: (_, status) => status, errorPage: () => '' });
-    assert.equal(wrongOwner, 403);
+      { sendHtml: (_, status) => { deniedStatus = status; }, errorPage: () => '' });
+    assert.equal(wrongOwner, true);
+    assert.equal(deniedStatus, 403);
     const plan = await rewind.dryRun(guild, ownerId, snapshotId, ['role:' + roleA], reviewed.diff.currentHash);
     assert.deepEqual(edits, []);
     const result = await rewind.approve(guild, ownerId, plan.id);
@@ -84,7 +86,68 @@ test('Rewind restores only the approved selection and rejects stale or reused pl
     await assert.rejects(() => rewind.approve(guild, ownerId, stale.id), { status: 409 });
     assert.deepEqual(edits, [roleA]);
     assert.equal(b.name, 'Újabb módosítás');
+
+    const originalKey = Buffer.alloc(32, 1).toString('base64url');
+    const rotatedKey = Buffer.alloc(32, 2).toString('base64url');
+    process.env.NEXA_REWIND_BACKUP_KEYS = originalKey;
+    await assert.rejects(rewind.exportSnapshot(guild, roleA, snapshotId), { status: 403 });
+    const firstExport = await rewind.exportSnapshot(guild, ownerId, snapshotId);
+    assert.ok(!firstExport.includes('Eredeti A'));
+    assert.notEqual(await rewind.exportSnapshot(guild, ownerId, snapshotId), firstExport);
+
+    await rewind.manualSnapshot(guild, ownerId);
+    const stored = (await db.query('SELECT id,state FROM nexabot_rewind_snapshots ORDER BY id DESC LIMIT 1')).rows[0];
+    assert.equal(stored.state.format, 'nexa.rewind.aes256gcm');
+    assert.equal((await rewind.review(guild, stored.id)).target.roles[1].name, 'Újabb módosítás');
+    process.env.NEXA_REWIND_BACKUP_KEYS = rotatedKey;
+    await assert.rejects(rewind.review(guild, stored.id), { status: 503 });
+    process.env.NEXA_REWIND_BACKUP_KEYS = rotatedKey + ',' + originalKey;
+    assert.equal((await rewind.review(guild, stored.id)).target.roles[1].name, 'Újabb módosítás');
+
+    const tampered = JSON.parse(firstExport);
+    tampered.tag = Buffer.alloc(16, 5).toString('base64url');
+    await assert.rejects(rewind.importSnapshot(guild, ownerId, JSON.stringify(tampered)), { status: 400 });
+    const otherGuild = { ...guild, id: '523456789012345678' };
+    await assert.rejects(rewind.importSnapshot(otherGuild, ownerId, firstExport), { status: 400 });
+
+    const browserSession = { user: { id: ownerId }, csrf: 'rewind-csrf' };
+    const client = { guilds: { cache: new Map([[guildId, guild]]) } };
+    const base = `https://example.test/dashboard/guild/${guildId}/rewind`;
+    let download;
+    const served = await web.route(client, { method: 'GET' }, {
+      writeHead(status, headers) {
+        assert.equal(status, 200);
+        assert.equal(headers['Cache-Control'], 'no-store');
+        assert.match(headers['Content-Disposition'], /^attachment;/);
+      },
+      end(body) { download = body; }
+    }, new URL(base + '/export?snapshot=' + snapshotId), browserSession, {});
+    assert.equal(served, true);
+    assert.equal(JSON.parse(download).format, 'nexa.rewind.aes256gcm');
+
+    let location;
+    async function upload(csrf) {
+      const form = new FormData();
+      form.set('csrf', csrf);
+      form.set('backup', new Blob([download], { type: 'application/json' }), 'backup.json');
+      const request = new Request(base + '/import', { method: 'POST', body: form });
+      let responseStatus;
+      const handled = await web.route(client, { method: 'POST', headers: Object.fromEntries(request.headers) }, {}, new URL(request.url), browserSession, {
+        readRawBody: async () => Buffer.from(await request.arrayBuffer()),
+        sendHtml: (_, status) => { responseStatus = status; }, errorPage: () => '',
+        redirect(_, value, cookie, status) { location = value; responseStatus = status; }
+      });
+      assert.equal(handled, true);
+      return responseStatus;
+    }
+    assert.equal(await upload('wrong'), 403);
+    assert.equal(await upload(browserSession.csrf), 303);
+    const id = new URL(location, base).searchParams.get('snapshot');
+    assert.equal(await rewind.importSnapshot(guild, ownerId, firstExport), id);
+    assert.deepEqual(edits, [roleA], 'import does not change Discord resources');
+    assert.equal((await rewind.review(guild, id)).target.roles[1].name, 'Eredeti B');
   } finally {
+    delete process.env.NEXA_REWIND_BACKUP_KEYS;
     await db.close();
   }
 });

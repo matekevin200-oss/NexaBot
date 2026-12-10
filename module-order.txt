@@ -132,6 +132,7 @@ src/belv-divisions.js
 src/amsz-setup.js
 src/amsz-rank-info.js
 src/rewind-schema.js
+src/rewind-backup.js
 src/rewind.js
 src/rewind-web.js
 src/home-servers.js

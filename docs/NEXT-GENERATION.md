@@ -20,3 +20,20 @@ A próbaüzem az üdvözlőmodul kapcsolóját, a tagonként nyitható ticketek 
 3. Godmode és GENESIS művelettípusok bővítése a Discord API és a jogosultsági hierarchia korlátai szerint.
 4. Sentinel, Autopilot és Self-Healing fejlesztése az ellenőrzött eseményekre, tudásbázisra, emberi átadásra és a meglévő háttérfeladatokra építve.
 5. Pulse, Creator Engine és Command Center integrációja a rögzített mutatókkal, a jogosultságokkal és az elkészült modulokkal.
+
+## Rewind titkosított pillanatképek
+
+A Rewind a Discord-szerver tulajdonosának érhető el a `/dashboard/guild/<szerverazonosító>/rewind` oldalon. Az első kézi pillanatkép elindítja az óránkénti ellenőrzést. Ha változás történt, az alkalmazás új pillanatképet ment.
+
+1. Hozz létre egy 32 bájtos, Base64URL kódolt mentési kulcsot a következő paranccsal. Az értéket titkos környezeti változóként add meg a `NEXA_REWIND_BACKUP_KEYS` beállításban.
+
+   ```sh
+   node -p "require('node:crypto').randomBytes(32).toString('base64url')"
+   ```
+
+2. A kulcs beállítása után az új Rewind pillanatképek AES-256-GCM titkosítással kerülnek az adatbázisba. A korábbi pillanatképek továbbra is olvashatók és titkosított fájlba exportálhatók. A beállítás a Rewind pillanatképeire vonatkozik. A konfigurációverziók és a ChronoGuard külön tárolókat használnak.
+3. Válassz pillanatképet és nyisd meg a változásokat. A **Titkosított mentés letöltése** gomb JSON-fájlt ad.
+4. A **Mentés importálása** űrlapon töltheted vissza ugyanezt a fájlt a hozzá tartozó Discord-szerveren. A felső fájlméret 8 MiB. Az azonos tartalmú ismételt import a már importált pillanatképet nyitja meg.
+5. A feltöltés után a változáslistában válaszd ki a visszaállítandó elemeket, futtasd a próbaüzemet, majd hagyd jóvá a tervet. A NEXA a Discord által engedélyezett szerepköröket, csatornákat és kapcsolódó beállításokat tudja helyreállítani. Az újra létrehozott szerepkörök és csatornák új Discord-azonosítót kapnak. Üzenetek, privát üzenetek, illetve a tagok korábbi szerepkör-kiosztásai nem részei a pillanatképnek.
+
+Kulcscsere esetén az új kulcs kerüljön a lista elejére, a régebbiek utána, vesszővel elválasztva. A régi mentésekhez a saját kulcsuk szükséges. A kulcsot a mentésfájloktól elkülönítve őrizd.
