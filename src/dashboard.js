@@ -2940,7 +2940,7 @@ ${financialSection}
 <section class="card section"><div class="section-kicker">Kizárólag Owner</div><h2 class="section-title">🎭 RP-rendszer hozzáférése</h2><p class="muted">Az RP-rendszer csak azokon a szervereken működik, amelyeknél lent megnyomod az <strong>RP bekapcsolása</strong> gombot. Normál szerveradmin nem kapcsolhatja be. Aktiválás után a <code>/telepites</code> és <code>/dokumentum-panelek</code> parancs használható, a Discord Control Center pedig RP-gombot kap.</p><div class="notice ${settings.rpGuilds.length ? '' : 'warn'}">Aktív RP-szerverek: <strong>${settings.rpGuilds.length}</strong></div></section>
 ${isBotOwner(session.user.id) ? `<section id="architect" class="card section"><div class="section-kicker">NEXA OS STUDIO • PRIMARY OWNER ONLY</div><h2 class="section-title">✦ Leírásból teljes Discord-szerver</h2><p class="muted">Írd le természetes nyelven, milyen szervert szeretnél. A NEXA rang-, kategória-, csatorna-, jogosultság-, panel- és modul-tervet készít, előnézetet mutat, majd csak az aláírt jóváhagyásod után hajtja végre. A korábbi tervet később javíthatod és újrafuttathatod.</p><div class="notice">A NEXA OS Studio műveletei a szerverenkénti kártyákon érhetők el. A hozzáadott Owner-kezelők ezt a részt nem látják és nem futtathatják.</div><a class="btn green" href="#servers">Szerver kiválasztása</a></section>` : ''}
 <section id="packages" class="card section"><div class="section-kicker">Owner jogosultságkezelés</div><h2 class="section-title">✦ Ingyenes csomag kiosztása</h2><p class="muted">A Stripe-előfizetéstől független Owner-ajándék. Így partnernek, tesztelőnek vagy támogatott szervernek fizetés nélkül adhatsz Pro vagy Ultimate csomagot meghatározott időre vagy korlátlanul.</p><form method="post" action="/owner/global"><input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}"><div class="field-grid"><div><label>Cél szerver ID</label><input type="text" name="premium_guild" inputmode="numeric" placeholder="Discord szerver ID" required></div><div><label>Kiosztott csomag</label><select name="premium_plan"><option value="pro">PRO</option><option value="ultimate">ULTIMATE</option></select></div><div><label>Időtartam</label><select name="premium_days"><option value="">Korlátlan idő</option><option value="30">30 nap</option><option value="90">90 nap</option><option value="365">1 év</option></select></div><div><label>Owner megjegyzés</label><input type="text" name="premium_note" maxlength="300" placeholder="Például: partner szerver"></div></div><div class="actions"><button class="btn green" name="operation" value="package_grant" type="submit">Csomag kiosztása</button><button class="btn secondary" name="operation" value="package_remove" type="submit">Ajándékcsomag eltávolítása</button></div></form><h3 style="margin-top:24px">Owner által kiosztott csomagok</h3><div style="overflow:auto"><table><thead><tr><th>Szerver ID</th><th>Csomag</th><th>Lejárat</th><th>Megjegyzés</th></tr></thead><tbody>${packageRows}</tbody></table></div><h3 style="margin-top:24px">Stripe-előfizetések</h3><div style="overflow:auto"><table><thead><tr><th>Szerver ID</th><th>Csomag</th><th>Állapot</th><th>Számlázás</th><th>Forduló</th></tr></thead><tbody>${subscriptionRows}</tbody></table></div></section>
-<section class="card section"><div class="section-kicker">Globális vezérlés</div><h2 class="section-title">Maintenance, blacklist és közlemény</h2><form method="post" action="/owner/global"><input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}"><div class="field-grid"><div><label>Maintenance mód</label><select name="maintenance"><option value="off"${settings.maintenance ? '' : ' selected'}>Kikapcsolva</option><option value="on"${settings.maintenance ? ' selected' : ''}>Bekapcsolva</option></select></div><div><label>Karbantartási üzenet</label><input type="text" name="maintenance_message" maxlength="500" value="${escapeHtml(settings.maintenanceMessage)}"></div><div><label>Szerver blacklist ID</label><input type="text" name="blacklist_guild" inputmode="numeric" placeholder="Discord szerver ID"></div><div><label>Felhasználó blacklist ID</label><input type="text" name="blacklist_user" inputmode="numeric" placeholder="Discord felhasználó ID"></div><div><label>Közlemény cél szerver ID</label><input type="text" name="premium_guild" inputmode="numeric" placeholder="Discord szerver ID"></div><div><label>Közlemény címe</label><input type="text" name="announcement_title" maxlength="200" placeholder="NEXA Bot közlemény"></div><div><label>Közlemény szövege</label><textarea name="announcement_text" maxlength="3000" placeholder="A kijelölt szerver bejelentési csatornájába küldi."></textarea></div><div><label>Globálisan letiltott modulok</label><select name="disabled_modules" multiple size="7">${MODULE_KEYS.filter((key) => key !== 'bvi').map((key) => `<option value="${key}"${settings.remoteDisabledModules.includes(key) ? ' selected' : ''}>${key}</option>`).join('')}</select><div class="help">Vészkapcsoló: minden szerveren leállítja a kijelölt modulokat.</div></div></div><div class="actions"><button class="btn" name="operation" value="save" type="submit">Globális mentés</button><button class="btn secondary" name="operation" value="blacklist_guild_toggle" type="submit">Szerver blacklist váltás</button><button class="btn secondary" name="operation" value="blacklist_user_toggle" type="submit">User blacklist váltás</button><button class="btn" name="operation" value="announcement" type="submit">Közlemény küldése</button></div></form></section>
+<section class="card section"><div class="section-kicker">Globális vezérlés</div><h2 class="section-title">Maintenance, blacklist és közlemény</h2>${isBotOwner(session.user.id)?'<p><a class="btn" href="/owner/nexa-power">NEXA főkapcsoló</a></p>':''}<form method="post" action="/owner/global"><input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}"><div class="field-grid"><div><label>Maintenance mód</label><select name="maintenance"><option value="off"${settings.maintenance ? '' : ' selected'}>Kikapcsolva</option><option value="on"${settings.maintenance ? ' selected' : ''}>Bekapcsolva</option></select></div><div><label>Karbantartási üzenet</label><input type="text" name="maintenance_message" maxlength="500" value="${escapeHtml(settings.maintenanceMessage)}"></div><div><label>Szerver blacklist ID</label><input type="text" name="blacklist_guild" inputmode="numeric" placeholder="Discord szerver ID"></div><div><label>Felhasználó blacklist ID</label><input type="text" name="blacklist_user" inputmode="numeric" placeholder="Discord felhasználó ID"></div><div><label>Közlemény cél szerver ID</label><input type="text" name="premium_guild" inputmode="numeric" placeholder="Discord szerver ID"></div><div><label>Közlemény címe</label><input type="text" name="announcement_title" maxlength="200" placeholder="NEXA Bot közlemény"></div><div><label>Közlemény szövege</label><textarea name="announcement_text" maxlength="3000" placeholder="A kijelölt szerver bejelentési csatornájába küldi."></textarea></div><div><label>Globálisan letiltott modulok</label><select name="disabled_modules" multiple size="7">${MODULE_KEYS.filter((key) => key !== 'bvi').map((key) => `<option value="${key}"${settings.remoteDisabledModules.includes(key) ? ' selected' : ''}>${key}</option>`).join('')}</select><div class="help">Vészkapcsoló: minden szerveren leállítja a kijelölt modulokat.</div></div></div><div class="actions"><button class="btn" name="operation" value="save" type="submit">Globális mentés</button><button class="btn secondary" name="operation" value="blacklist_guild_toggle" type="submit">Szerver blacklist váltás</button><button class="btn secondary" name="operation" value="blacklist_user_toggle" type="submit">User blacklist váltás</button><button class="btn" name="operation" value="announcement" type="submit">Közlemény küldése</button></div></form></section>
 ${ownerManagement}
 <section id="access" class="card section"><div class="section-kicker">Privát hozzáférés</div><h2 class="section-title">✨ Nexa AI engedélylista</h2><p class="muted">Rajtat kívül csak az itt hozzáadott Discord-fiókok használhatják az AI-t szerveren vagy privátban.</p><form method="post" action="/owner/ai-access"><input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}"><div class="field-grid"><div><label for="user_id">Discord felhasználói azonosító</label><input id="user_id" name="user_id" type="text" inputmode="numeric" maxlength="22" placeholder="Például: 123456789012345678" required></div><div style="align-self:end"><button class="btn green" type="submit">+ AI-hozzáférés hozzáadása</button></div></div></form><div class="grid" style="margin-top:18px">${accessCards}</div></section>
 <div id="audit" class="grid section"><section class="card"><div class="section-kicker">Hibaközpont</div><h2>Legutóbbi hibák</h2><div style="overflow:auto"><table><thead><tr><th>Idő</th><th>Típus</th><th>Üzenet</th></tr></thead><tbody>${eventRows(errors, true)}</tbody></table></div></section><section class="card"><div class="section-kicker">Owner audit</div><h2>Legutóbbi műveletek</h2><div style="overflow:auto"><table><thead><tr><th>Idő</th><th>Művelet</th><th>Szerver</th></tr></thead><tbody>${eventRows(audit)}</tbody></table></div></section></div>
@@ -4814,8 +4814,73 @@ function defaultHealthSnapshot(client) {
   };
 }
 
-async function handleRequest(client, request, response, healthProvider = null) {
+function powerPage(session, state, message = '') {
+  const en = session.language === 'en';
+  const t = (english, hungarian) => en ? english : hungarian;
+  const power = require('./next-power');
+  const label = state.paused ? t('Turn NEXA back on','NEXA visszakapcsolása') :
+    t('Turn off NEXA and its protections','NEXA és a védelem kikapcsolása');
+  return layout('NEXA · '+t('Master switch','Főkapcsoló'),`
+    <div class="page-head"><div><h1>NEXA · ${t('Master switch','Főkapcsoló')}</h1>
+    <p>${t('Applies to all connected servers','Az összes csatlakozott szerverre érvényes')}</p></div></div>
+    <section class="card section"><h2>${state.paused?t('Paused','Kikapcsolva'):t('Enabled','Bekapcsolva')}</h2>
+    ${message?`<p class="notice warn">${escapeHtml(message)}</p>`:''}
+    <p>${t('Turning off disconnects the bot and pauses its protections, automations, commands and ticket AI. The web switch remains accessible.',
+      'A kikapcsolás bontja a bot Discord-kapcsolatát, leállítja a NEXA védelmét, automatizálásait, parancsait és a ticket AI-t. A webes kapcsoló elérhető marad.')}</p>
+    <form method="post" action="${power.PATH}" data-no-draft>
+      <input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}">
+      <button class="btn ${state.paused?'green':'red'}" name="paused" value="${state.paused?'no':'yes'}">${label}</button>
+    </form>
+    ${state.paused?'':`<p><a href="/owner">${t('Back to Owner Center','Vissza az Owner Centerhez')}</a></p>`}
+    </section>`,session);
+}
+
+async function handlePower(request,response,url,onPowerChanged) {
+  const power=require('./next-power');
+  const signedKey=process.env.SESSION_SECRET||sessionSigningKey;
+  const secure=rootUrl().startsWith('https://');
+  const regular=sessionFor(request);
+  let scoped=power.authenticate(cookies(request)[power.COOKIE],signedKey);
+  let setCookie=null;
+  if (regular && !isBotOwner(regular.user.id)) {
+    return sendHtml(response,403,errorPage('NEXA · Főkapcsoló','A főkapcsolót csak a fő botowner kezelheti.',regular));
+  }
+  if (!scoped && regular && request.method==='GET') {
+    const value=power.issue(regular.user.id,regular.language,signedKey);
+    scoped=power.authenticate(value,signedKey);
+    setCookie=power.cookie(value,secure);
+  }
+  if (!scoped) return redirect(response,'/login?returnTo='+encodeURIComponent(power.PATH));
+  const ownerSession={...regular,...scoped};
+  if (request.method==='GET') {
+    return sendHtml(response,200,powerPage(ownerSession,power.state()),{'Cache-Control':'no-store',...(setCookie?{'Set-Cookie':setCookie}:{})});
+  }
+  if (request.method!=='POST') return sendHtml(response,405,errorPage('NEXA · Főkapcsoló','Érvénytelen HTTP-művelet.',ownerSession));
+  const form=await readBody(request);
+  if (form.get('csrf')!==scoped.csrf) return sendHtml(response,403,errorPage('NEXA · Főkapcsoló','Frissítsd az oldalt, majd próbáld újra.',ownerSession));
+  const desired=form.get('paused');
+  if (!['yes','no'].includes(desired)) return sendHtml(response,400,powerPage(ownerSession,power.state(),'Érvénytelen kapcsolóállapot.'));
+  try {
+    const previous=power.state();
+    const next=await power.set(scoped.user.id,desired==='yes');
+    if (previous.paused!==next.paused) response.once('finish',()=>onPowerChanged?.());
+    return redirect(response,url.pathname,null,303);
+  } catch (error) {
+    return sendHtml(response,error.status||503,powerPage(ownerSession,power.state(),'A kapcsolóállapot nem került mentésre. Ellenőrizd az adatbázist.'),{'Cache-Control':'no-store'});
+  }
+}
+
+async function handleRequest(client, request, response, healthProvider = null, onPowerChanged = null) {
   const url = new URL(request.url, rootUrl());
+  const power=require('./next-power');
+  if(url.pathname===power.PATH)return handlePower(request,response,url,onPowerChanged);
+  if(power.isPaused()&&!['/health','/health/live','/login','/oauth/callback','/logout'].includes(url.pathname)){
+    const session=sessionFor(request);
+    if(isBotOwner(session?.user.id)&&request.method==='GET')return redirect(response,power.PATH);
+    return sendHtml(response,503,layout('NEXA · Szünetel',`<section class="card section"><h1>NEXA szünetel</h1>
+      <p>A tulajdonos leállította a NEXA működését.</p><a href="${power.PATH}">Tulajdonosi főkapcsoló</a></section>`,null),
+      {'Cache-Control':'no-store'});
+  }
   const observerAsset = url.pathname === '/assets/nexa-eh-observer.js' || url.pathname.startsWith('/assets/eh-ocr/');
   if (observerAsset && await require('./emergency-hamburg-assets').serve(request, response, url.pathname, baseHeaders)) return;
   if(request.method==='GET'&&mdtWebAssets[url.pathname]){const asset=mdtWebAssets[url.pathname];response.writeHead(200,{'Content-Type':asset.type,'X-Content-Type-Options':'nosniff','Cache-Control':'no-store','Referrer-Policy':'no-referrer'});return response.end(asset.body);}
@@ -4912,7 +4977,7 @@ async function handleRequest(client, request, response, healthProvider = null) {
     if(mdtFlow&&!/^[a-zA-Z0-9_-]{32}$/.test(mdtFlow))return sendJson(response,400,{error:'Érvénytelen MDT-belépési folyamat.'});
     for(const[key,value]of oauthStates)if((typeof value==='object'?value.expiresAt:value)<Date.now())oauthStates.delete(key);
     const returnTo=url.searchParams.get('returnTo')||'';
-    const safeReturnTo = hamburgReturnTo(returnTo) || (/^(?:\/helpdesk(?:\/\d{16,22}(?:\/\d{1,19})?)?|\/case\/\d{16,22}\/\d{1,19}|\/network\/events\/[a-f0-9]{16})$/.test(returnTo) ? returnTo : null);
+    const safeReturnTo = returnTo===power.PATH ? power.PATH : hamburgReturnTo(returnTo) || (/^(?:\/helpdesk(?:\/\d{16,22}(?:\/\d{1,19})?)?|\/case\/\d{16,22}\/\d{1,19}|\/network\/events\/[a-f0-9]{16})$/.test(returnTo) ? returnTo : null);
     oauthStates.set(state, {expiresAt:Date.now() + 10 * 60 * 1000,mdtFlow:mdtFlow||null,returnTo:safeReturnTo});
     const authorize = new URL('https://discord.com/oauth2/authorize');
     authorize.search = new URLSearchParams({
@@ -4951,7 +5016,7 @@ async function handleRequest(client, request, response, healthProvider = null) {
   if (request.method === 'GET' && url.pathname === '/logout') {
     const sid = verifiedSessionId(cookies(request).nexabot_session);
     if (sid) sessions.delete(sid);
-    return redirect(response, '/', sessionCookie('', 0));
+    return redirect(response, '/', [sessionCookie('', 0),power.cookie('',rootUrl().startsWith('https://'))]);
   }
   if ((url.pathname.startsWith('/dashboard') || url.pathname.startsWith('/owner') || url.pathname.startsWith('/billing') || url.pathname.startsWith('/support') || url.pathname.startsWith('/notifications') || url.pathname.startsWith('/profile')) && !session) {
     const destination = hamburgReturnTo(url.pathname + url.search);
@@ -5997,7 +6062,7 @@ async function handleRequest(client, request, response, healthProvider = null) {
 function startDashboardServer(client, port, options = {}) {
   const http = require('node:http');
   const server = http.createServer((request, response) => {
-    handleRequest(client, request, response, options.healthProvider).catch((error) => {
+    handleRequest(client, request, response, options.healthProvider, options.onPowerChanged).catch((error) => {
       console.error('Webes kezelőfelület hibája:', error);
       recordError(error, { command: `${request.method} ${request.url}` });
       if (!response.headersSent) sendHtml(response, 500, errorPage('Váratlan hiba', 'Próbáld újra később.'));

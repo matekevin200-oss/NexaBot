@@ -45,6 +45,7 @@ const {
 } = require('./support-server');
 const { localizeCommandJson } = require('./command-localizations');
 const gameVoice = require('./game-voice-discord');
+const power = require('./next-power');
 
 const requiredVariables = ['DISCORD_TOKEN', 'CLIENT_ID'];
 const missingVariables = requiredVariables.filter((name) => !process.env[name]);
@@ -81,6 +82,14 @@ const client = new Client({
     users: { interval: 1800, filter: () => (user) => user.bot && user.id !== user.client.user.id }
   }
 });
+
+const discordRequest = client.rest.request.bind(client.rest);
+client.rest.request = (options) => {
+  if (power.isPaused() && options.method !== 'GET') {
+    return Promise.reject(Object.assign(new Error('NEXA is paused by its owner.'),{code:'NEXA_PAUSED'}));
+  }
+  return discordRequest(options);
+};
 
 async function registerCommands(readyClient) {
   const rest = new REST({ version: '10' }).setToken(process.env.DISCORD_TOKEN);
@@ -340,6 +349,7 @@ let runtimeSupervisor = null;
 let premiumTimer = null;
 let databaseTimer = null;
 let telemetryTimer = null;
+let powerTimer = null;
 let platformJobs;
 let engagementJobs = null;
 let chronoGuardJobs = null;
@@ -369,6 +379,7 @@ async function terminate(code, reason) {
   if (premiumTimer) clearInterval(premiumTimer);
   if (databaseTimer) clearInterval(databaseTimer);
   if (telemetryTimer) clearInterval(telemetryTimer);
+  if (powerTimer) clearInterval(powerTimer);
   platformJobs?.stop?.();
   engagementJobs?.stop();
   chronoGuardJobs?.stop();
@@ -394,8 +405,20 @@ function requestRestart(reason, error = null) {
 }
 
 runtimeSupervisor = createRuntimeSupervisor(client, { onRestart: requestRestart });
-runtimeSupervisor.start();
-server = startDashboardServer(client, port, { healthProvider: runtimeSupervisor.snapshot });
+function powerRestart() {
+  if (restartRequested || stopping) return;
+  restartRequested = true;
+  setTimeout(() => terminate(1, 'NEXA master switch'), 500);
+}
+server = startDashboardServer(client, port, {
+  onPowerChanged: powerRestart,
+  healthProvider() {
+    const status = runtimeSupervisor.snapshot();
+    if (power.isPaused()) return {...status,status:'paused',healthy:true};
+    if (!power.state().loaded) return {...status,status:status.healthy?'starting':'power_unavailable'};
+    return status;
+  }
+});
 server.on('error', (error) => requestRestart('A webkiszolgáló leállt.', error));
 
 async function shutdown(signal) {
@@ -415,6 +438,29 @@ process.on('uncaughtException', (error) => {
 
 async function start() {
   await initConfigStore();
+  let mode;
+  while (!stopping) {
+    try { mode = await power.refresh(); break; }
+    catch {
+      await new Promise(resolve=>setTimeout(resolve,3000));
+      if (!stopping) await checkDatabaseConnection().catch(()=>null);
+    }
+  }
+  if (stopping) return;
+  powerTimer=setInterval(async ()=>{
+    try {
+      const observed=await power.refresh();
+      if (observed.paused!==mode.paused) powerRestart();
+    } catch (error) {
+      await recordError(error,{command:'runtime_power_refresh'});
+    }
+  },5000);
+  powerTimer.unref();
+  if (mode.paused) {
+    console.log('NEXA master switch is paused. Discord and workers are stopped.');
+    return;
+  }
+  runtimeSupervisor.start();
   await require('./next-design').prime().catch(error=>recordError(error,{command:'appearance_cache'}));
   const cleanupTelemetry = () => pruneTelemetry({
     usageDays: process.env.TELEMETRY_RETENTION_DAYS,

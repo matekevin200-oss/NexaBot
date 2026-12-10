@@ -83,3 +83,9 @@ Renderen az AI-ticket az összes olyan kapcsolt szerveren elérhető, ahol a tic
 ## GENESIS automatikus célkövetés
 
 Egy tervnél válaszd a **Mérhető cél követése** lehetőséget. Add meg a célértéket, a határidőt és a mérési időközt. A GENESIS a háttérben méri a választott mutatót. Követhető az átlagos első ügyintézői válaszidő, az elmúlt hét nap összesített üzenetszáma, a taglétszám vagy a nyitott és függő ticketek száma. A felület megmutatja a legutóbbi méréseket, a teljesülést és a határidő utáni állapotot. A követés leállítható. Az alkalmazott konfiguráció a tervnél a meglévő célzott visszavonással állítható vissza.
+
+## Globális NEXA-főkapcsoló
+
+Az **Owner Center → NEXA főkapcsoló** egyetlen gombbal leállítja a botot minden csatlakozott Discord-szerveren. A leállítás a NEXA-védelmet, a parancsokat, az automatizálásokat és az AI-ticketet is érinti. A választott állapot újraindítás után is megmarad. A fő botowner ugyanitt kapcsolhatja vissza a szolgáltatást. A bot újracsatlakozik, és az előző modulkiosztás, szerverbeállítások és ticketek érvényben maradnak.
+
+A váltás rövid szolgáltatás-újraindítással jár. A kapcsoló webcíme `/owner/nexa-power`. A NEXA bot folyamatai leállnak, a Discord saját szabályai, más botok és a már korábban alkalmazott Discord-módosítások külön érvényesek.

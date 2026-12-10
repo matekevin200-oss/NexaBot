@@ -112,4 +112,9 @@ CREATE INDEX IF NOT EXISTS nexabot_godmode_owner ON nexabot_godmode_plans(guild_
 CREATE UNIQUE INDEX IF NOT EXISTS nexabot_godmode_active ON nexabot_godmode_plans(guild_id)
   WHERE status IN ('applying','undoing');
 INSERT INTO nexabot_schema_migrations(version,name) VALUES(38,'nexa_godmode_blueprints') ON CONFLICT DO NOTHING;
+CREATE TABLE IF NOT EXISTS nexabot_runtime_power(
+ settings_key TEXT PRIMARY KEY,paused BOOLEAN NOT NULL DEFAULT FALSE,changed_by TEXT NOT NULL,
+ changed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+INSERT INTO nexabot_schema_migrations(version,name) VALUES(39,'nexa_global_power_switch') ON CONFLICT DO NOTHING;
 `;
