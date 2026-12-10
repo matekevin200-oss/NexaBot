@@ -52,6 +52,8 @@ test('Autopilot limits context, scopes draft access, and uses approved active kn
     ALTER TABLE nexabot_tickets ADD COLUMN claimed_by TEXT;
     ALTER TABLE nexabot_tickets ADD COLUMN locked BOOLEAN NOT NULL DEFAULT FALSE;
     ALTER TABLE nexabot_tickets ADD COLUMN first_response_at TIMESTAMPTZ;
+    ALTER TABLE nexabot_tickets ADD COLUMN form_data JSONB;
+    ALTER TABLE nexabot_tickets ADD COLUMN agent_role_ids JSONB;
     ALTER TABLE nexabot_ticket_messages ADD COLUMN discord_message_id TEXT;
     ALTER TABLE nexabot_ticket_messages ADD COLUMN created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
   `);
@@ -69,9 +71,11 @@ test('Autopilot limits context, scopes draft access, and uses approved active kn
 
   let calls = 0;
   let automatedCalls = 0;
+  const questions=[];
   t.mock.method(globalThis, 'fetch', async (_url, request) => {
     if(JSON.parse(request.body).text.format.name==='nexa_ticket_auto') {
       automatedCalls++;
+      questions.push(JSON.parse(JSON.parse(request.body).input).context.question);
       return new Response(JSON.stringify({status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify({answer:true,language:'hu',articleId:'1'})}]}]}));
     }
     calls++;
@@ -134,5 +138,37 @@ test('Autopilot limits context, scopes draft access, and uses approved active kn
   assert.match(sent[3].content,/human agent/);
   assert.equal((await automatic.reviewState(guildId,1)).status,'human');
   assert.equal(automatedCalls,1);
+
+  const {ticketOpeningModal,handleTicketOperations}=require('../src/ticket-operations');
+  const modal=ticketOpeningModal('support','guild',{},'hu',true).toJSON();
+  assert.equal(modal.components[1].component.custom_id,'ai_consent');
+  assert.equal(modal.components[1].component.default,false);
+  const openingQuestion='Részletes előzmények. '.repeat(60)+'Mi a módja annak, hogy átállítsam az opciót?';
+  let openingOptions;
+  const supportGuild=require('../src/constants').SUPPORT_GUILD_ID;
+  const supportConfig=config.getGuildConfig(supportGuild);
+  await config.setGuildConfig(supportGuild,{...supportConfig,modules:{...supportConfig.modules,tickets:true}});
+  await handleTicketOperations({customId:'ticket_open:support:gateway',guildId:supportGuild,guild,
+    fields:{fields:new Map([['ai_consent',true]]),getTextInputValue:()=>openingQuestion,getCheckbox:()=>true}},
+    async (_interaction,_type,_details,options)=>{openingOptions=options;});
+  assert.equal(openingOptions.aiConsent,true);
+  assert.equal(openingOptions.metadata.content,openingQuestion);
+  await db.query("DELETE FROM nexabot_autopilot_sessions WHERE ticket_id=1");
+  await db.query("UPDATE nexabot_tickets SET form_data=$1,agent_role_ids=$2 WHERE id=1",[{content:openingQuestion},JSON.stringify([staff])]);
+  const opened=(await db.query('SELECT * FROM nexabot_tickets WHERE id=1')).rows[0];
+  assert.equal(await automatic.start(guildId,opened,true),true);
+  assert.equal(await automatic.start(guildId,opened,true),false);
+  await automatic.tick(client);
+  assert.equal(questions.at(-1),openingQuestion,'opening description alone is sent to the AI after consent');
+  const aiReply=sent.at(-1);
+  assert.match(aiReply.content,/Nyisd meg a beállításlapot/);
+  assert.doesNotMatch(aiReply.content,/Ez megoldotta|Did this solve/);
+  assert.deepEqual(aiReply.components[0].toJSON().components.map(button=>button.custom_id),['ticket-ai:stop']);
+  await automatic.tick(client);
+  assert.equal(automatedCalls,2,'the opening question does not run twice');
+  await automatic.handle({customId:'ticket-ai:stop',guildId,channelId,channel,user:{id:outsider},id:'923456789012345678',
+    async deferReply(){},async editReply(){}});
+  assert.equal((await automatic.reviewState(guildId,1)).status,'human');
+  assert.deepEqual(sent.at(-1).allowedMentions.roles,[staff]);
 
 });

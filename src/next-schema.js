@@ -117,4 +117,8 @@ CREATE TABLE IF NOT EXISTS nexabot_runtime_power(
  changed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 INSERT INTO nexabot_schema_migrations(version,name) VALUES(39,'nexa_global_power_switch') ON CONFLICT DO NOTHING;
+ALTER TABLE nexabot_autopilot_sessions ADD COLUMN IF NOT EXISTS opening_pending BOOLEAN NOT NULL DEFAULT FALSE;
+CREATE INDEX IF NOT EXISTS nexabot_autopilot_opening ON nexabot_autopilot_sessions(consent_at,ticket_id)
+  WHERE status='active' AND opening_pending;
+INSERT INTO nexabot_schema_migrations(version,name) VALUES(40,'nexa_ticket_opening_question') ON CONFLICT DO NOTHING;
 `;

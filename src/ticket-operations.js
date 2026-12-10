@@ -1,5 +1,5 @@
 const crypto=require('node:crypto');
-const { ActionRowBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder, TextInputStyle, MessageFlags, StringSelectMenuBuilder, SlashCommandBuilder, ChannelType } = require('discord.js');
+const { ActionRowBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, LabelBuilder, CheckboxBuilder, TextInputBuilder, TextInputStyle, MessageFlags, StringSelectMenuBuilder, SlashCommandBuilder, ChannelType } = require('discord.js');
 const { dbQuery, getGuildConfig, setGuildConfig, isBotOwner, moduleEnabled } = require('./config');
 const { baseEmbed, isStaff, safeChannelName } = require('./utils');
 const { saveTranscript } = require('./transcripts');
@@ -64,7 +64,20 @@ function panelAllowsType(config, interaction, type, mode) {
   return type === 'order' || config.tickets.enabledTypes.includes(type)
     || (type === 'partnership' && /partner/i.test(interaction.channel?.name || ''));
 }
-function ticketOpeningModal(type,mode,policy,language='hu'){const hu=language==='hu';return form(`ticket_open:${type}:${mode}`,hu?'NEXA • Új ügy':'NEXA • New case',[{id:'content',label:hu?'Miben segíthetünk?':'How can we help?',paragraph:true,max:3000}]);}
+function ticketOpeningModal(type,mode,policy,language='hu',offerAi=false) {
+  const hu=language==='hu';
+  const id=`ticket_open:${type}:${mode}`,title=hu?'NEXA • Új ügy':'NEXA • New case';
+  const question=hu?'Miben segíthetünk?':'How can we help?';
+  if(!offerAi)return form(id,title,[{id:'content',label:question,paragraph:true,max:3000}]);
+  return new ModalBuilder().setCustomId(id).setTitle(title).addLabelComponents(
+    new LabelBuilder().setLabel(question).setTextInputComponent(new TextInputBuilder().setCustomId('content')
+      .setStyle(TextInputStyle.Paragraph).setMinLength(5).setMaxLength(3000).setRequired(true)),
+    new LabelBuilder().setLabel(hu?'Válaszoljon először a NEXA AI':'Get an answer from NEXA AI first')
+      .setDescription(hu?'A nyitó kérdés és a következő üzenetek az AI-szolgáltatóhoz kerülnek.':'Send the opening question and next ticket messages to the AI provider.')
+      .setCheckboxComponent(new CheckboxBuilder().setCustomId('ai_consent').setDefault(false))
+  );
+}
+
 function ticketQuestionPrompt(type,policy,language,questions=policy.questions){const hu=language!=='en',embed=baseEmbed(hu?'NEXA · Ügy megnyitása':'NEXA · Open a case',hu?'A kérdések teljes szövege itt látható. A válaszűrlapban külön válaszmezőt találsz mindegyikhez.':'Read every question in full here. The form has a separate answer field for each one.');embed.addFields(questions.map((q,i)=>({name:`${i+1}. ${hu?'Kérdés':'Question'}`,value:String(q.label).slice(0,1000)})));return embed;}
 function isTicketStaff(member,category=null) {
   const categoryRoles=member?.guild?.id&&category?ticketOptions(getGuildConfig(member.guild.id).tickets).categoryRoleIds[category]:null;
@@ -95,7 +108,7 @@ async function handleTicketOperations(interaction, createTicket) {
       await interaction.reply({ content: ticketLanguage(interaction.guild, config) === 'hu' ? 'Ez az ügytípus nem érhető el ezen a panelen.' : 'This category is unavailable on this panel.', flags: MessageFlags.Ephemeral });
       return true;
     }
-    await interaction.showModal(ticketOpeningModal(type,mode,policy,ticketLanguage(interaction.guild,config)));
+    await interaction.showModal(ticketOpeningModal(type,mode,policy,ticketLanguage(interaction.guild,config),require('./next-ticket-autopilot').offered(interaction.guildId,type)));
     return true;
   }
   const begin=id.match(/^ticket_begin:([a-z][a-z0-9_-]{0,31}):(gateway|guild)$/);
@@ -105,7 +118,7 @@ async function handleTicketOperations(interaction, createTicket) {
     if (!panelAllowsType(config, interaction, begin[1], begin[2])) {
       await interaction.reply({ content: language === 'hu' ? 'Ez az ügytípus már nem érhető el.' : 'This category is no longer available.', flags: MessageFlags.Ephemeral });
     } else {
-      await interaction.showModal(ticketOpeningModal(begin[1], begin[2], ticketOptions(config.tickets), language));
+      await interaction.showModal(ticketOpeningModal(begin[1], begin[2], ticketOptions(config.tickets), language, require('./next-ticket-autopilot').offered(interaction.guildId,begin[1])));
     }
     return true;
   }
@@ -121,7 +134,8 @@ async function handleTicketOperations(interaction, createTicket) {
     if (content.length < 5 || !panelAllowsType(submitConfig, interaction, opening[1], opening[2])) {
       await interaction.reply({ content: hu ? 'Az ügytípus nem érhető el, vagy túl rövid a leírás.' : 'The category is unavailable or the description is too short.', flags: MessageFlags.Ephemeral }); return true;
     }
-    await createTicket(interaction, opening[1], [{ name: hu ? 'Ügy típusa' : 'Category', value: subject }, { name: hu ? 'Leírás' : 'Description', value: content.slice(0, 1000) }], { supportGateway: opening[2] === 'gateway', metadata: { subject, content, priority, extra } });
+    const aiConsent=interaction.fields.fields?.has('ai_consent') && interaction.fields.getCheckbox('ai_consent')===true;
+    await createTicket(interaction, opening[1], [{ name: hu ? 'Ügy típusa' : 'Category', value: subject }, { name: hu ? 'Leírás' : 'Description', value: content.slice(0, 1000) }], { supportGateway: opening[2] === 'gateway', aiConsent, metadata: { subject, content, priority, extra } });
     return true;
   }
   const supported = ['ticket_delete','ticket_delete_submit','ticket_claim', 'ticket_unclaim', 'ticket_close', 'ticket_close_confirm', 'ticket_priority', 'ticket_reopen', 'ticket_rate', 'ticket_status', 'ticket_close_submit', 'ticket_priority_submit', 'ticket_rate_submit', 'ticket_sync', 'ticket_pending', 'ticket_assign', 'ticket_assign_submit', 'ticket_note', 'ticket_note_submit', 'ticket_notes', 'ticket_events', 'ticket_manage', 'ticket_reply_select','ticket_rename','ticket_rename_submit','ticket_user_add','ticket_user_remove'];
