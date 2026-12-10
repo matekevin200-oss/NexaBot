@@ -252,7 +252,11 @@ async function createTicketPrepared(interaction,type,details,options) {
     return interaction.editReply('A ticket mentése nem sikerült. Próbáld újra később.');
   }
   const language = ticketLanguage(guild,guildConfig);
-  await require('./next-ticket-autopilot').announceOpen(channel,savedTicket.rows[0],ticketAgentIds.filter(Boolean))
+  const autopilot = require('./next-ticket-autopilot');
+  const newTicket = savedTicket.rows[0];
+  const started = options.aiConsent === true && await autopilot.start(guild.id,newTicket,true)
+    .catch(error=>recordError(error,{command:'ticket_open_ai',guildId:guild.id}).then(()=>false,()=>false));
+  await autopilot.announceOpen(channel,newTicket,ticketAgentIds.filter(Boolean),{started})
     .catch(error=>recordError(error,{command:'ticket_open_staff_notice',guildId:guild.id}).catch(()=>null));
   let controlMessage;
   try{await require('./next-design').load(guild.id);controlMessage=await channel.send(require('./next-design').ticket(savedTicket.rows[0],guild,[ticketControls(language,guild.id),ticketExtraControls('open',policy,language)],interaction.user));

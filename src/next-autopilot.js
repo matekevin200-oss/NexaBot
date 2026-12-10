@@ -28,14 +28,14 @@ function redact(value, limit = 500) {
     .slice(0, limit);
 }
 
-async function findKnowledge(guildId, category, requesterText) {
+async function findKnowledge(guildId,category,requesterText,{includeUnmatched=false}={}) {
   const keywords = [...new Set(requesterText.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) || [])]
     .filter(word => word !== 'redacted').slice(-30);
   return  (await core.query(`SELECT entry.id::text,entry.title,entry.answer FROM nexabot_autopilot_knowledge entry
     CROSS JOIN LATERAL (SELECT COUNT(*) AS matches FROM unnest($3::text[]) token
       WHERE strpos(lower(entry.title||' '||entry.answer),token)>0) relevance
-    WHERE entry.guild_id=$1 AND entry.retired_at IS NULL AND (entry.category=$2 OR entry.category='') AND relevance.matches>0
-    ORDER BY relevance.matches DESC,(entry.category=$2) DESC,entry.id DESC LIMIT 6`, [guildId, category, keywords])).rows
+    WHERE entry.guild_id=$1 AND entry.retired_at IS NULL AND (entry.category=$2 OR entry.category='') AND ($4::boolean OR relevance.matches>0)
+    ORDER BY relevance.matches DESC,(entry.category=$2) DESC,entry.id DESC LIMIT 6`, [guildId,category,keywords,includeUnmatched])).rows
     .map(row => ({ id: row.id, title: redact(row.title), answer: redact(row.answer) }));
 }
 
