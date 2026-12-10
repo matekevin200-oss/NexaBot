@@ -99,6 +99,8 @@ src/next-diagnostics.js
 src/next-flow-client.js
 src/next-flow.js
 src/next-intelligence.js
+src/next-genesis.js
+src/next-genesis-web.js
 src/next-live.js
 src/next-public.js
 src/next-releases.js
