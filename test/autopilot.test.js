@@ -72,11 +72,14 @@ test('Autopilot limits context, scopes draft access, and uses approved active kn
   let calls = 0;
   let automatedCalls = 0;
   const questions=[];
+  let autoResult={action:'article',language:'hu',articleId:'1',message:''};
+  let providerUnavailable=false;
   t.mock.method(globalThis, 'fetch', async (_url, request) => {
     if(JSON.parse(request.body).text.format.name==='nexa_ticket_auto') {
       automatedCalls++;
       questions.push(JSON.parse(JSON.parse(request.body).input).context.question);
-      return new Response(JSON.stringify({status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify({answer:true,language:'hu',articleId:'1'})}]}]}));
+      if (providerUnavailable) return new Response(null,{status:503});
+      return new Response(JSON.stringify({status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify(autoResult)}]}]}));
     }
     calls++;
     const input = JSON.parse(JSON.parse(request.body).input);
@@ -170,5 +173,31 @@ test('Autopilot limits context, scopes draft access, and uses approved active kn
     async deferReply(){},async editReply(){}});
   assert.equal((await automatic.reviewState(guildId,1)).status,'human');
   assert.deepEqual(sent.at(-1).allowedMentions.roles,[staff]);
+
+  await db.exec("DELETE FROM nexabot_autopilot_sessions WHERE ticket_id=1; UPDATE nexabot_autopilot_knowledge SET retired_at=NOW();");
+  const noKnowledgeQuestion='Nem hallom a többieket a Discord hangcsatornáján.';
+  await db.query("UPDATE nexabot_tickets SET form_data=$1 WHERE id=1",[{content:noKnowledgeQuestion}]);
+  autoResult={action:'guidance',language:'hu',articleId:'',message:'Ellenőrizd a kimeneti eszközt a Discord hangbeállításaiban.'};
+  assert.equal(await automatic.start(guildId,opened,true),true);
+  await automatic.tick(client);
+  assert.equal(questions.at(-1),noKnowledgeQuestion);
+  assert.match(sent.at(-1).content,/Ellenőrizd a kimeneti eszközt/);
+  assert.equal((await automatic.reviewState(guildId,1)).status,'active');
+  assert.deepEqual(sent.at(-1).components[0].toJSON().components.map(button=>button.custom_id),['ticket-ai:stop']);
+
+  async function sendQuestion(token,content) {
+    await db.query(`INSERT INTO nexabot_ticket_messages(guild_id,ticket_id,author_id,content,discord_message_id)
+      VALUES($1,1,$2,$3,$4)`,[guildId,outsider,content,token]);
+    await automatic.enqueue(guildId,token);
+    await automatic.tick(client);
+  }
+  autoResult={action:'clarify',language:'hu',articleId:'',message:'A böngészőben vagy az asztali alkalmazásban használod a Discordot?'};
+  await sendQuestion('message-more','Még mindig nem hallom őket.');
+  assert.match(sent.at(-1).content,/asztali alkalmazásban/);
+  providerUnavailable=true;
+  await sendQuestion('message-provider-down','A böngészőt használom.');
+  assert.match(sent.at(-1).content,/temporarily unavailable/);
+  assert.equal((await automatic.reviewState(guildId,1)).status,'active');
+  assert.deepEqual(sent.at(-1).components[0].toJSON().components.map(button=>button.custom_id),['ticket-ai:stop']);
 
 });
