@@ -174,7 +174,7 @@ async function choose(guildId, task) {
     [task.id, guildId, task.owner_id, task.consent_at, task.pending_id])).rows.reverse();
   const language = languageFor(guildId);
   if (!rows.length || rows.some(item => (SENSITIVE.test(item.content) || ASK_HUMAN.test(item.content)))) return { language, reason: 'sensitive_or_missing' };
-  const question = redact(rows.at(-1).content,1200).trim();
+  const question = redact(rows.at(-1).content,3000).trim();
   const messages = rows.slice(0,-1).map(item=>redact(item.content));
   if (!question) return {language,reason:'sensitive_or_missing'};
   const articles = await findKnowledge(guildId,task.category,question,{includeUnmatched:true});

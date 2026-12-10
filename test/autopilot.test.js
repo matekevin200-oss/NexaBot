@@ -143,7 +143,7 @@ test('Autopilot limits context, scopes draft access, and uses approved active kn
   const modal=ticketOpeningModal('support','guild',{},'hu',true).toJSON();
   assert.equal(modal.components[1].component.custom_id,'ai_consent');
   assert.equal(modal.components[1].component.default,false);
-  const openingQuestion='Mi a módja annak, hogy átállítsam az opciót?';
+  const openingQuestion='Részletes előzmények. '.repeat(60)+'Mi a módja annak, hogy átállítsam az opciót?';
   let openingOptions;
   const supportGuild=require('../src/constants').SUPPORT_GUILD_ID;
   const supportConfig=config.getGuildConfig(supportGuild);
