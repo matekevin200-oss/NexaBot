@@ -19,6 +19,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS nexabot_automation_request ON nexabot_automati
 CREATE TABLE IF NOT EXISTS nexabot_public_releases(version TEXT PRIMARY KEY,payload_hash TEXT NOT NULL,guild_id TEXT NOT NULL,channel_id TEXT,status TEXT NOT NULL DEFAULT 'waiting',message_id TEXT,error TEXT,sent_at TIMESTAMPTZ,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
 CREATE INDEX IF NOT EXISTS nexabot_automation_due ON nexabot_automation_jobs(next_run) WHERE enabled=TRUE;
 CREATE TABLE IF NOT EXISTS nexabot_automation_runs(id BIGSERIAL PRIMARY KEY,job_id BIGINT NOT NULL REFERENCES nexabot_automation_jobs(id),guild_id TEXT NOT NULL,scheduled_at TIMESTAMPTZ NOT NULL,status TEXT NOT NULL DEFAULT 'pending',lease_token TEXT,lease_until TIMESTAMPTZ,message_id TEXT,error TEXT,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),UNIQUE(job_id,scheduled_at));
+ALTER TABLE nexabot_automation_runs ADD COLUMN IF NOT EXISTS retry_count INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE nexabot_automation_runs ADD COLUMN IF NOT EXISTS retry_at TIMESTAMPTZ;
+CREATE INDEX IF NOT EXISTS nexabot_automation_runs_retry ON nexabot_automation_runs(retry_at,id) WHERE status='pending';
 CREATE INDEX IF NOT EXISTS nexabot_automation_runs_pending ON nexabot_automation_runs(status,id);
 CREATE TABLE IF NOT EXISTS nexabot_activity_counts(guild_id TEXT NOT NULL,day DATE NOT NULL,event TEXT NOT NULL,count BIGINT NOT NULL DEFAULT 0,PRIMARY KEY(guild_id,day,event));
 CREATE TABLE IF NOT EXISTS nexabot_activity_receipts(guild_id TEXT NOT NULL,event TEXT NOT NULL,event_key TEXT NOT NULL,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),PRIMARY KEY(guild_id,event,event_key));
@@ -31,4 +34,5 @@ ALTER TABLE nexabot_moderation_cases ADD COLUMN IF NOT EXISTS revoked_by TEXT;
 ALTER TABLE nexabot_moderation_cases ADD COLUMN IF NOT EXISTS revoked_reason TEXT;
 ALTER TABLE nexabot_moderation_cases ADD COLUMN IF NOT EXISTS revoked_at TIMESTAMPTZ;
 INSERT INTO nexabot_schema_migrations(version,name) VALUES(24,'nexa_platform_operations_non_destructive') ON CONFLICT(version) DO NOTHING;
+INSERT INTO nexabot_schema_migrations(version,name) VALUES(34,'nexa_bounded_delivery_retries') ON CONFLICT DO NOTHING;
 `;

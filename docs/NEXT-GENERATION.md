@@ -45,3 +45,25 @@ A **Statisztikák** oldalon válassz kezdő- és zárónapot. Az első rögzíte
 ## Build és ellenőrzés
 
 A forrásváltozások futtatásához használd az `npm start` parancsot, amely friss bundle-t készít a `src/` alapján. A bundle önállóan is újraépíthető a `node scripts/build-bundle.cjs` paranccsal. A három új integrációs ellenőrzés a `node --test test/genesis.test.js test/rewind.test.js test/pulse.test.js` paranccsal futtatható. A teljes tesztcsomag az `npm test` paranccsal fut. A BELV-ellenőrzés védi a Discord rangsorrendjét és az állományfrissítő működését. Az állományt a `/allomany frissites` parancs és a meglévő automatikus figyelő frissíti.
+
+## Autopilot ticket Copilot
+
+A `NEXA_AUTOPILOT_GUILDS` változóban felsorolt szervereken a meglévő AI-modulhoz és az adott tickethez hozzáférő ügyintéző a ticket oldalán válaszjavaslatot, átadási összefoglalót vagy magyar, illetve angol fordítást készíthet. Minden futáshoz hozzájárulás szükséges az adott ügy legfeljebb 12 rögzített, nyilvános ügyüzenetének és a találó, jóváhagyott tudásbázis-bejegyzéseknek a továbbításához. A piszkozat 24 óráig érhető el a készítőjének. Az ügyintéző dönti el, melyik részt másolja át a válaszba és mikor küldi el. Az óránkénti keret szerverenként tíz kérés.
+
+A **Ticketek → Autopilot tudásbázis** oldalon a szerverkezelők jóváhagyhatják a felhasználható válaszokat, kategóriához köthetik vagy inaktiválhatják azokat.
+
+## Sentinel incidensek
+
+A **Biztonsági radar** a Discord auditnaplójából rögzíti például az Adminisztrátor, a Rangok kezelése és a Webhookok kezelése engedélyek új kiosztását. Az incidens megnyitása után a szerverkezelő rögzítheti a vizsgálat állapotát és indoklását, többek között téves riasztásként jelölheti az eseményt. Az eredeti auditbizonyíték és a vizsgálat előzményei visszanézhetők.
+
+## Self-Healing üzenetkézbesítés
+
+Az ütemezett üzenet előkészítésekor észlelt átmeneti kapcsolati hibákat a háttérfolyamat 30, 60 és 120 másodperces késleltetéssel, legfeljebb háromszor próbálja újra. Az automatizálási futásnapló mutatja a következő próbálkozás időpontját. Ha a küldés már elindult és a Discord eredménye bizonytalan, az ügyintéző a csatornában ellenőrizheti a kézbesítést.
+
+## Digital Twin jogosultság-előnézet
+
+A **Jogosultságszimulátor → Virtuális tag** részen válassz kiinduló és tervezett rangkészletet. Csatorna kiválasztásakor a szimuláció a csatorna rangokra és az `@everyone` rangra vonatkozó felülírásait is figyelembe veszi. Az eredmény az új, elveszített és megmaradt jogosultságokat mutatja. A virtuális tagnak nincs egyéni csatornafelülírása. A szimuláció a Discordon sem rangot, sem csatornát nem módosít.
+
+## Creator Engine piactér
+
+A **Workflow Marketplace** oldal a jóváhagyott sablonok 1–5 pontos átlagát és az értékelések számát mutatja. Bejelentkezve más készítők nyilvános sablonjait értékelheted. Sablononként egy saját értékelésed van, amelyet később módosíthatsz.

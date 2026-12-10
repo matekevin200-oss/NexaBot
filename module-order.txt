@@ -96,9 +96,13 @@ src/platform-panels.js
 src/next-analytics.js
 src/next-config.js
 src/next-diagnostics.js
+src/next-twin.js
+src/next-sentinel.js
 src/next-flow-client.js
 src/next-flow.js
 src/next-intelligence.js
+src/next-autopilot.js
+src/next-autopilot-web.js
 src/next-genesis.js
 src/next-genesis-web.js
 src/next-live.js
