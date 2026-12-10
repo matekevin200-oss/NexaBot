@@ -113,6 +113,7 @@ src/next-live.js
 src/next-public.js
 src/next-releases.js
 src/next-schema.js
+src/next-power.js
 src/next-ui.js
 src/next-web.js
 src/next-appearance.js
