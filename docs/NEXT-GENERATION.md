@@ -4,7 +4,7 @@
 
 A GENESIS a meglévő Discord-bejelentkezést, szerverjogosultságokat, AI-szolgáltatót és konfigurációverziózást használja. A Discord-szerver tulajdonosa és a Szerver kezelése jogosultsággal rendelkező tagok kaphatnak hozzáférést. A tervezéshez és a jóváhagyáshoz a meglévő, Ultimate csomaghoz tartozó AI-modulnak aktívnak kell lennie, és a felhasználónak rendelkeznie kell NEXA AI-hozzáféréssel.
 
-1. Az alkalmazás környezetében add meg a tesztelendő szerver Discord-azonosítóját a `NEXA_GENESIS_GUILDS` változóban. Több azonosítót vessző választ el. Üres értéknél szünetel a tervezés és az alkalmazás.
+1. Az alkalmazás környezetében add meg a tesztelendő szerver Discord-azonosítóját a `NEXA_GENESIS_GUILDS` változóban. Több azonosítót vessző választ el. Renderen alapértelmezésben minden elérhető szerver választható a meglévő AI-jogosultságok szerint. Az explicit üres érték szünetelteti a tervezést és az alkalmazást.
 2. A meglévő `DATABASE_URL` és `OPENAI_API_KEY` beállítások szükségesek. Az `OPENAI_MODEL` beállítás az Intelligence által már használt modellt választja.
 3. Discord-bejelentkezés után válassz szervert, majd nyisd meg a **GENESIS** fület. Közvetlen útvonala `/dashboard/guild/<szerverazonosító>/next/genesis`.
 4. Adj meg magyar vagy angol célt. Például „A nyitott ticketek tagonkénti limitjét emeld háromra, és írd le, mit érdemes utána figyelnem.” A jelölőnégyzettel engedélyezheted a cél, a támogatott beállítási értékek és az összesített mutatók elküldését az AI-szolgáltatónak.
@@ -44,7 +44,7 @@ A **Statisztikák** oldalon válassz kezdő- és zárónapot. Az első rögzíte
 
 ## Build és ellenőrzés
 
-A forrásváltozások futtatásához használd az `npm start` parancsot, amely friss bundle-t készít a `src/` alapján. A bundle önállóan is újraépíthető a `node scripts/build-bundle.cjs` paranccsal. A három új integrációs ellenőrzés a `node --test test/genesis.test.js test/rewind.test.js test/pulse.test.js` paranccsal futtatható. A teljes tesztcsomag az `npm test` paranccsal fut. A BELV-ellenőrzés védi a Discord rangsorrendjét és az állományfrissítő működését. Az állományt a `/allomany frissites` parancs és a meglévő automatikus figyelő frissíti.
+A forrásváltozások futtatásához használd az `npm start` parancsot, amely friss bundle-t készít a `src/` alapján. A bundle önállóan is újraépíthető a `node scripts/build-bundle.cjs` paranccsal. A teljes tesztcsomag az `npm test` paranccsal fut. A BELV-ellenőrzés védi a Discord rangsorrendjét és az állományfrissítő működését. Az állományt a `/allomany frissites` parancs és a meglévő automatikus figyelő frissíti.
 
 ## Autopilot ticket Copilot
 
@@ -67,3 +67,19 @@ A **Jogosultságszimulátor → Virtuális tag** részen válassz kiinduló és 
 ## Creator Engine piactér
 
 A **Workflow Marketplace** oldal a jóváhagyott sablonok 1–5 pontos átlagát és az értékelések számát mutatja. Bejelentkezve más készítők nyilvános sablonjait értékelheted. Sablononként egy saját értékelésed van, amelyet később módosíthatsz.
+
+## Godmode szervertervezés
+
+Az **Owner Center → OS Studio → NEXA Godmode** felületen a NEXA fő tulajdonosa magyar vagy angol leírásból tervezhet új rangokat, kategóriákat, hang- és szöveges csatornákat. A rangok szerverjog nélkül jönnek létre. A privát kategóriák láthatósága a kiválasztott új ranghoz kötődik. A **Próbaüzem futtatása** az aktuális Discord-erőforrásokkal ellenőrzi a névütközéseket. A jóváhagyás után a bot létrehozza és tervelemek szerint naplózza az új erőforrásokat. Egy terv legfeljebb húsz csatornát tartalmazhat, a jóváhagyásra 24 óra áll rendelkezésre.
+
+A **Visszavonás** kifejezett jóváhagyással az üres és változatlan létrehozott elemekre vonatkozik. A már használt vagy időközben módosított csatornák és a kiosztott, illetve jogosultságokban hivatkozott rangok megmaradnak. A bot rangpozíciót ennél a műveletnél nem állít be.
+
+## Automatikus Discord-ticket és kezelői értesítés
+
+Discord-ticket nyitásakor a bot a kategóriához rendelt kezelői rangokat pingeli. Kategóriaspecifikus rang hiányában az általános Staff-rang és az ügynöki rangok kapnak értesítést. Az elkülönített webes NEXA Support ticket nyitása is küld kezelői értesítést. A Discord akkor kézbesíti a pinget, ha a rang említhető, vagy a botnak van mindenkire és minden szerepkörre vonatkozó említési joga a csatornában.
+
+Renderen az AI-ticket az összes olyan kapcsolt szerveren elérhető, ahol a ticketmodul aktív és az AI-szolgáltató konfigurált. Az automatikus segítség jelenleg a Discordon nyitott támogatási és általános ticketekhez tartozik. Az ügyfél az **AI engedélyezése ehhez a tickethez** gombbal hozzájárulhat a következő üzenetek feldolgozásához. Az AI egy jóváhagyott tudásbázis-választ választhat ki. Bizonytalan, érzékeny vagy tudásbázis-találat nélküli ügyben az emberi ügyintézés veszi át a ticketet. Ugyanez történik, ha a felhasználó emberi ügyintézőt kér. A futás felső kerete négy válasz ticketenként, tizenkét AI-hívás szerverenként óránként és hatvan összes AI-hívás óránként. A `NEXA_AUTOPILOT_AUTO_GUILDS` explicit üres értéke kikapcsolja az automatikus funkciót, a vesszővel elválasztott szerverazonosítók vagy a `*` pontosítja a hatókört.
+
+## GENESIS automatikus célkövetés
+
+Egy tervnél válaszd a **Mérhető cél követése** lehetőséget. Add meg a célértéket, a határidőt és a mérési időközt. A GENESIS a háttérben méri a választott mutatót. Követhető az átlagos első ügyintézői válaszidő, az elmúlt hét nap összesített üzenetszáma, a taglétszám vagy a nyitott és függő ticketek száma. A felület megmutatja a legutóbbi méréseket, a teljesülést és a határidő utáni állapotot. A követés leállítható. Az alkalmazott konfiguráció a tervnél a meglévő célzott visszavonással állítható vissza.

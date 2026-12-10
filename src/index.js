@@ -440,6 +440,9 @@ async function start() {
   await client.login(process.env.DISCORD_TOKEN);
   engagementJobs = startEngagementJobs(client);
   platformJobs = require('./platform-jobs').start(client);
+  const aiTicketRollout = require('./next-ticket-autopilot');
+  const aiTicketServers = [...client.guilds.cache.values()].filter(guild=>aiTicketRollout.enabled(guild.id)).length;
+  console.log(`NEXA ticket AI eligibility: ${aiTicketServers} of ${client.guilds.cache.size} connected server(s).`);
   chronoGuardJobs = startChronoGuardJobs(client);
 }
 

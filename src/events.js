@@ -165,7 +165,13 @@ function registerEvents(client) {
     if (logEnabled(member.guild.id, 'memberLeave')) await sendLog(member.guild, baseEmbed('📤 Tag távozott', `${member.user.tag} (${member.id})`, COLORS.warning));
   });
 
-  listen(Events.MessageCreate, async message=>{if(message.guild&&!message.author?.bot)await require('./platform-core').observed(message.guild.id,'message',message.id);await require('./platform-tickets').capture(message);});
+  listen(Events.MessageCreate, async message=>{
+    if(message.guild&&!message.author?.bot)await require('./platform-core').observed(message.guild.id,'message',message.id);
+    await require('./platform-tickets').capture(message);
+    if(message.guild&&!message.author?.bot&&String(message.channel?.topic||'').startsWith('nexabot-ticket|')){
+      await require('./next-ticket-autopilot').enqueue(message.guild.id,message.id);
+    }
+  });
   listen(Events.MessageCreate, message=>require('./announcement-art').handleMessage(message));
   listen(Events.MessageCreate, handleMessageXp);
   listen(Events.MessageCreate, handleAfkMessage);

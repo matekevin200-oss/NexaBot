@@ -102,8 +102,12 @@ src/next-flow-client.js
 src/next-flow.js
 src/next-intelligence.js
 src/next-autopilot.js
+src/next-ticket-autopilot.js
 src/next-autopilot-web.js
 src/next-genesis.js
+src/next-godmode.js
+src/next-godmode-web.js
+src/next-goal-tracker.js
 src/next-genesis-web.js
 src/next-live.js
 src/next-public.js

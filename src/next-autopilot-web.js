@@ -13,7 +13,12 @@ async function copilot(guild, session, ticket, params, form) {
   const actor = session.user.id;
   const en = session.language !== 'hu';
   const t = (english, hungarian) => en ? english : hungarian;
-  if (!autopilot.available(guild.id, actor) || ['deleted', 'deleting'].includes(ticket.status)) return '';
+  const status=await require('./next-ticket-autopilot').reviewState(guild.id,ticket.id);
+  const automation=status?`<section class="card section"><h2>${t('Ticket AI','Ticket AI')}</h2><p>${status.status==='active'?
+    t('AI assistance enabled by requester','A ticket nyitója engedélyezte az AI-t'):status.last_reason==='requester_resolved'?
+    t('Requester marked the issue as resolved','A ticket nyitója megoldottnak jelölte'):t('Human follow-up','Emberi utánkövetés')}
+    · ${esc(status.responses)} ${t('automatic replies','automatikus válasz')}</p></section>`:'';
+  if (!autopilot.available(guild.id, actor) || ['deleted', 'deleting'].includes(ticket.status)) return automation;
   const id = params.get('copilot');
   const draft = id ? await autopilot.getDraft(guild, actor, ticket.id, id) : null;
   const output = draft ? `<h3>${esc(MODES[draft.mode][en ? 0 : 1])}</h3>
@@ -22,7 +27,7 @@ async function copilot(guild, session, ticket, params, form) {
     ${draft.articleIds.length ? `<p>${t('Referenced knowledge entries', 'Felhasznált tudásbázis-bejegyzések')} · ${esc(draft.articleIds.join(', '))}</p>` : ''}
     <p>${t('Review the draft before copying it into your reply.', 'Ellenőrizd a piszkozatot, mielőtt a válaszba másolod.')}</p>` :
     id ? `<p class="muted">${t('This draft is unavailable or has expired.', 'A piszkozat nem érhető el vagy lejárt.')}</p>` : '';
-  return `<section class="card section" id="autopilot"><h2>Autopilot Copilot</h2>
+  return automation+`<section class="card section" id="autopilot"><h2>Autopilot Copilot</h2>
     ${output}${form(session, 'autopilot-generate')}
     <label>${t('Mode', 'Mód')}<select name="mode">
       ${Object.entries(MODES).map(([key, labels]) => `<option value="${key}">${esc(labels[en ? 0 : 1])}</option>`).join('')}

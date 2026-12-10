@@ -1,4 +1,5 @@
 const genesis = require('./next-genesis');
+const tracker = require('./next-goal-tracker');
 const core = require('./platform-core');
 const config = require('./config');
 const { esc } = require('./platform-web');
@@ -20,6 +21,7 @@ async function page(guild, session, { form, button, values }) {
   const local = (labels) => labels[en ? 0 : 1];
   const actor = session.user.id;
   const { rows, latest } = await genesis.list(guild, actor);
+  const tracking = await tracker.list(guild.id,actor,rows.map(row=>row.id));
   const canPlan = genesis.enabled(guild.id) && config.moduleEnabled(guild.id, 'ai') &&
     config.isAiAllowedUser(actor) && Boolean(process.env.OPENAI_API_KEY);
 
@@ -52,6 +54,34 @@ async function page(guild, session, { form, button, values }) {
 
   const action = (id, name, label) => form(session, name) +
     `<input type="hidden" name="id" value="${esc(id)}">${button(label)}</form>`;
+  const targets = {
+    reply_seconds:t('Average staff reply, at most (seconds)','Átlagos staff válaszidő, legfeljebb (mp)'),
+    messages:t('Recorded messages, at least (last 7 UTC days)','Rögzített üzenetek, legalább (utolsó 7 UTC-nap)'),
+    members:t('Members, at least','Tagok, legalább'),
+    open_tickets:t('Open or pending tickets, at most','Nyitott vagy függő ticket, legfeljebb')
+  };
+  const phases = {tracking:t('Tracking','Követés alatt'),reached:t('Target reached','Cél elérve'),
+    missed:t('Target missed','Cél nem teljesült'),stopped:t('Stopped','Leállítva'),no_data:t('No data at deadline','A határidőkor nincs adat')};
+  function trackingCard(row) {
+    const goal = tracking.get(String(row.id));
+    if (goal) return `<div class="n5-banner"><h3>${esc(phases[goal.status])} · ${esc(targets[goal.metric])}</h3>
+      <p>${t('Target','Cél')} ${esc(goal.target)} · ${t('Latest measurement','Legutóbbi mérés')} ${esc(goal.latest_value ?? '—')}</p>
+      <p>${t('Deadline (UTC)','Határidő (UTC)')} ${esc(new Date(goal.deadline).toISOString())}</p>
+      ${goal.recent.length?`<p>${t('Last measurements','Utolsó mérések')} · ${esc(goal.recent.map(value=>value??'—').join(' / '))}</p>`:''}
+      ${goal.status==='tracking'?action(row.id,'genesis-track-stop',t('Stop tracking','Célkövetés leállítása')):''}
+      ${goal.status==='missed'?`<p>${t('Review the measurements and adjust the plan or undo its approved settings above.',
+        'Nézd át a méréseket, majd módosítsd a tervet egy új javaslattal, vagy vond vissza az alkalmazott beállításokat.')}</p>`:''}
+      ${goal.status==='no_data'?`<p>${t('Verify that the relevant events are recorded on the Statistics page.',
+        'A Statisztikák oldalon ellenőrizd, hogy a NEXA rögzíti-e a megfelelő eseményeket.')}</p>`:''}</div>`;
+    if (!genesis.enabled(guild.id) || row.status==='reverted') return '';
+    return `<details class="n5-banner"><summary>${t('Track a measurable target','Mérhető cél követése')}</summary>
+      ${form(session,'genesis-track-start')}<input type="hidden" name="id" value="${esc(row.id)}">
+      <label>${t('Metric','Mutató')}<select name="metric">${Object.entries(targets).map(([key,title])=>`<option value="${key}">${esc(title)}</option>`).join('')}</select></label>
+      <label>${t('Target','Célérték')}<input name="target" type="number" min="0" max="100000000" required></label>
+      <label>${t('Deadline in days','Határidő napokban')}<input name="days" type="number" min="1" max="30" value="7" required></label>
+      <label>${t('Sample interval (hours)','Mérési időköz (óra)')}<select name="hours">${[1,6,12,24].map(h=>`<option value="${h}" ${h===6?'selected':''}>${h}</option>`).join('')}</select></label>
+      ${button(t('Start tracking','Célkövetés indítása'))}</form></details>`;
+  }
   const plans = rows.map(row => {
     const { plan } = row;
     const comparison = plan.changes.length ?
@@ -73,7 +103,7 @@ async function page(guild, session, { form, button, values }) {
       <details><summary>${t('Baseline metrics', 'Kiinduló mutatók')}</summary>${metrics(plan.baseline)}</details>
       ${row.status === 'applied' && latest ? `<details><summary>${t('Current metrics', 'Jelenlegi mutatók')}</summary>${metrics(latest)}
         <p>${t('The observed change may have several causes.', 'A megfigyelt változásnak több oka is lehet.')}</p></details>` : ''}
-      ${approve}${expired}${revert}
+      ${approve}${expired}${revert}${trackingCard(row)}
     </section>`;
   }).join('');
 
@@ -93,6 +123,10 @@ async function post(guild, session, view, body) {
       });
     case 'genesis-apply':
       return genesis.transition(guild, actor, body.get('id'));
+    case 'genesis-track-start':
+      return tracker.start(guild,actor,Object.fromEntries(body));
+    case 'genesis-track-stop':
+      return tracker.stop(guild,actor,body.get('id'));
     case 'genesis-revert':
       return genesis.transition(guild, actor, body.get('id'), true);
     default:

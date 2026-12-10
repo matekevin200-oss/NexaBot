@@ -82,4 +82,34 @@ CREATE TABLE IF NOT EXISTS nexabot_flow_template_ratings(
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY(template_id,voter_id)
 );
 INSERT INTO nexabot_schema_migrations(version,name) VALUES(35,'nexa_workflow_template_ratings') ON CONFLICT DO NOTHING;
+CREATE TABLE IF NOT EXISTS nexabot_autopilot_sessions(
+  ticket_id BIGINT PRIMARY KEY REFERENCES nexabot_tickets(id) ON DELETE CASCADE,
+  guild_id TEXT NOT NULL,status TEXT NOT NULL CHECK(status IN ('active','human')),
+  consent_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),pending_id BIGINT,last_answered_id BIGINT,
+  responses INT NOT NULL DEFAULT 0,lease_token UUID,lease_until TIMESTAMPTZ,last_reason TEXT
+);
+CREATE INDEX IF NOT EXISTS nexabot_autopilot_pending ON nexabot_autopilot_sessions(pending_id) WHERE status='active' AND pending_id IS NOT NULL;
+INSERT INTO nexabot_schema_migrations(version,name) VALUES(36,'nexa_ticket_autopilot') ON CONFLICT DO NOTHING;
+CREATE TABLE IF NOT EXISTS nexabot_genesis_goals(
+  plan_id BIGINT PRIMARY KEY REFERENCES nexabot_genesis_plans(id) ON DELETE CASCADE,
+  guild_id TEXT NOT NULL,actor_id TEXT NOT NULL,metric TEXT NOT NULL,target INTEGER NOT NULL,hours INTEGER NOT NULL,
+  deadline TIMESTAMPTZ NOT NULL,status TEXT NOT NULL DEFAULT 'tracking',next_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  latest_value BIGINT,lease_token UUID,lease_until TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS nexabot_genesis_goals_due ON nexabot_genesis_goals(next_at) WHERE status='tracking';
+CREATE TABLE IF NOT EXISTS nexabot_genesis_samples(
+  id BIGSERIAL PRIMARY KEY,plan_id BIGINT NOT NULL REFERENCES nexabot_genesis_goals(plan_id) ON DELETE CASCADE,
+  value BIGINT,sampled_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS nexabot_genesis_samples_plan ON nexabot_genesis_samples(plan_id,sampled_at DESC);
+INSERT INTO nexabot_schema_migrations(version,name) VALUES(37,'nexa_genesis_goal_tracking') ON CONFLICT DO NOTHING;
+CREATE TABLE IF NOT EXISTS nexabot_godmode_plans(
+ id BIGSERIAL PRIMARY KEY,guild_id TEXT NOT NULL,actor_id TEXT NOT NULL,plan JSONB NOT NULL,
+ status TEXT NOT NULL DEFAULT 'proposed',resources JSONB NOT NULL DEFAULT '[]',error TEXT,
+ created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS nexabot_godmode_owner ON nexabot_godmode_plans(guild_id,actor_id,id DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS nexabot_godmode_active ON nexabot_godmode_plans(guild_id)
+  WHERE status IN ('applying','undoing');
+INSERT INTO nexabot_schema_migrations(version,name) VALUES(38,'nexa_godmode_blueprints') ON CONFLICT DO NOTHING;
 `;
