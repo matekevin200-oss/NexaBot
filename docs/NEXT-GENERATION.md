@@ -44,4 +44,4 @@ A **Statisztikák** oldalon válassz kezdő- és zárónapot. Az első rögzíte
 
 ## Build és ellenőrzés
 
-A forrásváltozások futtatásához használd az `npm start` parancsot, amely friss bundle-t készít a `src/` alapján. A bundle önállóan is újraépíthető a `node scripts/build-bundle.cjs` paranccsal. A három új integrációs ellenőrzés a `node --test test/genesis.test.js test/rewind.test.js test/pulse.test.js` paranccsal futtatható. A teljes tesztparancs a meglévő BELV-tesztnél megáll az eredeti `main` ágon is.
+A forrásváltozások futtatásához használd az `npm start` parancsot, amely friss bundle-t készít a `src/` alapján. A bundle önállóan is újraépíthető a `node scripts/build-bundle.cjs` paranccsal. A három új integrációs ellenőrzés a `node --test test/genesis.test.js test/rewind.test.js test/pulse.test.js` paranccsal futtatható. A teljes tesztcsomag az `npm test` paranccsal fut. A BELV-ellenőrzés a jelenlegi rangcsoportokat, elválasztókat és elhelyezést ellenőrzi.
