@@ -48,6 +48,7 @@ function registerEvents(client) {
   listen(Events.GuildMemberAdd,member=>require('./platform-members').changed(member));
   listen(Events.GuildMemberAdd,member=>require('./next-flow').enqueue(member.guild,'member_join',member.id,'join:'+member.id+':'+member.joinedTimestamp));
   listen(Events.ChannelDelete,ch=>ch.guild&&require('./next-diagnostics').record(ch.guild.id,'channel-delete:'+ch.id,'channel_deleted',null,ch.id,{name:ch.name}));
+  listen(Events.GuildAuditLogEntryCreate,(entry,guild)=>require('./next-sentinel').observe(entry,guild));
   listen(Events.WebhooksUpdate,ch=>ch.guild&&require('./next-diagnostics').record(ch.guild.id,'webhooks:'+ch.id+':'+Math.floor(Date.now()/10000),'webhooks_changed',null,ch.id));
   listen(Events.MessageDelete,m=>m.guild&&m.author?.id===client.user.id&&require('./next-diagnostics').deletedPanel(m));
   listen(Events.GuildMemberAdd,member=>require('./platform-core').observed(member.guild.id,'join',member.id+':'+(member.joinedTimestamp||Date.now())));

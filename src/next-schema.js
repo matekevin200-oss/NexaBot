@@ -73,4 +73,7 @@ CREATE TABLE IF NOT EXISTS nexabot_autopilot_drafts(
 );
 CREATE INDEX IF NOT EXISTS nexabot_autopilot_drafts_retention ON nexabot_autopilot_drafts(created_at);
 INSERT INTO nexabot_schema_migrations(version,name) VALUES(32,'nexa_autopilot_copilot') ON CONFLICT DO NOTHING;
+ALTER TABLE nexabot_security_events ADD COLUMN IF NOT EXISTS review_state TEXT NOT NULL DEFAULT 'open';
+ALTER TABLE nexabot_security_events ADD COLUMN IF NOT EXISTS review_revision INTEGER NOT NULL DEFAULT 1;
+INSERT INTO nexabot_schema_migrations(version,name) VALUES(33,'nexa_sentinel_incident_review') ON CONFLICT DO NOTHING;
 `;

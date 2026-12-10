@@ -96,6 +96,7 @@ src/platform-panels.js
 src/next-analytics.js
 src/next-config.js
 src/next-diagnostics.js
+src/next-sentinel.js
 src/next-flow-client.js
 src/next-flow.js
 src/next-intelligence.js

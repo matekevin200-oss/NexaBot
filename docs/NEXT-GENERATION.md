@@ -51,3 +51,7 @@ A forrásváltozások futtatásához használd az `npm start` parancsot, amely f
 A `NEXA_AUTOPILOT_GUILDS` változóban felsorolt szervereken a meglévő AI-modulhoz és az adott tickethez hozzáférő ügyintéző a ticket oldalán válaszjavaslatot, átadási összefoglalót vagy magyar, illetve angol fordítást készíthet. Minden futáshoz hozzájárulás szükséges az adott ügy legfeljebb 12 rögzített, nyilvános ügyüzenetének és a találó, jóváhagyott tudásbázis-bejegyzéseknek a továbbításához. A piszkozat 24 óráig érhető el a készítőjének. Az ügyintéző dönti el, melyik részt másolja át a válaszba és mikor küldi el. Az óránkénti keret szerverenként tíz kérés.
 
 A **Ticketek → Autopilot tudásbázis** oldalon a szerverkezelők jóváhagyhatják a felhasználható válaszokat, kategóriához köthetik vagy inaktiválhatják azokat.
+
+## Sentinel incidensek
+
+A **Biztonsági radar** a Discord auditnaplójából rögzíti például az Adminisztrátor, a Rangok kezelése és a Webhookok kezelése engedélyek új kiosztását. Az incidens megnyitása után a szerverkezelő rögzítheti a vizsgálat állapotát és indoklását, többek között téves riasztásként jelölheti az eseményt. Az eredeti auditbizonyíték és a vizsgálat előzményei visszanézhetők.

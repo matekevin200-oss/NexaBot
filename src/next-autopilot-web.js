@@ -41,7 +41,7 @@ async function knowledge(guild, session, form) {
   const en = session.language !== 'hu';
   const t = (english, hungarian) => en ? english : hungarian;
   return `<section class="card section"><h2>${t('Autopilot knowledge base', 'Autopilot tudásbázis')}</h2>
-    ${form(session, 'autopilot-publish')}
+    ${form(session, 'autopilot-publish').replace('<form ', '<form data-no-draft ')}
     <label>${t('Title', 'Cím')}<input name="title" maxlength="120" required></label>
     <label>${t('Approved answer', 'Jóváhagyott válasz')}<textarea name="answer" maxlength="500" required></textarea></label>
     <label>${t('Ticket category', 'Ticketkategória')}<select name="category"><option value="">${t('All categories', 'Minden kategória')}</option>
