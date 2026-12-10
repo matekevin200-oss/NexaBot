@@ -61,4 +61,16 @@ CREATE TABLE IF NOT EXISTS nexabot_genesis_plans (
 CREATE INDEX IF NOT EXISTS nexabot_genesis_plans_owner ON nexabot_genesis_plans(guild_id,actor_id,id DESC);
 CREATE INDEX IF NOT EXISTS nexabot_genesis_plans_retention ON nexabot_genesis_plans(created_at);
 INSERT INTO nexabot_schema_migrations(version,name) VALUES(30,'nexa_genesis_plans') ON CONFLICT DO NOTHING;
+CREATE TABLE IF NOT EXISTS nexabot_autopilot_knowledge(
+  id BIGSERIAL PRIMARY KEY,guild_id TEXT NOT NULL,actor_id TEXT NOT NULL,title TEXT NOT NULL,
+  answer TEXT NOT NULL,category TEXT NOT NULL,request_key TEXT NOT NULL,retired_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),UNIQUE(guild_id,request_key)
+);
+CREATE INDEX IF NOT EXISTS nexabot_autopilot_knowledge_active ON nexabot_autopilot_knowledge(guild_id,category,id DESC) WHERE retired_at IS NULL;
+CREATE TABLE IF NOT EXISTS nexabot_autopilot_drafts(
+  id BIGSERIAL PRIMARY KEY,guild_id TEXT NOT NULL,ticket_id BIGINT NOT NULL REFERENCES nexabot_tickets(id) ON DELETE CASCADE,
+  actor_id TEXT NOT NULL,draft JSONB NOT NULL,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS nexabot_autopilot_drafts_retention ON nexabot_autopilot_drafts(created_at);
+INSERT INTO nexabot_schema_migrations(version,name) VALUES(32,'nexa_autopilot_copilot') ON CONFLICT DO NOTHING;
 `;

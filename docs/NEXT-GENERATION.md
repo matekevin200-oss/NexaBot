@@ -45,3 +45,9 @@ A **Statisztikák** oldalon válassz kezdő- és zárónapot. Az első rögzíte
 ## Build és ellenőrzés
 
 A forrásváltozások futtatásához használd az `npm start` parancsot, amely friss bundle-t készít a `src/` alapján. A bundle önállóan is újraépíthető a `node scripts/build-bundle.cjs` paranccsal. A három új integrációs ellenőrzés a `node --test test/genesis.test.js test/rewind.test.js test/pulse.test.js` paranccsal futtatható. A teljes tesztcsomag az `npm test` paranccsal fut. A BELV-ellenőrzés védi a Discord rangsorrendjét és az állományfrissítő működését. Az állományt a `/allomany frissites` parancs és a meglévő automatikus figyelő frissíti.
+
+## Autopilot ticket Copilot
+
+A `NEXA_AUTOPILOT_GUILDS` változóban felsorolt szervereken a meglévő AI-modulhoz és az adott tickethez hozzáférő ügyintéző a ticket oldalán válaszjavaslatot, átadási összefoglalót vagy magyar, illetve angol fordítást készíthet. Minden futáshoz hozzájárulás szükséges az adott ügy legfeljebb 12 rögzített, nyilvános ügyüzenetének és a találó, jóváhagyott tudásbázis-bejegyzéseknek a továbbításához. A piszkozat 24 óráig érhető el a készítőjének. Az ügyintéző dönti el, melyik részt másolja át a válaszba és mikor küldi el. Az óránkénti keret szerverenként tíz kérés.
+
+A **Ticketek → Autopilot tudásbázis** oldalon a szerverkezelők jóváhagyhatják a felhasználható válaszokat, kategóriához köthetik vagy inaktiválhatják azokat.
