@@ -59,3 +59,7 @@ A **Biztonsági radar** a Discord auditnaplójából rögzíti például az Admi
 ## Self-Healing üzenetkézbesítés
 
 Az ütemezett üzenet előkészítésekor észlelt átmeneti kapcsolati hibákat a háttérfolyamat 30, 60 és 120 másodperces késleltetéssel, legfeljebb háromszor próbálja újra. Az automatizálási futásnapló mutatja a következő próbálkozás időpontját. Ha a küldés már elindult és a Discord eredménye bizonytalan, az ügyintéző a csatornában ellenőrizheti a kézbesítést.
+
+## Digital Twin jogosultság-előnézet
+
+A **Jogosultságszimulátor → Virtuális tag** részen válassz kiinduló és tervezett rangkészletet. Csatorna kiválasztásakor a szimuláció a csatorna rangokra és az `@everyone` rangra vonatkozó felülírásait is figyelembe veszi. Az eredmény az új, elveszített és megmaradt jogosultságokat mutatja. A virtuális tagnak nincs egyéni csatornafelülírása. A szimuláció a Discordon sem rangot, sem csatornát nem módosít.
