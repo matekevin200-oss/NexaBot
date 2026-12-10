@@ -63,3 +63,7 @@ Az ütemezett üzenet előkészítésekor észlelt átmeneti kapcsolati hibákat
 ## Digital Twin jogosultság-előnézet
 
 A **Jogosultságszimulátor → Virtuális tag** részen válassz kiinduló és tervezett rangkészletet. Csatorna kiválasztásakor a szimuláció a csatorna rangokra és az `@everyone` rangra vonatkozó felülírásait is figyelembe veszi. Az eredmény az új, elveszített és megmaradt jogosultságokat mutatja. A virtuális tagnak nincs egyéni csatornafelülírása. A szimuláció a Discordon sem rangot, sem csatornát nem módosít.
+
+## Creator Engine piactér
+
+A **Workflow Marketplace** oldal a jóváhagyott sablonok 1–5 pontos átlagát és az értékelések számát mutatja. Bejelentkezve más készítők nyilvános sablonjait értékelheted. Sablononként egy saját értékelésed van, amelyet később módosíthatsz.

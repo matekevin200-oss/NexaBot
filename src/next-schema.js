@@ -76,4 +76,10 @@ INSERT INTO nexabot_schema_migrations(version,name) VALUES(32,'nexa_autopilot_co
 ALTER TABLE nexabot_security_events ADD COLUMN IF NOT EXISTS review_state TEXT NOT NULL DEFAULT 'open';
 ALTER TABLE nexabot_security_events ADD COLUMN IF NOT EXISTS review_revision INTEGER NOT NULL DEFAULT 1;
 INSERT INTO nexabot_schema_migrations(version,name) VALUES(33,'nexa_sentinel_incident_review') ON CONFLICT DO NOTHING;
+CREATE TABLE IF NOT EXISTS nexabot_flow_template_ratings(
+  template_id BIGINT NOT NULL REFERENCES nexabot_flow_templates(id) ON DELETE CASCADE,
+  voter_id TEXT NOT NULL, score INT NOT NULL CHECK(score BETWEEN 1 AND 5),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY(template_id,voter_id)
+);
+INSERT INTO nexabot_schema_migrations(version,name) VALUES(35,'nexa_workflow_template_ratings') ON CONFLICT DO NOTHING;
 `;
