@@ -4,7 +4,8 @@ const { randomUUID } = require('node:crypto');
 const { AuditLogEvent, ChannelType, Events, PermissionFlagsBits, PermissionsBitField } = require('discord.js');
 const { dbQuery, getGuildConfig, isPersistentStore, sanitizeConfig, setGuildConfig } = require('./config');
 const { recordAudit, recordError } = require('./telemetry');
-const { applySnapshotChanges, captureGuildState, compareGuildStates, stateFingerprint } = require('./chronoguard');
+const { applySnapshotChanges, captureGuildState, compareGuildStates, stateFingerprint, SNAPSHOT_SCHEMA } = require('./chronoguard');
+const backup = require('./rewind-backup');
 
 const SETTINGS = ['language', 'commandLanguage', 'modules', 'channels', 'roles', 'messages', 'logging', 'protection'];
 const AUDIT_ACTIONS = new Map([
@@ -41,10 +42,11 @@ async function capture(guild) {
 
 async function saveSnapshot(guildId, state, source, actorId = null) {
   const hash = stateFingerprint(state);
+  const storedState = backup.enabled() ? backup.seal(guildId, state) : state;
   return query(`INSERT INTO nexabot_rewind_snapshots(guild_id,actor_id,source,fingerprint,state)
     SELECT $1,$2,$3,$4,$5::jsonb WHERE $3 <> 'automatic' OR $4 IS DISTINCT FROM
     (SELECT fingerprint FROM nexabot_rewind_snapshots WHERE guild_id=$1 ORDER BY id DESC LIMIT 1)`,
-  [guildId, actorId, source, hash, JSON.stringify(state)]);
+  [guildId, actorId, source, hash, JSON.stringify(storedState)]);
 }
 
 async function manualSnapshot(guild, actorId) {
@@ -55,7 +57,47 @@ async function snapshot(guildId, id) {
   if (!/^\d{1,18}$/.test(String(id))) fail(400, 'Válassz érvényes pillanatképet.');
   const row = (await query('SELECT * FROM nexabot_rewind_snapshots WHERE guild_id=$1 AND id=$2', [guildId, id])).rows[0];
   if (!row) fail(404, 'A pillanatkép nem található.');
+  if (backup.isSealed(row.state)) {
+    row.state = backup.open(guildId, row.state);
+    if (row.fingerprint !== stateFingerprint(row.state)) fail(409, 'A mentés ellenőrzőösszege nem egyezik.');
+  }
   return row;
+}
+
+async function requireOwner(guild, actorId) {
+  const fresh = await guild.fetch();
+  if (fresh.ownerId !== actorId) fail(403, 'A művelethez szervertulajdonosi jogosultság kell.');
+}
+
+async function exportSnapshot(guild, actorId, id) {
+  await requireOwner(guild, actorId);
+  const row = await snapshot(guild.id, id);
+  const file = JSON.stringify(backup.seal(guild.id, row.state));
+  if (Buffer.byteLength(file) > backup.MAX_FILE_BYTES) fail(413, 'Ez a mentés meghaladja a hordozható fájlméretet.');
+  await recordAudit('rewind_backup_export', { guildId: guild.id, actorId, metadata: { snapshotId: String(row.id) } });
+  return file;
+}
+
+async function importSnapshot(guild, actorId, file) {
+  await requireOwner(guild, actorId);
+  if (Buffer.byteLength(file) > backup.MAX_FILE_BYTES) fail(413, 'A Rewind mentés mérete legfeljebb 8 MiB lehet.');
+  let envelope;
+  try { envelope = JSON.parse(file); } catch { fail(400, 'A Rewind mentés nem olvasható JSON-fájl.'); }
+  const state = backup.open(guild.id, envelope);
+  if (state?.schema !== SNAPSHOT_SCHEMA || state.guild?.id !== guild.id ||
+      !Array.isArray(state.roles) || !Array.isArray(state.channels) ||
+      !state.settings || typeof state.settings !== 'object' || Array.isArray(state.settings) ||
+      Object.keys(state.settings).some(key => !SETTINGS.includes(key)) ||
+      state.channels.some(channel => !Array.isArray(channel?.permissionOverwrites))) {
+    fail(400, 'A mentésben tárolt szerverállapot nem támogatott.');
+  }
+  const saved = await query(`INSERT INTO nexabot_rewind_snapshots(guild_id,actor_id,source,fingerprint,state)
+    VALUES($1,$2,'import',$3,$4)
+    ON CONFLICT(guild_id,fingerprint) WHERE source='import' DO UPDATE SET fingerprint=EXCLUDED.fingerprint
+    RETURNING id`, [guild.id, actorId, stateFingerprint(state), JSON.stringify(backup.seal(guild.id, state))]);
+  const id = String(saved.rows[0].id);
+  await recordAudit('rewind_backup_import', { guildId: guild.id, actorId, metadata: { snapshotId: id } });
+  return id;
 }
 
 async function replacementIds(guildId) {
@@ -362,4 +404,4 @@ function start(client) {
   return { stop() { clearInterval(timer); client.off(Events.GuildAuditLogEntryCreate, onAudit); } };
 }
 
-module.exports = { approve, dryRun, manualSnapshot, overview, review, start };
+module.exports = { approve, dryRun, exportSnapshot, importSnapshot, manualSnapshot, overview, review, start };

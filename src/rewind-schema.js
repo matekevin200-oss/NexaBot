@@ -12,6 +12,9 @@ CREATE TABLE IF NOT EXISTS nexabot_rewind_snapshots (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS nexabot_rewind_snapshot_lookup ON nexabot_rewind_snapshots(guild_id, id DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS nexabot_rewind_import_once
+  ON nexabot_rewind_snapshots(guild_id, fingerprint) WHERE source='import';
+INSERT INTO nexabot_schema_migrations(version,name) VALUES(31,'nexa_rewind_backup') ON CONFLICT DO NOTHING;
 CREATE TABLE IF NOT EXISTS nexabot_rewind_events (
   guild_id TEXT NOT NULL,
   entry_id TEXT NOT NULL,

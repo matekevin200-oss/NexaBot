@@ -963,6 +963,7 @@ async function initializeConfigStore() {
       ALTER TABLE nexabot_tickets ADD COLUMN IF NOT EXISTS rating_comment TEXT;
       ALTER TABLE nexabot_tickets ADD COLUMN IF NOT EXISTS revision INTEGER NOT NULL DEFAULT 1;
       ALTER TABLE nexabot_tickets ADD COLUMN IF NOT EXISTS first_response_at TIMESTAMPTZ;
+      CREATE INDEX IF NOT EXISTS nexabot_ticket_guild_created ON nexabot_tickets(guild_id,created_at);
 
       CREATE TABLE IF NOT EXISTS nexabot_guild_memberships (
         guild_id TEXT PRIMARY KEY,
@@ -1457,15 +1458,36 @@ async function setGuildConfig(guildId, input, options = {}) {
   }
   if (options.keepPauseOnFailure && config.supportModeration.paused) cache.set(guildId,config);
   if (pool) {
-    const saved = await dbQuery(
-      `WITH before AS MATERIALIZED (SELECT config FROM nexabot_guild_configs WHERE guild_id=$1),
-       saved AS (INSERT INTO nexabot_guild_configs(guild_id,config,updated_at) SELECT $1,$2::jsonb,NOW() WHERE $3::jsonb IS NULL OR EXISTS(SELECT 1 FROM before) ON CONFLICT(guild_id) DO UPDATE SET config=EXCLUDED.config,updated_at=NOW() WHERE NOT $5::boolean AND ($3::jsonb IS NULL OR nexabot_guild_configs.config=$3::jsonb) RETURNING guild_id,config),
-       archived AS (INSERT INTO nexabot_config_versions(guild_id,config,previous,actor_id) SELECT guild_id,config,(SELECT config FROM before),$4 FROM saved WHERE (SELECT config FROM before) IS DISTINCT FROM config RETURNING id)
-       SELECT guild_id FROM saved`,
-      [guildId, JSON.stringify(config),options.expectedConfig===undefined?null:JSON.stringify(options.expectedConfig),options.actorId || null,options.expectedMissing === true]
-    );
-    if((options.expectedConfig!==undefined||options.expectedMissing)&&!saved?.rowCount)throw Object.assign(new Error('Configuration changed before saving / A konfiguráció mentés előtt megváltozott.'),{status:409});
-    if (!saved) throw new Error('A beállításmentés nem jutott el az adatbázishoz.');
+    const save = async (query) => {
+      const saved = await query(
+        `WITH before AS MATERIALIZED (SELECT config FROM nexabot_guild_configs WHERE guild_id=$1),
+         saved AS (INSERT INTO nexabot_guild_configs(guild_id,config,updated_at) SELECT $1,$2::jsonb,NOW() WHERE $3::jsonb IS NULL OR EXISTS(SELECT 1 FROM before) ON CONFLICT(guild_id) DO UPDATE SET config=EXCLUDED.config,updated_at=NOW() WHERE NOT $5::boolean AND ($3::jsonb IS NULL OR nexabot_guild_configs.config=$3::jsonb) RETURNING guild_id,config),
+         archived AS (INSERT INTO nexabot_config_versions(guild_id,config,previous,actor_id) SELECT guild_id,config,(SELECT config FROM before),$4 FROM saved WHERE (SELECT config FROM before) IS DISTINCT FROM config RETURNING id)
+         SELECT guild_id FROM saved`,
+        [guildId, JSON.stringify(config),options.expectedConfig===undefined?null:JSON.stringify(options.expectedConfig),options.actorId || null,options.expectedMissing === true]
+      );
+      if((options.expectedConfig!==undefined||options.expectedMissing)&&!saved?.rowCount)throw Object.assign(new Error('Configuration changed before saving / A konfiguráció mentés előtt megváltozott.'),{status:409});
+      if (!saved) throw new Error('A beállításmentés nem jutott el az adatbázishoz.');
+    };
+    if (options.afterSave) {
+      const connection = await pool.connect();
+      try {
+        await connection.query('BEGIN');
+        const query = connection.query.bind(connection);
+        await save(query);
+        await options.afterSave(query);
+        await connection.query('COMMIT');
+      } catch (error) {
+        await connection.query('ROLLBACK').catch(() => null);
+        throw error;
+      } finally {
+        connection.release();
+      }
+    } else {
+      await save(dbQuery);
+    }
+  } else if (options.afterSave) {
+    throw Object.assign(new Error('Persistent configuration storage is required.'), { status: 503 });
   }
   cache.set(guildId, config);
   return config;

@@ -46,4 +46,19 @@ CREATE TABLE IF NOT EXISTS nexabot_application_forms(id BIGSERIAL PRIMARY KEY,gu
 CREATE TABLE IF NOT EXISTS nexabot_application_entries(id BIGSERIAL PRIMARY KEY,guild_id TEXT NOT NULL,form_id BIGINT NOT NULL REFERENCES nexabot_application_forms(id),user_id TEXT NOT NULL,answers JSONB NOT NULL,status TEXT NOT NULL DEFAULT 'pending',reviewer_id TEXT,review_note TEXT,interview_at TIMESTAMPTZ,request_key TEXT NOT NULL,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),UNIQUE(guild_id,request_key));
 CREATE INDEX IF NOT EXISTS nexabot_application_entries_guild ON nexabot_application_entries(guild_id,id DESC);
 INSERT INTO nexabot_schema_migrations(version,name) VALUES(25,'nexa_next_generation') ON CONFLICT DO NOTHING;
+CREATE TABLE IF NOT EXISTS nexabot_genesis_plans (
+  id BIGSERIAL PRIMARY KEY,
+  guild_id TEXT NOT NULL,
+  actor_id TEXT NOT NULL,
+  request_key TEXT NOT NULL,
+  plan JSONB NOT NULL,
+  status TEXT NOT NULL DEFAULT 'proposed' CHECK (status IN ('proposed','applied','reverted')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  applied_at TIMESTAMPTZ,
+  reverted_at TIMESTAMPTZ,
+  UNIQUE (guild_id,request_key)
+);
+CREATE INDEX IF NOT EXISTS nexabot_genesis_plans_owner ON nexabot_genesis_plans(guild_id,actor_id,id DESC);
+CREATE INDEX IF NOT EXISTS nexabot_genesis_plans_retention ON nexabot_genesis_plans(created_at);
+INSERT INTO nexabot_schema_migrations(version,name) VALUES(30,'nexa_genesis_plans') ON CONFLICT DO NOTHING;
 `;
