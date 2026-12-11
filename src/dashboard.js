@@ -4287,12 +4287,11 @@ async function customCommandsPage(guild, session, saved = false) {
 async function webSupportPage(session, notice = '') {
   const en = (session?.language || 'en') !== 'hu';
   const tickets = await listWebTickets(session.user.id);
-  const ticketAiProvider = require('./ticket-ai-provider').providerName();
-  const aiOption = webSupportAi.available() ? `<label class="checkbox"><input type="checkbox" name="ai_consent" value="1"> ${en
-    ? 'Ask NEXA AI first for technical, bug and general requests'
-    : 'Technikai, hibajelentési és általános kérdéssel először a NEXA AI segítségét kérem'}</label><p class="muted">${en
-    ? 'Your question and follow-up messages are processed by '+ticketAiProvider+'. You can request a human agent at any time.'
-    : 'A kérdésed és a folytatás ide kerül: '+ticketAiProvider+'. Bármikor kérhetsz emberi ügyintézőt.'}</p>` : '';
+  const ticketAiProvider = require('./ticket-ai-provider');
+  const aiOption = webSupportAi.available() ? `<input type="hidden" name="ai_provider" value="${escapeHtml(ticketAiProvider.selectedProvider())}">
+    <p class="muted">${en
+      ? 'For non-urgent technical, bug and general requests, NEXA AI replies first. '+ticketAiProvider.providerName()+' processes your messages. You can request a human agent in the ticket.'
+      : 'Nem sürgős technikai, hibajelentési és általános kérdésekre először a NEXA AI válaszol. Az üzeneteidet a '+ticketAiProvider.providerName()+' dolgozza fel. A ticketben kérhetsz emberi ügyintézőt.'}</p>` : '';
 
   const statusText = (status) => en ? ({ open: 'OPEN', pending: 'PENDING', closed: 'CLOSED' }[status] || String(status).toUpperCase()) : ({ open: 'NYITOTT', pending: 'VÁRAKOZIK', closed: 'LEZÁRT' }[status] || String(status).toUpperCase());
   const rows = tickets.length ? tickets.map((ticket) => `<a class="record" href="/support/${ticket.id}" style="text-decoration:none"><div><strong>#${ticket.id} • ${escapeHtml(ticket.subject)}</strong><div class="muted">${escapeHtml(ticket.category)} • ${escapeHtml(new Date(ticket.updated_at).toLocaleString(en ? 'en-GB' : 'hu-HU'))}</div></div><span class="badge ${ticket.status === 'open' ? 'ultimate' : ''}">${statusText(ticket.status)}</span></a>`).join('') : `<div class="notice warn">${en ? 'You have no web support tickets yet.' : 'Még nincs webes segítségkérésed.'}</div>`;
@@ -5103,7 +5102,7 @@ async function handleRequest(client, request, response, healthProvider = null, o
       const category = allowedCategories.has(form.get('category')) ? form.get('category') : 'other';
       const priority = ['low', 'normal', 'high', 'urgent'].includes(form.get('priority')) ? form.get('priority') : 'normal';
       if (subject.length < 3 || content.length < 5) throw new Error('Adj meg értelmes témát és részletes üzenetet.');
-      const ticket = await createWebTicket(client, session.user, { subject, category, content, priority, clientKey: form.get('request_key') || null, aiConsent: form.get('ai_consent') === '1', language: session.language, formData: { serverId: form.get('server_id'), steps: form.get('steps'), expected: form.get('expected') } });
+      const ticket = await createWebTicket(client, session.user, { subject, category, content, priority, clientKey: form.get('request_key') || null, aiConsent: form.get('ai_consent') === '1', aiProvider: form.get('ai_provider'), language: session.language, formData: { serverId: form.get('server_id'), steps: form.get('steps'), expected: form.get('expected') } });
       await recordAudit('web_support_create', { actorId: session.user.id, targetId: String(ticket.id) });
       return redirect(response, `/support/${ticket.id}`, null, 303);
     } catch (error) {

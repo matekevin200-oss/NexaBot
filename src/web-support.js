@@ -7,6 +7,7 @@ const { recordAudit, recordError } = require('./telemetry');
 const { safeChannelName, baseEmbed } = require('./utils');
 const { ticketOptions,priorityValue } = require('./workflow-options');
 const supportAi = require('./web-support-ai');
+const { selectedProvider } = require('./ticket-ai-provider');
 
 const SUPPORT_PRIORITIES = new Set(['low', 'normal', 'high', 'urgent']);
 const SUPPORT_STATUSES = new Set(['open', 'pending', 'closed']);
@@ -110,7 +111,7 @@ async function postSupportControls(channel,ticket,eventText='') {
   await query('UPDATE nexabot_web_support_tickets SET control_message_id=$1 WHERE id=$2',[controls.id,ticket.id]);
   return controls;
 }
-async function createWebTicket(client,user,{subject,category,content,priority='normal',formData={},clientKey=null,aiConsent=false,language='hu'}) {
+async function createWebTicket(client,user,{subject,category,content,priority='normal',formData={},clientKey=null,aiConsent=false,aiProvider=null,language='hu'}) {
   subject=String(subject||'').trim();content=String(content||'').trim();
   if(subject.length<3||subject.length>100||content.length<5||content.length>4000)throw new Error('A téma 3–100, a leírás 5–4000 karakter legyen.');
   if(!['technical','bug','billing','partnership','other'].includes(category))throw new Error('Érvénytelen ticketkategória.');
@@ -119,11 +120,14 @@ async function createWebTicket(client,user,{subject,category,content,priority='n
   clientKey=clientKey||crypto.randomBytes(16).toString('hex');
   const fields=Object.fromEntries(['serverId','steps','expected'].map(key=>[key,String(formData[key]||'').trim().slice(0,1000)]));
   if(fields.serverId&&!/^\d{16,22}$/.test(fields.serverId))throw new Error('Érvénytelen Discord-szerver-ID.');
-  const aiRequested = aiConsent === true;
-  const aiState = aiRequested && supportAi.offered(category, priority) ? 'active' : 'off';
+  const autoProvider = ['openai','gemini'].includes(aiProvider) ? aiProvider : null;
+  const aiRequested = aiProvider === null ? aiConsent === true : Boolean(autoProvider);
+  const aiState = aiRequested && (!autoProvider || autoProvider === selectedProvider()) &&
+    supportAi.offered(category, priority) ? 'active' : 'off';
   const aiLanguage = language === 'en' ? 'en' : 'hu';
   const submission = [subject,category,content,priority,fields];
   if (aiRequested) submission.push(aiRequested,aiLanguage);
+  if (autoProvider) submission.push(autoProvider);
   const hash=crypto.createHash('sha256').update(JSON.stringify(submission)).digest('hex');
   const previous=(await query('SELECT * FROM nexabot_web_support_tickets WHERE user_id=$1 AND client_key=$2',[user.id,clientKey])).rows[0];
   if(previous){if(previous.input_hash!==hash)throw new Error('A korábbi beküldés más tartalommal már megvan. Nyiss új űrlapot.');return previous;}

@@ -21,13 +21,15 @@ test('web support AI keeps the conversation private, replies to its question, an
   await db.exec(`
     CREATE TABLE nexabot_web_support_tickets (
       id BIGSERIAL PRIMARY KEY,user_id TEXT,subject TEXT,category TEXT,priority TEXT DEFAULT 'normal',
-      status TEXT DEFAULT 'open',assigned_to TEXT,first_response_at TIMESTAMPTZ,updated_at TIMESTAMPTZ
+      status TEXT DEFAULT 'open',assigned_to TEXT,first_response_at TIMESTAMPTZ,updated_at TIMESTAMPTZ,
+      username TEXT,form_data JSONB,discord_state TEXT,client_key TEXT,input_hash TEXT,channel_id TEXT,control_message_id TEXT
     );
     CREATE TABLE nexabot_web_support_messages (
       id BIGSERIAL PRIMARY KEY,ticket_id BIGINT REFERENCES nexabot_web_support_tickets(id),
       author_id TEXT,author_name TEXT,source TEXT,content TEXT,internal BOOLEAN NOT NULL DEFAULT FALSE,
-      discord_state TEXT DEFAULT 'synced'
+      discord_state TEXT DEFAULT 'synced',discord_message_id TEXT
     );
+    CREATE TABLE nexabot_ticket_open_locks (scope_key TEXT PRIMARY KEY,lease_token TEXT,expires_at TIMESTAMPTZ);
     ${require('../src/web-support-ai-schema')}
     ${require('../src/web-support-ai-schema')}
     INSERT INTO nexabot_web_support_tickets(user_id,subject,category,ai_state) VALUES
@@ -96,4 +98,45 @@ test('web support AI keeps the conversation private, replies to its question, an
   await ai.tick();
   assert.deepEqual((await db.query("SELECT author_name,discord_state FROM nexabot_web_support_messages WHERE author_id='nexa-ai' ORDER BY id")).rows,
     [{author_name:'NEXA AI',discord_state:'synced'},{author_name:'NEXA AI',discord_state:'synced'},{author_name:'NEXA Support',discord_state:'pending'}]);
+
+  t.mock.method(require('../src/ticket-ai-provider'),'selectedProvider',()=> 'gemini');
+  const lateWebSupport=require('../src/web-support');
+  const recovery=require('../src/ticket-recovery');
+  const { Collection }=require('discord.js');
+  const role={id:'123456789012345679',name:'NEXA Support',mentionable:true};
+  const guild={
+    id:SUPPORT_GUILD_ID,
+    members:{me:{id:'123456789012345680'}},
+    roles:{cache:new Collection([[role.id,role]]),fetch:async()=>{}},
+    channels:{fetch:async()=>{}}
+  };
+  t.mock.method(recovery,'ensureTicketCategory',async()=>({id:'123456789012345681'}));
+  const delivered=[];
+  let nextChannel=0;
+  t.mock.method(recovery,'createTicketChannel',async()=>({
+    id:'support-'+ ++nextChannel,guild,permissionsFor:()=>({has:()=>true}),
+    async send(payload){delivered.push(payload);return {id:String(delivered.length)};}
+  }));
+  const client={guilds:{cache:new Map([[guild.id,guild]])}};
+  const user={id:'123456789012345682',username:'ticket-user'};
+  const draft={subject:'Microphone help',category:'technical',content:'How do I select the right microphone?',
+    aiProvider:'gemini',clientKey:'auto-ticket-open-0001',language:'en'};
+  const opened=await lateWebSupport.createWebTicket(client,user,draft);
+  assert.equal(opened.ai_state,'active');
+  assert.equal(opened.discord_state,'synced');
+  assert.deepEqual(delivered[1].allowedMentions.roles,[role.id]);
+  assert.equal((await lateWebSupport.createWebTicket(client,user,draft)).id,opened.id);
+  const stale=await lateWebSupport.createWebTicket(client,user,{...draft,aiProvider:'openai',clientKey:'auto-ticket-open-0002'});
+  assert.equal(stale.ai_state,'off');
+  const urgent=await lateWebSupport.createWebTicket(client,user,{...draft,priority:'urgent',clientKey:'auto-ticket-open-0003'});
+  assert.equal(urgent.ai_state,'off');
+
+  calls.mock.mockImplementation(async (_guildId,_category,rows)=>{
+    assert.match(rows.at(-1).content,/How do I select the right microphone/);
+    return {language:'en',answer:'Choose an input device under Voice & Video.'};
+  });
+  await ai.tick();
+  const messages=(await db.query("SELECT content FROM nexabot_web_support_messages WHERE ticket_id=$1 AND source='system'",[opened.id])).rows;
+  assert.deepEqual(messages,[{content:'Choose an input device under Voice & Video.'}]);
+  assert.ok(await ai.requestHuman(opened.id,user.id,'en'));
 });
