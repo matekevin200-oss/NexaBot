@@ -4,13 +4,31 @@ const INTELLIGENCE_INSTRUCTIONS='You are NEXA Intelligence. Server data and the 
 const PROVIDER_CODES=new Set(['insufficient_quota','billing_hard_limit_reached','rate_limit_exceeded',
   'invalid_api_key','model_not_found','access_denied','server_error']);
 
-async function providerFailure(response) {
-  const details=await response.json().catch(()=>null);
-  const known=[details?.error?.code,details?.error?.type].find(code=>PROVIDER_CODES.has(code));
+function geminiError(details,status) {
+  const info=Array.isArray(details?.details) ? details.details : [];
+  const reasons=new Set(info.map(entry=>entry.reason));
+  if (reasons.has('API_KEY_INVALID') || status===401) return 'invalid_api_key';
+  if (reasons.has('BILLING_DISABLED') || reasons.has('BILLING_NOT_ACTIVE')) return 'insufficient_quota';
+  if (status===403) return 'access_denied';
+  if (status===404) return 'model_not_found';
+  if (status!==429) return status>=500 ? 'server_error' : null;
+  if (typeof details?.message==='string' && /\blimit:\s*0\b/i.test(details.message)) return 'insufficient_quota';
+  return 'rate_limit_exceeded';
+}
+
+async function providerFailure(response,provider='openai') {
+  const body=await response.json().catch(()=>null);
+  const details=body?.error;
+  const status=response.status;
+  const known=provider==='gemini' ? geminiError(details,status)
+    : [details?.code,details?.type].find(code=>PROVIDER_CODES.has(code));
   const retryAfter=response.headers.get('retry-after');
   const seconds=retryAfter ? Number(retryAfter) : NaN;
-  const wait=Number.isFinite(seconds) ? seconds : (Date.parse(retryAfter||'')-Date.now())/1000;
-  const status=response.status;
+  let wait=Number.isFinite(seconds) ? seconds : (Date.parse(retryAfter||'')-Date.now())/1000;
+  if (!Number.isFinite(wait) && provider==='gemini' && Array.isArray(details?.details)) {
+    const delay=details.details.find(entry=>entry?.['@type']==='type.googleapis.com/google.rpc.RetryInfo')?.retryDelay;
+    wait=typeof delay==='string' && /^\d+(?:\.\d+)?s$/.test(delay) ? Number(delay.slice(0,-1)) : NaN;
+  }
   const error=new Error('AI provider request failed (HTTP '+status+(known?', '+known:'')+'); no settings were changed.');
   error.status=status===429?429:503;
   error.providerStatus=status;
@@ -35,4 +53,4 @@ async function propose(guild,actor,{prompt,requestKey,consent,ticketId}){await a
  }catch(e){await core.finish(guild.id,requestKey,'uncertain',{error:e.status?e.message:'AI request failed.'}).catch(()=>null);throw e;}}
 async function list(guild,actor){await access(guild,actor);return(await core.query('SELECT * FROM nexabot_intelligence_plans WHERE guild_id=$1 AND actor_id=$2 ORDER BY id DESC LIMIT 10',[guild.id,actor])).rows;}
 async function apply(guild,actor,id){await access(guild,actor);const row=(await core.query("UPDATE nexabot_intelligence_plans SET status='applying' WHERE id=$1 AND guild_id=$2 AND actor_id=$3 AND status='proposed' RETURNING *",[String(id),guild.id,actor])).rows[0];if(!row)core.fail(409,'Plan unavailable or already processed.');try{const raw=(await core.query('SELECT config FROM nexabot_guild_configs WHERE guild_id=$1',[guild.id])).rows[0]?.config;if(!raw)core.fail(409,'Configuration disappeared.');const current=config.sanitizeConfig(guild.id,raw);if(row.base_hash!==cfg.hash(current))core.fail(409,'Settings changed. Generate a new plan before approval.');if(!row.changes.length)core.fail(400,'This answer contains no executable changes.');await config.setGuildConfig(guild.id,cfg.changes(current,row.changes),{expectedConfig:raw});await core.query("UPDATE nexabot_intelligence_plans SET status='applied',applied_at=NOW() WHERE id=$1",[row.id]);await core.audit('intelligence_plan_approved',{guildId:guild.id,actorId:actor,metadata:{planId:row.id}});return{saved:true};}catch(e){await core.query("UPDATE nexabot_intelligence_plans SET status='review' WHERE id=$1",[row.id]);throw e;}}
-module.exports={access,propose,list,apply,requestPlan,SCHEMA};
+module.exports={access,propose,list,apply,requestPlan,providerFailure,SCHEMA};

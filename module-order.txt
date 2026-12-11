@@ -103,6 +103,7 @@ src/next-sentinel.js
 src/next-flow-client.js
 src/next-flow.js
 src/next-intelligence.js
+src/ticket-ai-provider.js
 src/next-autopilot.js
 src/next-ticket-autopilot.js
 src/next-autopilot-web.js

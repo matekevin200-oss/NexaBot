@@ -3,7 +3,7 @@ const { ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelType, MessageFlags,
 const core = require('./platform-core');
 const config = require('./config');
 const { findKnowledge, redact } = require('./next-autopilot');
-const { requestPlan } = require('./next-intelligence');
+const { requestTicketPlan, selectedProvider, providerName } = require('./ticket-ai-provider');
 
 const PREFIX = 'ticket-ai:';
 const SCHEMA = {
@@ -25,7 +25,7 @@ function rollout() {
 }
 
 function enabled(guildId) {
-  return config.moduleEnabled(guildId, 'tickets') && Boolean(process.env.OPENAI_API_KEY) &&
+  return config.moduleEnabled(guildId, 'tickets') && Boolean(selectedProvider()) &&
     rollout().split(',').some(value => ['*', guildId].includes(value.trim()));
 }
 
@@ -78,9 +78,10 @@ async function announceOpen(channel, ticket, staffIds, { web = false, started = 
   const en = languageFor(guild.id) === 'en';
   const notice = roles.length ?
     (en ? 'New ticket for ' : 'Új ticket a kezelőknek: ') + roles.map(id => '<@&' + id + '>').join(' ') : '';
+  const aiProvider=providerName();
   const consent = started ? (en?'NEXA is reviewing your opening question.':'A NEXA feldolgozza a nyitáskor megadott kérdésedet.') :
-    offer ? (en?'The AI button sends your opening question and subsequent ticket messages to the configured AI provider.':
-      'Az AI-gomb a nyitáskor megadott kérdésedet és a későbbi ticketüzeneteidet továbbítja a beállított AI-szolgáltatónak.') : '';
+    offer ? (en?'The AI button sends your opening question and follow-up messages to '+aiProvider+'.':
+      'Az AI-gomb a nyitó kérdésedet és a későbbi üzeneteidet ennek a szolgáltatónak küldi: '+aiProvider+'.') : '';
   await channel.send({
     content: [notice, consent].filter(Boolean).join('\n\n'),
     components: started || offer ? [row(started, en)] : [],
@@ -239,7 +240,7 @@ async function answerQuestion(guildId, category, rows, language = languageFor(gu
   }
   let result;
   try {
-    result=await requestPlan({
+    result=await requestTicketPlan({
       prompt:'Answer the latest question or ask what you need to know about it.',
       context:{question,messages,articles},schema:SCHEMA,name:'nexa_ticket_auto',instructions:INSTRUCTIONS,maxOutputTokens:3000
     });
@@ -359,7 +360,10 @@ async function settle(claim,state,reason,processedId=null,openingProcessed=false
 let probeAttempted;
 async function probeConfiguredProvider() {
   const key=process.env.NEXA_TICKET_AI_PROBE;
-  if (!key || key===probeAttempted || !/^[a-zA-Z0-9_-]{3,48}$/.test(key)) return;
+  if (!key || key===probeAttempted) return;
+  const match=key.match(/^(?:(gemini|openai):)?([a-zA-Z0-9_-]{3,48})$/);
+  const provider=selectedProvider();
+  if (!match || match[1] && match[1]!==provider) return;
   const requestKey='ticket-ai-probe:'+key;
   const claimed=await core.query(`INSERT INTO nexabot_platform_requests(guild_id,actor_id,request_key,kind,payload_hash)
     VALUES('global','system',$1,'ticket_ai_probe','synthetic') ON CONFLICT DO NOTHING RETURNING request_key`,[requestKey]);
@@ -367,7 +371,7 @@ async function probeConfiguredProvider() {
   if (!claimed.rowCount) return;
 
   try {
-    const plan=await requestPlan({
+    const plan=await requestTicketPlan({
       prompt:'Answer the latest question or ask what you need to know about it.',
       context:{question:'Hogyan válthatok mikrofont a Discordban?',messages:[],articles:[]},
       schema:SCHEMA,name:'nexa_ticket_auto',instructions:INSTRUCTIONS,maxOutputTokens:3000
@@ -375,16 +379,16 @@ async function probeConfiguredProvider() {
     if (!['guidance','clarify'].includes(plan?.action) || typeof plan.message!=='string' || !plan.message.trim()) {
       core.fail(503,'The configured AI model did not return a usable test answer.');
     }
-    await core.finish('global',requestKey,'done',{outcome:'answered',language:plan.language});
+    await core.finish('global',requestKey,'done',{outcome:'answered',provider,language:plan.language});
   } catch (error) {
-    await core.finish('global',requestKey,'done',{outcome:'failed',status:error.providerStatus || null,
+    await core.finish('global',requestKey,'done',{outcome:'failed',provider,status:error.providerStatus || null,
       code:error.providerCode || error.name});
     await require('./telemetry').recordError(error,{command:'ticket_ai_probe'});
   }
 }
 
 async function tick(client) {
-  if (!rollout().trim() || !process.env.OPENAI_API_KEY || require('./next-power').isPaused()) return;
+  if (!rollout().trim() || !selectedProvider() || require('./next-power').isPaused()) return;
   await probeConfiguredProvider();
   await core.query(`UPDATE nexabot_autopilot_sessions SET status='human',last_reason='delivery_uncertain',
     lease_token=NULL,lease_until=NULL,pending_id=NULL,opening_pending=FALSE WHERE status='active' AND lease_until<NOW()`);

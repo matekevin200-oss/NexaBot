@@ -70,11 +70,13 @@ function ticketOpeningModal(type,mode,policy,language='hu',offerAi=false) {
   const id=`ticket_open:${type}:${mode}`,title=hu?'NEXA • Új ügy':'NEXA • New case';
   const question=hu?'Miben segíthetünk?':'How can we help?';
   if(!offerAi)return form(id,title,[{id:'content',label:question,paragraph:true,max:3000}]);
+  const provider=require('./ticket-ai-provider').providerName() || (hu?'az AI-szolgáltató':'the AI provider');
   return new ModalBuilder().setCustomId(id).setTitle(title).addLabelComponents(
     new LabelBuilder().setLabel(question).setTextInputComponent(new TextInputBuilder().setCustomId('content')
       .setStyle(TextInputStyle.Paragraph).setMinLength(5).setMaxLength(3000).setRequired(true)),
     new LabelBuilder().setLabel(hu?'Válaszoljon először a NEXA AI':'Get an answer from NEXA AI first')
-      .setDescription(hu?'A nyitó kérdés és a következő üzenetek az AI-szolgáltatóhoz kerülnek.':'Send the opening question and next ticket messages to the AI provider.')
+      .setDescription(hu?'A nyitó kérdést és a későbbi üzeneteket ez dolgozza fel: '+provider+'.'
+        :'Send the opening question and follow-up messages to '+provider+'.')
       .setCheckboxComponent(new CheckboxBuilder().setCustomId('ai_consent').setDefault(false))
   );
 }

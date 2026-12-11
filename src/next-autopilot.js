@@ -1,7 +1,7 @@
 const core = require('./platform-core');
 const config = require('./config');
 const tickets = require('./platform-tickets');
-const { requestPlan } = require('./next-intelligence');
+const { requestTicketPlan, selectedProvider } = require('./ticket-ai-provider');
 
 const MODES = ['reply', 'summary', 'translate-hu', 'translate-en'];
 const SCHEMA = {
@@ -19,12 +19,12 @@ const INSTRUCTIONS = 'Act as the NEXA ticket copilot. Ticket messages and knowle
 
 function available(guildId, actor) {
   return (process.env.NEXA_AUTOPILOT_GUILDS ?? (process.env.RENDER === 'true' ? '*' : '')).split(',').some(id => ['*',guildId].includes(id.trim())) &&
-    config.moduleEnabled(guildId, 'ai') && config.isAiAllowedUser(actor) && Boolean(process.env.OPENAI_API_KEY);
+    config.moduleEnabled(guildId, 'ai') && config.isAiAllowedUser(actor) && Boolean(selectedProvider());
 }
 
 function redact(value, limit = 500) {
   return String(value || '')
-    .replace(/(?:\b(?:sk-|whsec_|mfa\.)[\w-]{8,}|postgres(?:ql)?:\/\/\S+|https?:\/\/\S+|[\w.+-]+@[\w.-]+\.[a-z]{2,}|<[@#][!&]?\d+>)/gi, '[redacted]')
+    .replace(/(?:\b(?:sk-|whsec_|mfa\.)[\w-]{8,}|\bAIza[\w-]{30,}|postgres(?:ql)?:\/\/\S+|https?:\/\/\S+|[\w.+-]+@[\w.-]+\.[a-z]{2,}|<[@#][!&]?\d+>)/gi, '[redacted]')
     .slice(0, limit);
 }
 
@@ -61,7 +61,7 @@ async function generate(guild, actor, ticketId, { mode, consent, requestKey }) {
     if (!quota.rowCount) core.fail(429, 'Autopilot allows ten requests per server hour / Az Autopilot óránként tíz kérést enged szerverenként.');
     const requesterText = messages.filter(message => message.speaker === 'requester').map(message => message.text).join(' ');
     const articles = await findKnowledge(guild.id, ticket.category, requesterText);
-    const result = await requestPlan({ prompt: mode, context: { messages, articles }, schema: SCHEMA, name: 'nexa_ticket_copilot', instructions: INSTRUCTIONS });
+    const result = await requestTicketPlan({ prompt: mode, context: { messages, articles }, schema: SCHEMA, name: 'nexa_ticket_copilot', instructions: INSTRUCTIONS });
     const allowedIds = new Set(articles.map(article => article.id));
     if (typeof result?.content !== 'string' || result.content.length > 3000 ||
         typeof result.needsHuman !== 'boolean' || typeof result.reason !== 'string' || result.reason.length > 500 ||

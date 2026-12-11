@@ -33,8 +33,8 @@ async function copilot(guild, session, ticket, params, form) {
       ${Object.entries(MODES).map(([key, labels]) => `<option value="${key}">${esc(labels[en ? 0 : 1])}</option>`).join('')}
     </select></label>
     <label><input type="checkbox" name="consent" value="true" required>
-      ${t('Send up to 12 recent public ticket messages and approved knowledge entries to the configured AI provider.',
-        'Engedélyezem legfeljebb 12 friss nyilvános ügyüzenet és a jóváhagyott tudásbázis-bejegyzések továbbítását az AI-szolgáltatónak.')}
+      ${t('Send up to 12 recent public ticket messages and approved knowledge entries to ',
+        'Engedélyezem legfeljebb 12 friss nyilvános ügyüzenet és a jóváhagyott tudásbázis-bejegyzések továbbítását ide: ')}${esc(require('./ticket-ai-provider').providerName())}.
     </label><button class="btn secondary" type="submit">${t('Prepare private draft', 'Privát piszkozat készítése')}</button></form>
   </section>`;
 }
