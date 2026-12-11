@@ -20,6 +20,7 @@ src/mdt-discord.js
 src/mdt-owner.js
 src/aegis.js
 src/ai.js
+src/ai-discord-context.js
 src/applications.js
 src/chronoguard.js
 src/command-localizations.js
@@ -103,6 +104,7 @@ src/next-sentinel.js
 src/next-flow-client.js
 src/next-flow.js
 src/next-intelligence.js
+src/gemini.js
 src/ticket-ai-provider.js
 src/next-autopilot.js
 src/next-ticket-autopilot.js

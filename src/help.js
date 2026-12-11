@@ -56,8 +56,8 @@ const CATEGORIES = Object.freeze({
   ai: {
     emoji: '✨',
     title: 'Nexa AI',
-    text: '`/nexa kerdes` és a gombos AI-panel. Privát üzenetben és kijelölt AI-csatornában is működik, kizárólag tulajdonosi engedéllyel.',
-    en: 'Use `/nexa kerdes` or the AI panel. AI works in DMs and a selected channel, and requires owner approval.'
+    text: '`/nexa kerdes` és a gombos AI-panel. Tulajdonosi engedéllyel írj a NEXA-nak privátban, vagy jelöld meg egy közös szerveren. Privátban: !szerverek, !szerver név és !új.',
+    en: 'Use `/nexa kerdes` or the AI panel. With owner approval, DM NEXA or mention it in a shared server. In DMs: !servers, !server name and !new.'
   },
   admin: {
     emoji: '⚙️',

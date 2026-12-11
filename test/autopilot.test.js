@@ -149,7 +149,7 @@ test('Autopilot limits context, scopes draft access, and uses approved active kn
   assert.equal(modal.custom_id,'ticket_open:support:gateway:openai');
   assert.equal(modal.components.length,1);
   assert.equal(modal.components[0].component.custom_id,'content');
-  assert.match(modal.components[0].description,/NEXA AI válaszol először.*OpenAI/);
+  assert.equal(modal.components[0].description,undefined);
   const openingQuestion='Részletes előzmények. '.repeat(60)+'Mi a módja annak, hogy átállítsam az opciót?';
   let openingOptions;
   const supportGuild=require('../src/constants').SUPPORT_GUILD_ID;
@@ -286,7 +286,7 @@ test('Autopilot limits context, scopes draft access, and uses approved active kn
   const geminiModal=ticketOpeningModal('support','guild',{},'hu',true).toJSON();
   assert.equal(geminiModal.custom_id,'ticket_open:support:guild:gemini');
   assert.equal(geminiModal.components.length,1);
-  assert.match(geminiModal.components[0].description,/Google Gemini/);
+  assert.equal(geminiModal.components[0].description,undefined);
 
   const geminiInputs=[];
   modelFetch.mock.mockImplementation(async (url, request) => {
