@@ -955,6 +955,7 @@ async function initializeConfigStore() {
       ALTER TABLE nexabot_web_support_messages ADD COLUMN IF NOT EXISTS discord_message_id TEXT;
       ALTER TABLE nexabot_web_support_messages ADD COLUMN IF NOT EXISTS discord_state TEXT NOT NULL DEFAULT 'synced';
       CREATE UNIQUE INDEX IF NOT EXISTS nexabot_support_discord_message ON nexabot_web_support_messages(discord_message_id) WHERE discord_message_id IS NOT NULL;
+      ${require('./web-support-ai-schema')}
       ALTER TABLE nexabot_tickets ADD COLUMN IF NOT EXISTS priority TEXT NOT NULL DEFAULT 'normal';
       ALTER TABLE nexabot_tickets ADD COLUMN IF NOT EXISTS subject TEXT;
       ALTER TABLE nexabot_tickets ADD COLUMN IF NOT EXISTS form_data JSONB NOT NULL DEFAULT '{}'::jsonb;

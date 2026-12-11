@@ -69,8 +69,12 @@ async function page(guild, session, { form, button, values }) {
       <p>${t('Deadline (UTC)','Határidő (UTC)')} ${esc(new Date(goal.deadline).toISOString())}</p>
       ${goal.recent.length?`<p>${t('Last measurements','Utolsó mérések')} · ${esc(goal.recent.map(value=>value??'—').join(' / '))}</p>`:''}
       ${goal.status==='tracking'?action(row.id,'genesis-track-stop',t('Stop tracking','Célkövetés leállítása')):''}
-      ${goal.status==='missed'?`<p>${t('Review the measurements and adjust the plan or undo its approved settings above.',
-        'Nézd át a méréseket, majd módosítsd a tervet egy új javaslattal, vagy vond vissza az alkalmazott beállításokat.')}</p>`:''}
+      ${goal.status==='missed' && canPlan ? `${form(session,'genesis-followup')}
+        <input type="hidden" name="id" value="${esc(row.id)}">
+        <label><input name="consent" type="checkbox" value="true" required>
+          ${t('I approve sending the original goal, aggregate measurements and supported settings to the configured AI provider.',
+            'Hozzájárulok, hogy az eredeti cél, az összesített mérések és a támogatott beállítások a beállított AI-szolgáltatóhoz kerüljenek.')}
+        </label>${button(t('Prepare a revised plan', 'Új terv a mérések alapján'))}</form>` : ''}
       ${goal.status==='no_data'?`<p>${t('Verify that the relevant events are recorded on the Statistics page.',
         'A Statisztikák oldalon ellenőrizd, hogy a NEXA rögzíti-e a megfelelő eseményeket.')}</p>`:''}</div>`;
     if (!genesis.enabled(guild.id) || row.status==='reverted') return '';
@@ -97,7 +101,7 @@ async function page(guild, session, { form, button, values }) {
       `<p>${t('Approval expired after 24 hours.', 'A jóváhagyási idő 24 óra után lejárt.')}</p>` : '';
     return `<section class="card section">
       <h2>#${esc(row.id)} · ${local(STATUS[row.status])}</h2>
-      <h3>${esc(plan.goal)}</h3><p style="white-space:pre-wrap">${esc(plan.explanation)}</p>
+      <h3>${esc(plan.goal)}</h3>${plan.followupOf ? `<p>${t('Follow-up to plan','Előző terv')} #${esc(plan.followupOf)}</p>` : ''}<p style="white-space:pre-wrap">${esc(plan.explanation)}</p>
       ${plan.steps.length ? `<ol>${plan.steps.map(step => `<li>${esc(step)}</li>`).join('')}</ol>` : ''}
       ${comparison}
       <details><summary>${t('Baseline metrics', 'Kiinduló mutatók')}</summary>${metrics(plan.baseline)}</details>
@@ -120,6 +124,10 @@ async function post(guild, session, view, body) {
     case 'genesis-propose':
       return genesis.propose(guild, actor, {
         goal: body.get('goal'), consent: body.get('consent') === 'true', requestKey: body.get('requestKey')
+      });
+    case 'genesis-followup':
+      return genesis.propose(guild, actor, {
+        followupOf: body.get('id') || '', consent: body.get('consent') === 'true', requestKey: body.get('requestKey')
       });
     case 'genesis-apply':
       return genesis.transition(guild, actor, body.get('id'));

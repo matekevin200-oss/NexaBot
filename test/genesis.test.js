@@ -48,6 +48,7 @@ test('GENESIS web plans are isolated, idempotent and reversible on PostgreSQL', 
   const session = { user: { id: actor }, language: 'hu', csrf: 'session-csrf' };
   const submit = (action, data = {}) => web.post(guild, session, 'genesis', new URLSearchParams({ action, ...data }));
   let calls = 0;
+  let expectedFollowup;
   let providerPlan = {
     explanation: 'A magasabb limit egyszerre több kérést enged.',
     steps: ['Nézd át az új limitet.'],
@@ -57,7 +58,14 @@ test('GENESIS web plans are isolated, idempotent and reversible on PostgreSQL', 
     calls += 1;
     const body = JSON.parse(request.body);
     const { context } = JSON.parse(body.input);
-    assert.deepEqual(Object.keys(context).sort(), ['allowedSettings', 'observations']);
+    assert.deepEqual(Object.keys(context).sort(), expectedFollowup
+      ? ['allowedSettings', 'observations', 'previousGoal'] : ['allowedSettings', 'observations']);
+    if (expectedFollowup) {
+      assert.equal(context.previousGoal.metric, 'members');
+      assert.equal(context.previousGoal.target, 9);
+      assert.equal(Number(context.previousGoal.latest_value), 7);
+      assert.deepEqual(context.previousGoal.samples.map(sample => sample.value), [7,10,7]);
+    }
     assert.equal(context.observations.members, 7);
     assert.equal(body.store, false);
     return new Response(JSON.stringify({ status: 'completed', output: [
@@ -120,4 +128,21 @@ test('GENESIS web plans are isolated, idempotent and reversible on PostgreSQL', 
   process.env.NEXA_GENESIS_GUILDS = guildId;
   providerPlan = { ...providerPlan, changes: [{ path: 'modules.logging', value: 'false' }] };
   await assert.rejects(submit('genesis-propose', { ...input, requestKey: 'web:2' }), { status: 503 });
+
+  const followup = { id:result.id, requestKey:'web:followup', consent:'true' };
+  await assert.rejects(submit('genesis-followup',followup), { status:404 });
+  await query("UPDATE nexabot_genesis_goals SET status='tracking', deadline=NOW()-INTERVAL '1 second',next_at=NOW() WHERE plan_id=$1", [result.id]);
+  await tracker.tick(client);
+  const missed = (await tracker.list(guildId,actor,[result.id])).get(result.id);
+  assert.equal(missed.status,'missed');
+  assert.match(await web.page(guild,session,'genesis',new URLSearchParams()), /Új terv a mérések alapján/);
+  await assert.rejects(submit('genesis-followup',{...followup,consent:'false'}), { status:400 });
+  providerPlan = { explanation:'A célérték nem teljesült.',steps:['Nézd át az aktivitás változását.'],changes:[] };
+  expectedFollowup = true;
+  const revised = await submit('genesis-followup',followup);
+  assert.deepEqual(await submit('genesis-followup',followup),revised);
+  const saved = (await genesis.list(guild,actor)).rows.find(row=>String(row.id)===revised.id);
+  assert.equal(saved.status,'proposed');
+  assert.equal(saved.plan.followupOf,result.id);
+  assert.equal(config.getGuildConfig(guildId).tickets.maxOpenPerUser,initial);
 });

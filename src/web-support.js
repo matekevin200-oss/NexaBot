@@ -6,6 +6,7 @@ const { dbQuery, isBotOwner, getGuildConfig } = require('./config');
 const { recordAudit, recordError } = require('./telemetry');
 const { safeChannelName, baseEmbed } = require('./utils');
 const { ticketOptions,priorityValue } = require('./workflow-options');
+const supportAi = require('./web-support-ai');
 
 const SUPPORT_PRIORITIES = new Set(['low', 'normal', 'high', 'urgent']);
 const SUPPORT_STATUSES = new Set(['open', 'pending', 'closed']);
@@ -109,7 +110,7 @@ async function postSupportControls(channel,ticket,eventText='') {
   await query('UPDATE nexabot_web_support_tickets SET control_message_id=$1 WHERE id=$2',[controls.id,ticket.id]);
   return controls;
 }
-async function createWebTicket(client,user,{subject,category,content,priority='normal',formData={},clientKey=null}) {
+async function createWebTicket(client,user,{subject,category,content,priority='normal',formData={},clientKey=null,aiConsent=false,language='hu'}) {
   subject=String(subject||'').trim();content=String(content||'').trim();
   if(subject.length<3||subject.length>100||content.length<5||content.length>4000)throw new Error('A téma 3–100, a leírás 5–4000 karakter legyen.');
   if(!['technical','bug','billing','partnership','other'].includes(category))throw new Error('Érvénytelen ticketkategória.');
@@ -118,7 +119,12 @@ async function createWebTicket(client,user,{subject,category,content,priority='n
   clientKey=clientKey||crypto.randomBytes(16).toString('hex');
   const fields=Object.fromEntries(['serverId','steps','expected'].map(key=>[key,String(formData[key]||'').trim().slice(0,1000)]));
   if(fields.serverId&&!/^\d{16,22}$/.test(fields.serverId))throw new Error('Érvénytelen Discord-szerver-ID.');
-  const hash=crypto.createHash('sha256').update(JSON.stringify([subject,category,content,priority,fields])).digest('hex');
+  const aiRequested = aiConsent === true;
+  const aiState = aiRequested && supportAi.offered(category, priority) ? 'active' : 'off';
+  const aiLanguage = language === 'en' ? 'en' : 'hu';
+  const submission = [subject,category,content,priority,fields];
+  if (aiRequested) submission.push(aiRequested,aiLanguage);
+  const hash=crypto.createHash('sha256').update(JSON.stringify(submission)).digest('hex');
   const previous=(await query('SELECT * FROM nexabot_web_support_tickets WHERE user_id=$1 AND client_key=$2',[user.id,clientKey])).rows[0];
   if(previous){if(previous.input_hash!==hash)throw new Error('A korábbi beküldés más tartalommal már megvan. Nyiss új űrlapot.');return previous;}
   const guild=client.guilds.cache.get(SUPPORT_GUILD_ID);if(!guild)throw new Error('A NEXA Support szerver nem érhető el.');
@@ -130,12 +136,12 @@ async function createWebTicket(client,user,{subject,category,content,priority='n
     const repeated=(await query('SELECT * FROM nexabot_web_support_tickets WHERE user_id=$1 AND client_key=$2',[user.id,clientKey])).rows[0];if(repeated){if(repeated.input_hash!==hash)throw new Error('A korábbi beküldés más tartalommal már megvan.');return repeated;}
     const options=ticketOptions(getGuildConfig(SUPPORT_GUILD_ID).tickets);
     const inserted=await query(`WITH created AS (
-      INSERT INTO nexabot_web_support_tickets(user_id,username,subject,category,priority,form_data,discord_state,client_key,input_hash)
-      VALUES($1,$2,$3,$4,$5,$6,'pending',$8,$9) RETURNING *
+      INSERT INTO nexabot_web_support_tickets(user_id,username,subject,category,priority,form_data,discord_state,client_key,input_hash,ai_state,ai_language)
+      VALUES($1,$2,$3,$4,$5,$6,'pending',$8,$9,$10,$11) RETURNING *
     ), opening AS (
       INSERT INTO nexabot_web_support_messages(ticket_id,author_id,author_name,source,content,discord_state)
       SELECT id,$1,$2,'web',$7,'pending' FROM created RETURNING id,ticket_id
-    ) SELECT created.*,opening.id AS opening_message_id FROM created JOIN opening ON opening.ticket_id=created.id`,[user.id,user.username,subject,category,priority,fields,content,clientKey,hash]);
+    ) SELECT created.*,opening.id AS opening_message_id FROM created JOIN opening ON opening.ticket_id=created.id`,[user.id,user.username,subject,category,priority,fields,content,clientKey,hash,aiState,aiLanguage]);
     const ticket=inserted.rows[0];
     try {
       const {parent,supportRole}=await ensureSupportDestination(guild),bot=guild.members.me||await guild.members.fetchMe();
@@ -161,11 +167,15 @@ async function addWebReply(client, ticket, user, content) {
   if (!content || content.length > 4000) throw new Error('A válasz 1–4000 karakter legyen.');
   if (user.id !== ticket.user_id && !isBotOwner(user.id)) throw new Error('Ehhez a tickethez nincs hozzáférésed.');
   const ownerReply = user.id !== ticket.user_id;
-  const inserted = await query(`INSERT INTO nexabot_web_support_messages (ticket_id,author_id,author_name,source,content,discord_state)
-    SELECT id,$2,$3,$4,$5,'pending' FROM nexabot_web_support_tickets
-    WHERE id=$1 AND status IN('open','pending') AND (user_id=$2 OR $6=TRUE) RETURNING id`, [ticket.id,user.id,user.username,ownerReply?'owner':'web',content,ownerReply]);
+  const inserted = await query(`WITH replied AS (
+    UPDATE nexabot_web_support_tickets SET updated_at=NOW(),
+      first_response_at=CASE WHEN $6 THEN COALESCE(first_response_at,NOW()) ELSE first_response_at END,
+      ai_state=CASE WHEN $6 AND ai_state='active' THEN 'human' ELSE ai_state END,
+      ai_lease_token=NULL,ai_lease_until=NULL
+    WHERE id=$1 AND status IN('open','pending') AND (user_id=$2 OR $6=TRUE) RETURNING id
+  ) INSERT INTO nexabot_web_support_messages (ticket_id,author_id,author_name,source,content,discord_state)
+    SELECT id,$2,$3,$4,$5,'pending' FROM replied RETURNING id`, [ticket.id,user.id,user.username,ownerReply?'owner':'web',content,ownerReply]);
   if (!inserted.rowCount) throw new Error('A ticket időközben lezárult. Nyisd újra a válasz előtt.');
-  await query(`UPDATE nexabot_web_support_tickets SET updated_at=NOW(), first_response_at=CASE WHEN $2 THEN COALESCE(first_response_at,NOW()) ELSE first_response_at END WHERE id=$1`, [ticket.id,ownerReply]);
   const channel = client.channels.cache.get(ticket.channel_id) || (ticket.channel_id ? await client.channels.fetch(ticket.channel_id).catch(() => null) : null);
   try {
     if (!channel?.isTextBased()) throw new Error('A Discord-ticketcsatorna nem érhető el.');
@@ -176,6 +186,26 @@ async function addWebReply(client, ticket, user, content) {
     await query("UPDATE nexabot_web_support_tickets SET discord_state='failed' WHERE id=$1", [ticket.id]);
     await recordError(error,{command:'web_support_reply_sync',userId:user.id}).catch(() => null);
   }
+}
+
+async function requestWebHuman(client, ticketId, userId, language) {
+  const ticket = await supportAi.requestHuman(ticketId, userId, language);
+  if (!ticket) return;
+  try {
+    const channel = client.channels.cache.get(ticket.channel_id) ||
+      (ticket.channel_id && await client.channels.fetch(ticket.channel_id));
+    if (!channel?.isTextBased() || channel.guild?.id !== SUPPORT_GUILD_ID ||
+        channel.topic !== `nexabot-web-support|${ticket.id}|${ticket.user_id}`) throw new Error('Support channel unavailable.');
+    const row = (await query('SELECT * FROM nexabot_web_support_messages WHERE id=$1', [ticket.notice_id])).rows[0];
+    const message = await channel.send({ embeds: [replyEmbed(ticket,row)], allowedMentions: {parse: []},
+      nonce: crypto.createHash('sha256').update(`WS:${row.id}:${channel.id}`).digest('hex').slice(0,24), enforceNonce: true });
+    await query("UPDATE nexabot_web_support_messages SET discord_state='synced',discord_message_id=$1 WHERE id=$2", [message.id,row.id]);
+  } catch (error) {
+    await query("UPDATE nexabot_web_support_messages SET discord_state='failed' WHERE id=$1", [ticket.notice_id]);
+    await query("UPDATE nexabot_web_support_tickets SET discord_state='failed' WHERE id=$1", [ticket.id]);
+    await recordError(error,{command:'web_ticket_handoff_sync'}).catch(() => null);
+  }
+  await recordAudit('web_support_ai_handoff',{actorId:userId,targetId:String(ticket.id)}).catch(() => null);
 }
 
 async function manageWebTicket(client, ticketId, actor, action, value = '', options = {}) {
@@ -214,6 +244,10 @@ async function manageWebTicket(client, ticketId, actor, action, value = '', opti
     values=[value,reason];eventText=`Állapot: ${value.toUpperCase()} • ${name}${reason?' • '+reason:''}.`;
   } else if (action === 'sync') { return repairWebTicket(client,ticketId,actor); }
   else throw new Error('Ismeretlen ticketművelet.');
+  if (['claim','assign'].includes(action) || action === 'status' && value === 'closed' ||
+      action === 'priority' && value === 'urgent') {
+    update += ",ai_state=CASE WHEN ai_state='active' THEN 'human' ELSE ai_state END";
+  }
   const count=values.length;values.push(ticketId,revision);
   const result = await query(`UPDATE nexabot_web_support_tickets SET ${update},revision=revision+1,updated_at=NOW()
     WHERE id=$${count+1} AND revision=$${count+2} RETURNING *`,values);
@@ -252,12 +286,12 @@ async function repairWebTicket(client,ticketId,actor) {
     channel=await require('./ticket-recovery').createTicketChannel(guild,{name:`web-${ticket.id}-${safeChannelName(ticket.username)}`,type:ChannelType.GuildText,parent:parent.id,topic:`nexabot-web-support|${ticket.id}|${ticket.user_id}`,permissionOverwrites:[{id:guild.id,deny:[PermissionFlagsBits.ViewChannel]},{id:supportRole.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory]},{id:guild.members.me.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.EmbedLinks]},...ticketOptions(getGuildConfig(SUPPORT_GUILD_ID).tickets).agentRoleIds.filter(id=>id!==supportRole.id&&guild.roles.cache.has(id)).map(id=>({id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.ManageMessages]}))],reason:'NEXA ticket Discord-szinkron javítás'});
   }
   const moved=recreated||channel.id!==ticket.channel_id;
-  if(moved){await query("UPDATE nexabot_web_support_messages SET discord_state='pending',discord_message_id=NULL WHERE ticket_id=$1 AND internal=FALSE AND source<>'system'",[ticketId]);ticket.control_message_id=null;}
+  if(moved){await query("UPDATE nexabot_web_support_messages SET discord_state='pending',discord_message_id=NULL WHERE ticket_id=$1 AND internal=FALSE AND (source<>'system' OR (author_id='nexa-ai' AND author_name='NEXA Support'))",[ticketId]);ticket.control_message_id=null;}
   await query('UPDATE nexabot_web_support_tickets SET channel_id=$1,control_message_id=CASE WHEN $3 THEN NULL ELSE control_message_id END WHERE id=$2',[channel.id,ticketId,moved]);
   const prefix=ticket.status==='closed'?'closed-web':ticket.status==='pending'?'pending-web':'web';
   const desiredName=`${prefix}-${ticket.id}-${safeChannelName(ticket.username)}`.slice(0,100);
   if(channel.name!==desiredName)await channel.setName(desiredName,'NEXA ticket helyreállítás');
-  const pending=await query("SELECT * FROM nexabot_web_support_messages WHERE ticket_id=$1 AND discord_state IN ('pending','failed') AND internal=FALSE AND source<>'system' ORDER BY id ASC LIMIT 100",[ticketId]);
+  const pending=await query("SELECT * FROM nexabot_web_support_messages WHERE ticket_id=$1 AND discord_state IN ('pending','failed') AND internal=FALSE AND (source<>'system' OR (author_id='nexa-ai' AND author_name='NEXA Support')) ORDER BY id ASC LIMIT 100",[ticketId]);
   for(const row of pending.rows){
     const nonce=crypto.createHash('sha256').update(`WS:${row.id}:${channel.id}`).digest('hex').slice(0,24);
     const message=await channel.send({embeds:[replyEmbed(ticket,row)],allowedMentions:{parse:[]},nonce,enforceNonce:true});
@@ -266,7 +300,7 @@ async function repairWebTicket(client,ticketId,actor) {
   const latest=(await getWebTicket(ticketId,actor.id,true)).ticket;
   const latestName=`${latest.status==='closed'?'closed-web':latest.status==='pending'?'pending-web':'web'}-${latest.id}-${safeChannelName(latest.username)}`.slice(0,100);if(channel.name!==latestName)await channel.setName(latestName,'NEXA ticket állapot egyeztetése');
   const message=await postSupportControls(channel,latest);
-  const remaining=await query("SELECT COUNT(*)::integer AS total FROM nexabot_web_support_messages WHERE ticket_id=$1 AND discord_state IN ('pending','failed') AND internal=FALSE AND source<>'system'",[ticketId]);
+  const remaining=await query("SELECT COUNT(*)::integer AS total FROM nexabot_web_support_messages WHERE ticket_id=$1 AND discord_state IN ('pending','failed') AND internal=FALSE AND (source<>'system' OR (author_id='nexa-ai' AND author_name='NEXA Support'))",[ticketId]);
   await query('UPDATE nexabot_web_support_tickets SET discord_state=$1,control_message_id=$2 WHERE id=$3',[Number(remaining.rows[0]?.total)?'failed':'synced',message.id,ticketId]);
   await recordAudit('support_ticket_sync',{actorId:actor.id,targetId:String(ticketId)});
   const result=(await getWebTicket(ticketId,actor.id,true)).ticket;return{...result,repairRemaining:Number(remaining.rows[0]?.total)||0};
@@ -330,7 +364,7 @@ async function rateWebTicket(ticketId, userId, rating, comment = '') {
   if(!ticketOptions(getGuildConfig(SUPPORT_GUILD_ID).tickets).ratingEnabled)throw new Error('Az ügyfélértékelés ki van kapcsolva.');
   const score = Number(rating);
   if (!Number.isInteger(score) || score < 1 || score > 5) throw new Error('Az értékelés 1 és 5 közötti egész szám legyen.');
-  const result = await query("UPDATE nexabot_web_support_tickets SET rating=$1, rating_comment=$2, updated_at=NOW() WHERE id=$3 AND user_id=$4 AND status='closed' AND rating IS NULL RETURNING id", [score, String(comment).slice(0, 1000), ticketId, userId]);
+  const result = await query("UPDATE nexabot_web_support_tickets SET rating=$1, rating_comment=$2, updated_at=NOW() WHERE id=$3 AND user_id=$4 AND status='closed' AND rating IS NULL AND ai_state='off' RETURNING id", [score, String(comment).slice(0, 1000), ticketId, userId]);
   if (!result?.rowCount) throw new Error('Csak lezárt saját ticket értékelhető.');
 }
 
@@ -350,14 +384,19 @@ async function captureDiscordSupportReply(message) {
   const attachments=[...(message.attachments?.values()||[])].filter(file=>/^https:\/\//i.test(file.url||'')).slice(0,5).map(file=>`${file.name||'Melléklet'}: ${file.url}`);
   const content=[String(message.content||'').trim(),...attachments].filter(Boolean).join('\n').slice(0,4000);
   if(!content)return;
-  const inserted=await query(`INSERT INTO nexabot_web_support_messages(ticket_id,author_id,author_name,source,content,discord_message_id)
-    SELECT id,$2,$3,'discord',$4,$5 FROM nexabot_web_support_tickets WHERE id=$1 AND channel_id=$6 AND user_id=$7 AND status IN('open','pending')
-    ON CONFLICT(discord_message_id) WHERE discord_message_id IS NOT NULL DO NOTHING RETURNING id`,[match[1],message.author.id,message.author.username,content,message.id,message.channel.id,match[2]]);
+  const inserted=await query(`WITH target AS (
+    SELECT id FROM nexabot_web_support_tickets WHERE id=$1 AND channel_id=$6 AND user_id=$7 AND status IN('open','pending') FOR UPDATE
+  ), captured AS (
+    INSERT INTO nexabot_web_support_messages(ticket_id,author_id,author_name,source,content,discord_message_id)
+    SELECT id,$2,$3,'discord',$4,$5 FROM target
+    ON CONFLICT(discord_message_id) WHERE discord_message_id IS NOT NULL DO NOTHING RETURNING ticket_id
+  ) UPDATE nexabot_web_support_tickets SET updated_at=NOW(),first_response_at=COALESCE(first_response_at,NOW()),
+    ai_state=CASE WHEN ai_state='active' THEN 'human' ELSE ai_state END
+    WHERE id IN (SELECT ticket_id FROM captured) RETURNING id`,[match[1],message.author.id,message.author.username,content,message.id,message.channel.id,match[2]]);
   if(!inserted.rowCount)return;
-  await query('UPDATE nexabot_web_support_tickets SET updated_at=NOW(),first_response_at=COALESCE(first_response_at,NOW()) WHERE id=$1',[match[1]]);
   await query(`INSERT INTO nexabot_web_notifications(user_id,type,title,body,link) VALUES($1,'support',$2,$3,$4)`,[match[2],`NEXA Support #${match[1]}`,content.slice(0,300),`/support/${match[1]}`]);
 }
 
-module.exports = { replyEmbed, postSupportControls, ticketMetrics, repairWebTicket, requireOperator, listWebTickets, listAllWebTickets, getWebTicket, createWebTicket, addWebReply, manageWebTicket, handleDiscordSupportInteraction, supportControls, addInternalNote, rateWebTicket, listNotifications, markNotificationsRead, captureDiscordSupportReply, normalizePriority };
+module.exports = { requestWebHuman, replyEmbed, postSupportControls, ticketMetrics, repairWebTicket, requireOperator, listWebTickets, listAllWebTickets, getWebTicket, createWebTicket, addWebReply, manageWebTicket, handleDiscordSupportInteraction, supportControls, addInternalNote, rateWebTicket, listNotifications, markNotificationsRead, captureDiscordSupportReply, normalizePriority };
 
 module.exports.deleteWebTicket=deleteWebTicket;

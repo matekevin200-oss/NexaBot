@@ -75,6 +75,8 @@ src/telemetry.js
 src/transcripts.js
 src/utils.js
 src/web-support.js
+src/web-support-ai-schema.js
+src/web-support-ai.js
 src/owner-diagnostics.js
 src/mdt-member-directory.js
 src/ticket-recovery.js
