@@ -171,7 +171,7 @@ async function addWebReply(client, ticket, user, content) {
     UPDATE nexabot_web_support_tickets SET updated_at=NOW(),
       first_response_at=CASE WHEN $6 THEN COALESCE(first_response_at,NOW()) ELSE first_response_at END,
       ai_state=CASE WHEN $6 AND ai_state='active' THEN 'human' ELSE ai_state END,
-      ai_lease_token=NULL,ai_lease_until=NULL
+      ai_lease_token=NULL,ai_lease_until=NULL,ai_retry_at=NULL,ai_retry_attempts=0
     WHERE id=$1 AND status IN('open','pending') AND (user_id=$2 OR $6=TRUE) RETURNING id
   ) INSERT INTO nexabot_web_support_messages (ticket_id,author_id,author_name,source,content,discord_state)
     SELECT id,$2,$3,$4,$5,'pending' FROM replied RETURNING id`, [ticket.id,user.id,user.username,ownerReply?'owner':'web',content,ownerReply]);

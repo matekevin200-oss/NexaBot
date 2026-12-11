@@ -54,7 +54,10 @@ test('web support AI keeps the conversation private, replies to its question, an
       [true,'Which input is selected in Voice & Video settings?'],
       [false,'The laptop microphone is selected.']
     ]);
-    throw new Error('Provider unreachable');
+    if (calls.mock.callCount()===1) {
+      throw Object.assign(new Error('Provider rate limit'),{providerStatus:429,providerCode:'rate_limit_exceeded',retryAfter:35});
+    }
+    throw Object.assign(new Error('Provider quota exhausted'),{providerStatus:429,providerCode:'insufficient_quota'});
   });
   assert.equal(ai.offered('technical','normal'), true);
   assert.equal(ai.offered('billing','normal'), false);
@@ -69,6 +72,13 @@ test('web support AI keeps the conversation private, replies to its question, an
   assert.deepEqual(first,[{content:'Which input is selected in Voice & Video settings?'}]);
   await db.exec("INSERT INTO nexabot_web_support_messages(ticket_id,author_id,source,content) VALUES (1,'requester','web','The laptop microphone is selected.')");
   await ai.tick();
+  assert.deepEqual((await db.query("SELECT ai_retry_attempts,ai_retry_at>NOW() AS waiting FROM nexabot_web_support_tickets WHERE id=1")).rows[0],
+    {ai_retry_attempts:1,waiting:true});
+  await ai.tick();
+  assert.equal(calls.mock.callCount(),2);
+  await db.query("UPDATE nexabot_web_support_tickets SET ai_retry_at=NOW() WHERE id=1");
+  await ai.tick();
+  assert.equal(calls.mock.callCount(),3);
   assert.equal((await db.query("SELECT ai_state FROM nexabot_web_support_tickets WHERE id=1")).rows[0].ai_state,'active');
   assert.match((await db.query("SELECT content FROM nexabot_web_support_messages WHERE author_id='nexa-ai' ORDER BY id DESC LIMIT 1")).rows[0].content,/temporarily unavailable/);
   calls.mock.mockImplementation(async () => {
