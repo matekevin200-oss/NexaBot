@@ -1,5 +1,5 @@
 const crypto=require('node:crypto');
-const { ActionRowBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, LabelBuilder, CheckboxBuilder, TextInputBuilder, TextInputStyle, MessageFlags, StringSelectMenuBuilder, SlashCommandBuilder, ChannelType } = require('discord.js');
+const { ActionRowBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, LabelBuilder, TextInputBuilder, TextInputStyle, MessageFlags, StringSelectMenuBuilder, SlashCommandBuilder, ChannelType } = require('discord.js');
 const config = require('./config');
 const { getGuildConfig, setGuildConfig, isBotOwner, moduleEnabled } = config;
 const { baseEmbed, isStaff, safeChannelName } = require('./utils');
@@ -7,6 +7,7 @@ const { saveTranscript } = require('./transcripts');
 const { recordAudit } = require('./telemetry');
 const { SUPPORT_GUILD_ID } = require('./constants');
 const { ticketOptions, priorityValue } = require('./workflow-options');
+const { selectedProvider, providerName } = require('./ticket-ai-provider');
 const { ticketManagement,ticketControls } = require('./panels');
 const PRIORITIES = new Set(['low', 'normal', 'high', 'urgent']);
 async function query(sql, values) {
@@ -69,15 +70,16 @@ function ticketOpeningModal(type,mode,policy,language='hu',offerAi=false) {
   const hu=language==='hu';
   const id=`ticket_open:${type}:${mode}`,title=hu?'NEXA • Új ügy':'NEXA • New case';
   const question=hu?'Miben segíthetünk?':'How can we help?';
-  if(!offerAi)return form(id,title,[{id:'content',label:question,paragraph:true,max:3000}]);
-  const provider=require('./ticket-ai-provider').providerName() || (hu?'az AI-szolgáltató':'the AI provider');
-  return new ModalBuilder().setCustomId(id).setTitle(title).addLabelComponents(
-    new LabelBuilder().setLabel(question).setTextInputComponent(new TextInputBuilder().setCustomId('content')
-      .setStyle(TextInputStyle.Paragraph).setMinLength(5).setMaxLength(3000).setRequired(true)),
-    new LabelBuilder().setLabel(hu?'Válaszoljon először a NEXA AI':'Get an answer from NEXA AI first')
-      .setDescription(hu?'A nyitó kérdést és a későbbi üzeneteket ez dolgozza fel: '+provider+'.'
-        :'Send the opening question and follow-up messages to '+provider+'.')
-      .setCheckboxComponent(new CheckboxBuilder().setCustomId('ai_consent').setDefault(false))
+  const provider=offerAi?selectedProvider():null;
+  if(!provider)return form(id,title,[{id:'content',label:question,paragraph:true,max:3000}]);
+  const name=providerName();
+  // Only forms that showed the current provider may start AI on submission.
+  return new ModalBuilder().setCustomId(id+':'+provider).setTitle(title).addLabelComponents(
+    new LabelBuilder().setLabel(question)
+      .setDescription(hu?'A NEXA AI válaszol először. A kérdést és a folytatást a '+name+' dolgozza fel.'
+        :'NEXA AI replies first. '+name+' processes your question and follow-up messages.')
+      .setTextInputComponent(new TextInputBuilder().setCustomId('content')
+        .setStyle(TextInputStyle.Paragraph).setMinLength(5).setMaxLength(3000).setRequired(true))
   );
 }
 
@@ -125,7 +127,7 @@ async function handleTicketOperations(interaction, createTicket) {
     }
     return true;
   }
-  const opening = id.match(/^ticket_open:([a-z][a-z0-9_-]{0,31}):(gateway|guild)$/);
+  const opening = id.match(/^ticket_open:([a-z][a-z0-9_-]{0,31}):(gateway|guild)(?::(openai|gemini))?$/);
   if (opening) {
     const content=interaction.fields.getTextInputValue('content').trim();
     const submitConfig=getGuildConfig(interaction.guildId),submitPolicy=ticketOptions(submitConfig.tickets);
@@ -137,7 +139,8 @@ async function handleTicketOperations(interaction, createTicket) {
     if (content.length < 5 || !panelAllowsType(submitConfig, interaction, opening[1], opening[2])) {
       await interaction.reply({ content: hu ? 'Az ügytípus nem érhető el, vagy túl rövid a leírás.' : 'The category is unavailable or the description is too short.', flags: MessageFlags.Ephemeral }); return true;
     }
-    const aiConsent=interaction.fields.fields?.has('ai_consent') && interaction.fields.getCheckbox('ai_consent')===true;
+    const aiConsent=opening[3] ? opening[3]===selectedProvider()
+      : Boolean(interaction.fields.fields?.has('ai_consent') && interaction.fields.getCheckbox('ai_consent')===true);
     await createTicket(interaction, opening[1], [{ name: hu ? 'Ügy típusa' : 'Category', value: subject }, { name: hu ? 'Leírás' : 'Description', value: content.slice(0, 1000) }], { supportGateway: opening[2] === 'gateway', aiConsent, metadata: { subject, content, priority, extra } });
     return true;
   }

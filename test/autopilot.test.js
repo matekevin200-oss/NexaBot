@@ -145,24 +145,37 @@ test('Autopilot limits context, scopes draft access, and uses approved active kn
   assert.equal(automatedCalls,1);
 
   const {ticketOpeningModal,handleTicketOperations}=require('../src/ticket-operations');
-  const modal=ticketOpeningModal('support','guild',{},'hu',true).toJSON();
-  assert.equal(modal.components[1].component.custom_id,'ai_consent');
-  assert.equal(modal.components[1].component.default,false);
+  const modal=ticketOpeningModal('support','gateway',{},'hu',true).toJSON();
+  assert.equal(modal.custom_id,'ticket_open:support:gateway:openai');
+  assert.equal(modal.components.length,1);
+  assert.equal(modal.components[0].component.custom_id,'content');
+  assert.match(modal.components[0].description,/NEXA AI válaszol először.*OpenAI/);
   const openingQuestion='Részletes előzmények. '.repeat(60)+'Mi a módja annak, hogy átállítsam az opciót?';
   let openingOptions;
   const supportGuild=require('../src/constants').SUPPORT_GUILD_ID;
   const supportConfig=config.getGuildConfig(supportGuild);
   await config.setGuildConfig(supportGuild,{...supportConfig,modules:{...supportConfig.modules,tickets:true}});
-  await handleTicketOperations({customId:'ticket_open:support:gateway',guildId:supportGuild,guild,
-    fields:{fields:new Map([['ai_consent',true]]),getTextInputValue:()=>openingQuestion,getCheckbox:()=>true}},
-    async (_interaction,_type,_details,options)=>{openingOptions=options;});
-  assert.equal(openingOptions.aiConsent,true);
+  const submitOpening=async (customId,fields={})=>{
+    await handleTicketOperations({customId,guildId:supportGuild,guild,
+      fields:{getTextInputValue:()=>openingQuestion,...fields}},
+      async (_interaction,_type,_details,options)=>{openingOptions=options;});
+    return openingOptions;
+  };
+  assert.equal((await submitOpening('ticket_open:support:gateway')).aiConsent,false);
+  assert.equal((await submitOpening('ticket_open:support:gateway:gemini')).aiConsent,false);
+  const oldFields={fields:new Map([['ai_consent',false]]),getCheckbox:()=>false};
+  assert.equal((await submitOpening('ticket_open:support:gateway',oldFields)).aiConsent,false);
+  assert.equal((await submitOpening('ticket_open:support:gateway',{...oldFields,getCheckbox:()=>true})).aiConsent,true);
+  assert.equal((await submitOpening(modal.custom_id)).aiConsent,true);
   assert.equal(openingOptions.metadata.content,openingQuestion);
   await db.query("DELETE FROM nexabot_autopilot_sessions WHERE ticket_id=1");
-  await db.query("UPDATE nexabot_tickets SET form_data=$1,agent_role_ids=$2 WHERE id=1",[{content:openingQuestion},JSON.stringify([staff])]);
+  await db.query("UPDATE nexabot_tickets SET form_data=$1,agent_role_ids=$2 WHERE id=1",[openingOptions.metadata,JSON.stringify([staff])]);
   const opened=(await db.query('SELECT * FROM nexabot_tickets WHERE id=1')).rows[0];
-  assert.equal(await automatic.start(guildId,opened,true),true);
-  assert.equal(await automatic.start(guildId,opened,true),false);
+  assert.equal(await automatic.start(guildId,opened,openingOptions.aiConsent),true);
+  assert.equal(await automatic.start(guildId,opened,openingOptions.aiConsent),false);
+  await automatic.announceOpen(channel,opened,[staff],{started:true});
+  assert.deepEqual(sent.at(-1).allowedMentions.roles,[staff]);
+  assert.deepEqual(sent.at(-1).components[0].toJSON().components.map(button=>button.custom_id),['ticket-ai:stop']);
   await automatic.tick(client);
   assert.equal(questions.at(-1),openingQuestion,'opening description alone is sent to the AI after consent');
   const aiReply=sent.at(-1);
@@ -271,7 +284,9 @@ test('Autopilot limits context, scopes draft access, and uses approved active kn
   const provider=require('../src/ticket-ai-provider');
   assert.equal(provider.providerName(),'Google Gemini');
   const geminiModal=ticketOpeningModal('support','guild',{},'hu',true).toJSON();
-  assert.match(geminiModal.components[1].description,/Google Gemini/);
+  assert.equal(geminiModal.custom_id,'ticket_open:support:guild:gemini');
+  assert.equal(geminiModal.components.length,1);
+  assert.match(geminiModal.components[0].description,/Google Gemini/);
 
   const geminiInputs=[];
   modelFetch.mock.mockImplementation(async (url, request) => {
