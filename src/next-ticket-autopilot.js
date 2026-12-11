@@ -1,5 +1,5 @@
 const crypto = require('node:crypto');
-const { ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags, PermissionFlagsBits } = require('discord.js');
+const { ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelType, MessageFlags, PermissionFlagsBits } = require('discord.js');
 const core = require('./platform-core');
 const config = require('./config');
 const { findKnowledge, redact } = require('./next-autopilot');
@@ -178,8 +178,8 @@ function clarification(language) {
 }
 
 function unavailable(language) {
-  return { language, notice:language==='en'?'The AI is temporarily unavailable. You can try another message later or request a human agent below.':
-    'Az AI átmenetileg nem elérhető. Később újra írhatsz, vagy alább kérhetsz emberi ügyintézőt.' };
+  return { language, notice:language==='en'?'AI is temporarily unavailable.':
+    'Az AI átmenetileg nem elérhető.' };
 }
 
 function restricted(content) { return SENSITIVE.test(content) || ASK_HUMAN.test(content); }
@@ -224,6 +224,26 @@ async function answerQuestion(guildId, category, rows, language = languageFor(gu
   return {language:locale,answer:approved.answer,articleId:article.id};
 }
 
+async function publicChannelAnswer(guild, task, language) {
+  const opening = String(task.form_data?.content || '');
+  const hu = /(?:mit lehet|mit tudok|miket lehet)\s+.{0,30}(?:szerveren|itt csin[áa]lni)/iu.test(opening);
+  const en = /(?:what (?:can|could) (?:I|we) do|what is there to do).{0,35}(?:here|server)/iu.test(opening);
+  if (!task.opening_pending || (!hu && !en) || restricted(opening) || !guild.roles?.everyone || !guild.channels?.cache) return null;
+  const member = await guild.members.fetch({ user:task.owner_id,force:true }).catch(() => null);
+  if (!member) return null;
+  const visible = [...guild.channels.cache.values()].filter(channel =>
+    channel.id!==task.channel_id && [ChannelType.GuildText,ChannelType.GuildVoice].includes(channel.type) &&
+    !channel.nsfw && !/^nexabot/i.test(channel.topic || '') &&
+    channel.permissionsFor(guild.roles.everyone)?.has(PermissionFlagsBits.ViewChannel) &&
+    channel.permissionsFor(member)?.has(PermissionFlagsBits.ViewChannel)
+  ).sort((a,b) => a.rawPosition-b.rawPosition).slice(0,5);
+  if (!visible.length) return null;
+  const links = visible.map(channel => '<#'+channel.id+'>').join(', ');
+  return { language:hu?'hu':en?'en':language, answer:hu
+    ? 'Ezekben a nyilvános csatornákban elindulhatsz: '+links
+    : 'You can start by exploring these public channels: '+links };
+}
+
 async function run(client, claim) {
   const task = (await core.query(`SELECT t.*,s.consent_at,s.pending_id,s.responses,s.opening_pending FROM nexabot_tickets t
     JOIN nexabot_autopilot_sessions s ON s.ticket_id=t.id AND s.guild_id=t.guild_id
@@ -240,6 +260,7 @@ async function run(client, claim) {
     await require('./telemetry').recordError(error, { guildId: guild.id, command: 'ticket_ai_provider' });
     decision = unavailable(languageFor(guild.id));
   }
+  if (decision.notice) decision = await publicChannelAnswer(guild,task,decision.language).catch(() => null) || decision;
   let channel;
   try {
     channel = await guild.channels.fetch(task.channel_id);

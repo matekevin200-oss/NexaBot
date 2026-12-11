@@ -200,4 +200,36 @@ test('Autopilot limits context, scopes draft access, and uses approved active kn
   assert.equal((await automatic.reviewState(guildId,1)).status,'active');
   assert.deepEqual(sent.at(-1).components[0].toJSON().components.map(button=>button.custom_id),['ticket-ai:stop']);
 
+  guild.roles.everyone={id:guildId};
+  const publicId='633456789012345678',privateId='733456789012345678';
+  const publicChannel={id:publicId,type:0,rawPosition:1,permissionsFor:()=>({has:()=>true})};
+  const privateChannel={id:privateId,type:0,rawPosition:2,permissionsFor:role=>({has:()=>role.id!==guildId})};
+  guild.channels.cache=new Map([[publicId,publicChannel],[privateId,privateChannel]]);
+  await db.query("DELETE FROM nexabot_autopilot_sessions WHERE ticket_id=1");
+  await db.query("UPDATE nexabot_tickets SET form_data=$1 WHERE id=1",[{content:'Mit lehet a szerveren csinálni?'}]);
+  assert.equal(await automatic.start(guildId,opened,true),true);
+  await automatic.tick(client);
+  assert.match(sent.at(-1).content,new RegExp(publicId));
+  assert.doesNotMatch(sent.at(-1).content,new RegExp(privateId));
+  assert.equal((await automatic.reviewState(guildId,1)).status,'active');
+});
+
+
+test('Gaming Community tickets open with a compact card and keep the controls', () => {
+  const { ActionRowBuilder,ButtonBuilder,ButtonStyle,MessageFlags } = require('discord.js');
+  const claimant = new ButtonBuilder().setCustomId('ticket_claim').setLabel('Felvétel').setStyle(ButtonStyle.Primary);
+  const controls = [new ActionRowBuilder().addComponents(claimant)];
+  const guild = { id:'1461695326409719966',name:'Gaming Community',preferredLocale:'hu' };
+  const rendered = require('../src/next-design').ticket({
+    id:92,owner_id:'1221443482829193270',subject:'Általános segítségkérés',category:'support',
+    status:'closed',priority:'normal',form_data:{content:'Mit lehet a szerveren csinálni?'}
+  },guild,controls);
+  assert.equal(rendered.flags,MessageFlags.IsComponentsV2);
+  const card = rendered.components[0].toJSON();
+  assert.equal(card.components.length,2);
+  assert.match(card.components[0].content,/NX-92.*Általános segítségkérés/);
+  assert.match(card.components[0].content,/Mit lehet a szerveren csinálni\?/);
+  assert.doesNotMatch(card.components[0].content,/Ügyfélprofil|Ügyintézési|1221443482829193270/i);
+  assert.equal(card.components[1].components[0].disabled,true);
+  assert.deepEqual(rendered.allowedMentions,{parse:[]});
 });

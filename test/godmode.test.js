@@ -3,7 +3,7 @@
 const assert=require('node:assert/strict');
 const {test}=require('node:test');
 const {PGlite}=require('@electric-sql/pglite');
-const {ChannelType}=require('discord.js');
+const {ChannelType,PermissionsBitField}=require('discord.js');
 const config=require('../src/config');
 const godmode=require('../src/next-godmode');
 
@@ -32,12 +32,18 @@ test('Godmode proposes a bounded blueprint and rolls back only unchanged, empty 
   ]};
   assert.throws(()=>godmode.blueprint({...structure,categories:[{...structure.categories[0],audience:'Unknown'}]}),{status:400});
   assert.throws(()=>godmode.blueprint({...structure,roles:['@everyone']}),{status:400});
+  let proposedEdits;
   t.mock.method(globalThis,'fetch',async(_url,request)=>{
     const data=JSON.parse(request.body);
     let response=structure;
     if (data.text.format.name==='nexa_godmode_topic') {
       assert.deepEqual(JSON.parse(data.input).context,{channelName:'tájékoztató'});
       response={explanation:'Tisztább témaleírás',topic:'Hírek és közlemények'};
+    } else if(data.text.format.name==='nexa_godmode_edits') {
+      const input=JSON.parse(data.input);
+      assert.equal(input.context.accessRole.name,'Játékos');
+      assert.equal(input.context.resources.length,3);
+      response={explanation:'Átnevezés, elhelyezés és hozzáférés',edits:proposedEdits};
     } else assert.equal(data.text.format.name,'nexa_godmode_structure');
     return new Response(JSON.stringify({status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify(response)}]}]}));
   });
@@ -121,4 +127,52 @@ test('Godmode proposes a bounded blueprint and rolls back only unchanged, empty 
   assert.equal((await godmode.undo(guild,actor,edit.id,true)).remaining,0);
   assert.equal(existing.topic,'Régi téma');
   assert.equal(channels.size,1);
+
+  const memberRole={id:String(next++),name:'Játékos',guild,editable:true,permissions:new PermissionsBitField(),
+    async setName(name){this.name=name;},
+    async setPermissions(bits){this.permissions=new PermissionsBitField(bits);}
+  };
+  roles.set(memberRole.id,memberRole);
+  const category={id:String(next++),name:'Közösség',guildId,type:ChannelType.GuildCategory,permissionsFor:existing.permissionsFor};
+  channels.set(category.id,category);
+  existing.parentId=null;
+  existing.permissionOverwrites={cache:new Map(),async delete(role){ this.cache.delete(role.id); },async edit(role,patch){
+    const row=this.cache.get(role.id)||{allow:new PermissionsBitField(),deny:new PermissionsBitField()};
+    for (const [permission,value] of Object.entries(patch)) {
+      row.allow.remove(permission);
+      row.deny.remove(permission);
+      if (value!==null) (value?row.allow:row.deny).add(permission);
+    }
+    this.cache.set(role.id,row);
+  }};
+  existing.setParent=async function(id,options){assert.equal(options.lockPermissions,false);this.parentId=id;};
+  existing.setName=async function(name){this.name=name;};
+  proposedEdits=[
+    {id:existing.id,field:'name',value:'hírek'},
+    {id:existing.id,field:'parent',value:category.id},
+    {id:existing.id,field:'view',value:'allow'},
+    {id:memberRole.id,field:'name',value:'Közösségi tag'},
+    {id:memberRole.id,field:'send',value:'allow'}
+  ];
+  const batchDraft={prompt:'Módosítsd a kijelölt csatornát és rangot.',resourceIds:[existing.id,category.id,memberRole.id].join('\n'),
+    accessRole:memberRole.id,consent:true,requestKey:'edit-batch'};
+  const batch = await godmode.propose(guild,actor,batchDraft);
+  assert.equal(existing.name,'tájékoztató');
+  assert.deepEqual(await godmode.check(guild,actor,batch.id),[]);
+  await godmode.apply(guild,actor,batch.id,true);
+  assert.equal(existing.name,'hírek');
+  assert.equal(existing.parentId,category.id);
+  assert.equal(existing.permissionOverwrites.cache.get(memberRole.id).allow.has('ViewChannel'),true);
+  assert.equal(memberRole.name,'Közösségi tag');
+  assert.equal(memberRole.permissions.has('SendMessages'),true);
+  memberRole.permissions.add('AttachFiles');
+  assert.equal((await godmode.undo(guild,actor,batch.id,true)).remaining,0);
+  assert.deepEqual([existing.name,existing.parentId,memberRole.name],['tájékoztató',null,'Játékos']);
+  assert.equal(existing.permissionOverwrites.cache.has(memberRole.id),false);
+  assert.equal(memberRole.permissions.has('SendMessages'),false);
+  assert.equal(memberRole.permissions.has('AttachFiles'),true);
+
+  assert.equal((await godmode.audit(guild,actor)).administratorCount,0);
+  proposedEdits=[{id:'333456789012345678',field:'name',value:'unexpected'}];
+  await assert.rejects(godmode.propose(guild,actor,{...batchDraft,requestKey:'bad-target'}),{status:400});
 });

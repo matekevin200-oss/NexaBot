@@ -2,6 +2,7 @@ const { ChannelType, PermissionFlagsBits:P } = require('discord.js');
 const core = require('./platform-core');
 const config = require('./config');
 const { requestPlan } = require('./next-intelligence');
+const editor=require('./next-godmode-edits');
 
 const text = { type:'string' };
 const object = properties => ({type:'object',additionalProperties:false,required:Object.keys(properties),properties});
@@ -83,14 +84,16 @@ function blueprint(result) {
   return { explanation:clean(result.explanation,900),roles,categories };
 }
 
-async function propose(guild, actor, { prompt, consent, requestKey, channelId }) {
+async function propose(guild, actor, { prompt, consent, requestKey, channelId, resourceIds, accessRole, previousId }) {
   owner(actor);
   if (!process.env.OPENAI_API_KEY) core.fail(503,'AI provider not configured / Az AI-szolgáltató nincs beállítva.');
   if (consent!==true || typeof prompt!=='string' || prompt.trim().length<15 || prompt.length>2000 ||
       /\b(?:sk-|whsec_|mfa\.)[\w-]{8,}|postgres(?:ql)?:\/\//i.test(prompt)) {
     core.fail(400,'Confirm provider consent and describe the server without credentials / Erősítsd meg a továbbítást, és add meg a szervertervet belépési adatok nélkül.');
   }
-  const reservation=await core.reserve(guild.id,actor,requestKey,'godmode',channelId == null ? {prompt} : {prompt,channelId});
+  const selection=resourceIds==null?null:editor.selections(resourceIds,accessRole);
+  const payload=selection?{prompt,selection,...(previousId?{previousId}:{})}:channelId==null?{prompt}:{prompt,channelId};
+  const reservation=await core.reserve(guild.id,actor,requestKey,'godmode',payload);
   if (!reservation.fresh) return reservation.row.result;
   try {
     const quota=await core.query(`INSERT INTO nexabot_intelligence_limits(guild_id,actor_id,attempts) VALUES($1,'godmode',1)
@@ -100,7 +103,11 @@ async function propose(guild, actor, { prompt, consent, requestKey, channelId })
       WHERE nexabot_intelligence_limits.attempts<5 OR nexabot_intelligence_limits.window_start<=NOW()-INTERVAL '1 hour' RETURNING attempts`,[guild.id]);
     if (!quota.rowCount) core.fail(429,'Hourly Godmode planning limit reached / A Godmode óránkénti tervezési kerete elfogyott.');
     let plan;
-    if (channelId == null) {
+    if (selection) {
+      const previous=previousId ? await read(guild,actor,previousId) : null;
+      plan=await editor.propose(guild,selection,prompt,clean,previous?.plan);
+      if (previous) plan.previousId=String(previous.id);
+    } else if (channelId == null) {
       plan=blueprint(await requestPlan({prompt,context:{},schema:SCHEMA,name:'nexa_godmode_structure',instructions:INSTRUCTIONS,maxOutputTokens:3500}));
     } else {
       const channel=await topicChannel(guild,channelId);
@@ -132,6 +139,28 @@ async function list(guild, actor) {
     FROM nexabot_godmode_plans WHERE guild_id=$1 AND actor_id=$2 ORDER BY id DESC LIMIT 10`,[guild.id,actor])).rows;
 }
 
+async function audit(guild,actor) {
+  owner(actor);
+  const [roles,channels,bot]=await Promise.all([guild.roles.fetch(),guild.channels.fetch(),guild.members.fetchMe()]);
+  const roleNames=new Map();
+  const administrators=[];
+  for(const role of roles.values()) {
+    if(role.id===guild.id) continue;
+    if(role.permissions.has(P.Administrator)) administrators.push(role.name);
+    const key=ident(role.name);
+    roleNames.set(key,(roleNames.get(key)||0)+1);
+  }
+  const texts=[...channels.values()].filter(channel=>channel?.type===ChannelType.GuildText &&
+    channel.permissionsFor(bot)?.has(P.ViewChannel));
+  return {
+    administrators:administrators.slice(0,12),
+    administratorCount:administrators.length,
+    duplicateRoles:[...roleNames].filter(([,count])=>count>1).map(([name])=>name).slice(0,12),
+    topicMissing:texts.filter(channel=>!channel.topic?.trim()).length,
+    cannotManage:texts.filter(channel=>!channel.permissionsFor(bot)?.has(P.ManageChannels)).length
+  };
+}
+
 async function current(guild) {
   const [roles,channels,bot]=await Promise.all([guild.roles.fetch(),guild.channels.fetch(),guild.members.fetchMe()]);
   if (!bot.permissions.has([P.ManageRoles,P.ManageChannels])) core.fail(403,'The bot needs Manage Roles and Manage Channels / Rangok és Csatornák kezelése jogosultság szükséges.');
@@ -148,6 +177,7 @@ function conflicts(plan, roles, channels) {
 async function check(guild, actor, id) {
   owner(actor);
   const plan=await read(guild,actor,id);
+  if (plan.plan.edits) return editor.conflicts(guild,plan.plan.edits);
   if (plan.plan.topicEdit) {
     const channel=await topicChannel(guild,plan.plan.topicEdit.channelId);
     return topicConflicts(plan.plan.topicEdit,channel);
@@ -189,7 +219,11 @@ async function apply(guild,actor,id,confirmed) {
 async function applyPlan(guild,actor,id,plan) {
   const edit=plan.topicEdit;
   let channel,roles,channels,bot;
-  if (edit) {
+  if (plan.edits) {
+    if (!plan.edits.length) core.fail(409,'The plan contains guidance only / A terv javaslatokat tartalmaz.');
+    const changed=await editor.conflicts(guild,plan.edits);
+    if (changed.length) core.fail(409,'Resources changed since the preview / Az elemek megváltoztak az előnézet óta: '+changed.join(', '));
+  } else if (edit) {
     channel=await topicChannel(guild,edit.channelId);
     if (topicConflicts(edit,channel).length) core.fail(409,'Channel changed after the preview / A csatorna az előnézet óta megváltozott.');
   } else {
@@ -206,6 +240,10 @@ async function applyPlan(guild,actor,id,plan) {
     if (edit) {
       await journal(guild.id,id,{kind:'topic',...edit});
       await channel.setTopic(edit.after || null,reason);
+    }
+    for (const item of plan.edits || []) {
+      if (require('./next-power').isPaused()) core.fail(423,'NEXA is paused / A NEXA szünetel.');
+      await editor.change(guild,item,reason,false,() => journal(guild.id,id,{kind:'resourceEdit',...item}));
     }
     for (const name of plan.roles) {
       const role=await guild.roles.create({name,permissions:[],mentionable:false,hoist:false,reason});
@@ -231,7 +269,7 @@ async function applyPlan(guild,actor,id,plan) {
     await core.audit('godmode_plan_applied',{guildId:guild.id,actorId:actor,targetId:String(id)});
     return {saved:true};
   } catch (error) {
-    await core.query("UPDATE nexabot_godmode_plans SET status='incomplete',error=$3,updated_at=NOW() WHERE id=$1 AND guild_id=$2 AND status='applying'",[id,guild.id,edit?'topic_edit_interrupted':'creation_interrupted']).catch(()=>null);
+    await core.query("UPDATE nexabot_godmode_plans SET status='incomplete',error=$3,updated_at=NOW() WHERE id=$1 AND guild_id=$2 AND status='applying'",[id,guild.id,edit||plan.edits?'resource_edit_interrupted':'creation_interrupted']).catch(()=>null);
     await require('./telemetry').recordError(error,{guildId:guild.id,command:'godmode_apply'});
     core.fail(503,'Plan interrupted. Review the Discord changes before retrying / A végrehajtás megszakadt. Új próbálkozás előtt ellenőrizd a Discord-változásokat.');
   }
@@ -244,7 +282,7 @@ async function undo(guild,actor,id,confirmed) {
   if (row.plan.topicEdit) {
     return withTopicLease(guild.id,row.plan.topicEdit,() => undoPlan(guild,actor,id));
   }
-  await current(guild);
+  if (!row.plan.edits) await current(guild);
   return undoPlan(guild,actor,id);
 }
 
@@ -255,7 +293,10 @@ async function undoPlan(guild,actor,id) {
   const remaining=[];
   for(const item of [...claimed.rows[0].resources].reverse()) {
     try {
-      if (item.kind==='topic') {
+      if (item.kind==='resourceEdit') {
+        if (require('./next-power').isPaused()) core.fail(423,'NEXA is paused / A NEXA szünetel.');
+        await editor.change(guild,item,'NEXA Godmode rollback #'+id,true);
+      } else if (item.kind==='topic') {
         const channel=await topicChannel(guild,item.channelId);
         const topic=channel.topic || '';
         if (topic===item.before) continue;
@@ -295,4 +336,4 @@ async function recover() {
     error='operation_interrupted',updated_at=NOW() WHERE status IN ('applying','undoing') AND updated_at<NOW()-INTERVAL '20 minutes'`);
 }
 
-module.exports={ recover,blueprint,propose,list,check,apply,undo };
+module.exports={ audit,recover,blueprint,propose,list,check,apply,undo };

@@ -121,4 +121,13 @@ ALTER TABLE nexabot_autopilot_sessions ADD COLUMN IF NOT EXISTS opening_pending 
 CREATE INDEX IF NOT EXISTS nexabot_autopilot_opening ON nexabot_autopilot_sessions(consent_at,ticket_id)
   WHERE status='active' AND opening_pending;
 INSERT INTO nexabot_schema_migrations(version,name) VALUES(40,'nexa_ticket_opening_question') ON CONFLICT DO NOTHING;
+ALTER TABLE nexabot_genesis_goals ADD COLUMN IF NOT EXISTS auto_mode TEXT NOT NULL DEFAULT 'off';
+ALTER TABLE nexabot_genesis_goals ADD COLUMN IF NOT EXISTS auto_state TEXT NOT NULL DEFAULT 'idle';
+ALTER TABLE nexabot_genesis_goals ADD COLUMN IF NOT EXISTS auto_bounds JSONB;
+ALTER TABLE nexabot_genesis_goals ADD COLUMN IF NOT EXISTS auto_plan_id BIGINT;
+ALTER TABLE nexabot_genesis_goals ADD COLUMN IF NOT EXISTS trial_of BIGINT REFERENCES nexabot_genesis_goals(plan_id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS nexabot_genesis_automation_due ON nexabot_genesis_goals(next_at,plan_id)
+  WHERE auto_state IN ('queued','rollback');
+INSERT INTO nexabot_schema_migrations(version,name) VALUES(41,'nexa_genesis_automation') ON CONFLICT DO NOTHING;
+
 `;
