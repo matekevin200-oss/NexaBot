@@ -1,0 +1,198 @@
+const {randomUUID}=require('node:crypto');
+const {ChannelType,PermissionFlagsBits:P}=require('discord.js');
+const {getGuildConfig}=require('./config');
+const {query}=require('./platform-core');
+const {redact}=require('./next-autopilot');
+
+const PAGE=40;
+const CHANNEL_WORD=/^(?:bejelentes|kiiras|kozlemeny|szabalyzat|szabaly|hirek|announcement|rules|news|updates?|vip|premium|informacio|info|tajekoztato|szerverinfo)(?:ok|ek|ak|k|s|i)?$/;
+const STOP_WORDS=new Set('hogy hogyan szeretnek szeretne tudok tudom mikent melyik mit lehet miert vot csak meg vagy van ezt azt azon ebben getter nalam nekem akkor kulon nagyon lenne kerlek mondd nekunk szerver szerveren discon discord discoron nem ezt azt the and are can could have would what where how this that there about which'.split(' '));
+const recentFetch=new Map();
+
+function normalized(value) {
+  return String(value||'').normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+}
+
+function terms(value) {
+  return [...new Set(normalized(value).split(' ').filter(token=>token.length>=3&&!STOP_WORDS.has(token)&&token!=='redacted'))].slice(-28);
+}
+
+function publicSource(channel,settings) {
+  const guild=channel?.guild;
+  if (!guild?.roles?.everyone || ![ChannelType.GuildText,ChannelType.GuildAnnouncement].includes(channel.type) ||
+      channel.nsfw || channel.parent?.nsfw || /^nexabot-(?:ticket|web-support)\|/i.test(channel.topic||'')) return false;
+  const everyone=channel.permissionsFor?.(guild.roles.everyone);
+  if (!everyone?.has([P.ViewChannel,P.ReadMessageHistory])) return false;
+  const config=settings||getGuildConfig(guild.id);
+  return channel.type===ChannelType.GuildAnnouncement || config.channels.announcements===channel.id ||
+    config.branding.announcementAutoChannels.includes(channel.id) ||
+    normalized(channel.name).split(' ').some(word=>CHANNEL_WORD.test(word));
+}
+
+function componentText(components,depth=0) {
+  if (depth>=4) return [];
+  return (components||[]).flatMap(item=>{
+    const value=item?.toJSON?.()||item;
+    return [
+      ...(value?.type===10 && typeof value.content==='string'?[value.content]:[]),
+      ...componentText(value?.components,depth+1)
+    ];
+  });
+}
+
+function document(message,channel=message?.channel) {
+  if (!message?.author || message.partial || message.system || message.channelId && message.channelId!==channel.id) return null;
+  const guild=channel.guild;
+  const author=message.author;
+  const readOnly=!channel.permissionsFor(guild.roles.everyone)?.has(P.SendMessages);
+  const publisher=author.id===guild.ownerId || author.id===guild.client?.user?.id ||
+    message.member?.permissions?.any?.([P.Administrator,P.ManageGuild,P.ManageMessages,P.ManageChannels]);
+  if (!readOnly && !publisher) return null;
+  const content=redact([
+    message.content,
+    ...(message.embeds||[]).flatMap(embed=>[embed.title,embed.description,...(embed.fields||[]).flatMap(field=>[field.name,field.value])]),
+    ...componentText(message.components)
+  ].filter(Boolean).join('\n'),2500).replace(
+    /(?:mfa\.[\w-]{20,}|[\w-]{20,}\.[\w-]{6}\.[\w-]{20,}|@everyone|@here)/gi,'[redacted]'
+  ).trim();
+  if (content.length<12 || !/^\d{16,22}$/.test(message.id)) return null;
+  return {guild_id:guild.id,channel_id:channel.id,message_id:message.id,content,
+    search_text:normalized(channel.name+' '+content),source_revision:message.editedTimestamp||message.createdTimestamp,
+    posted_at:new Date(message.createdTimestamp).toISOString()};
+}
+
+async function save(rows) {
+  if (!rows.length) return;
+  await query("INSERT INTO nexabot_ticket_announcements(guild_id,channel_id,message_id,content,search_text,source_revision,posted_at) "+
+    "SELECT guild_id,channel_id,message_id,content,search_text,source_revision,posted_at FROM jsonb_to_recordset($1::jsonb) "+
+    "AS input(guild_id text,channel_id text,message_id text,content text,search_text text,source_revision bigint,posted_at timestamptz) "+
+    "ON CONFLICT(guild_id,message_id) DO UPDATE SET content=EXCLUDED.content,search_text=EXCLUDED.search_text,source_revision=EXCLUDED.source_revision "+
+    "WHERE EXCLUDED.source_revision>=nexabot_ticket_announcements.source_revision",[JSON.stringify(rows)]);
+}
+
+async function forget(guildId,ids) {
+  await query('DELETE FROM nexabot_ticket_announcements WHERE guild_id=$1 AND message_id=ANY($2::text[])',
+    [guildId,Array.isArray(ids)?ids:[ids]]);
+}
+
+async function capture(message) {
+  const channel=message.channel;
+  if (!publicSource(channel)) return;
+  const item=document(message,channel);
+  if (item) await save([item]);
+  else if (!message.partial && message.editedTimestamp) await forget(channel.guild.id,message.id);
+}
+
+async function forgetChannel(guildId,channelId) {
+  await query("WITH removed AS (DELETE FROM nexabot_ticket_announcement_scans WHERE guild_id=$1 AND channel_id=$2) "+
+    "DELETE FROM nexabot_ticket_announcements WHERE guild_id=$1 AND channel_id=$2",[guildId,channelId]);
+}
+
+function memberCanRead(channel,member) {
+  return member && channel.permissionsFor?.(member)?.has([P.ViewChannel,P.ReadMessageHistory]);
+}
+
+function sourceChannels(guild) {
+  const settings=getGuildConfig(guild.id);
+  return [...(guild.channels?.cache?.values()||[])].filter(ch=>publicSource(ch,settings));
+}
+
+async function backfill(channel,before) {
+  const result=await channel.messages.fetch({limit:PAGE,cache:false,...(before?{before}:{})});
+  const messages=[...result.values()];
+  await save(messages.map(message=>document(message,channel)).filter(Boolean));
+  const oldest=messages.reduce((min,message)=>!min||BigInt(message.id)<BigInt(min)?message.id:min,null);
+  return {oldest,complete:messages.length<PAGE};
+}
+
+function recentlyScanned(id) {
+  const now=Date.now();
+  if ((recentFetch.get(id)||0)>now) return true;
+  recentFetch.set(id,now+10*60_000);
+  return false;
+}
+
+async function candidates(guildId,channelIds,keys) {
+  return (await query("SELECT entry.message_id,entry.channel_id FROM nexabot_ticket_announcements entry "+
+    "CROSS JOIN LATERAL (SELECT COUNT(*) AS hits FROM unnest($3::text[]) word WHERE strpos(entry.search_text,word)>0) match "+
+    "WHERE guild_id=$1 AND channel_id=ANY($2::text[]) AND match.hits>0 ORDER BY match.hits DESC,posted_at DESC LIMIT 10",
+  [guildId,channelIds,keys])).rows;
+}
+
+async function matching(guild,userId,text) {
+  const keys=terms(text);
+  if (!keys.length || !guild) return [];
+  const sources=sourceChannels(guild);
+  if (!sources.length) return [];
+  const member=await guild.members.fetch({user:userId,force:true}).catch(()=>null);
+  if (!member) return [];
+  const visible=sources.filter(ch=>memberCanRead(ch,member));
+  if (!visible.length) return [];
+  const byId=new Map(visible.map(ch=>[ch.id,ch]));
+  let found=await candidates(guild.id,[...byId.keys()],keys);
+  if (!found.length) {
+    // Serve new tickets while the background scan fills older pages.
+    const likely=visible.filter(ch=>keys.some(key=>normalized(ch.name).includes(key)));
+    const sample=(likely.length?likely:visible).slice(0,2).filter(ch=>!recentlyScanned(ch.id));
+    await Promise.allSettled(sample.map(ch=>backfill(ch,null)));
+    if (sample.length) found=await candidates(guild.id,[...byId.keys()],keys);
+  }
+  const sourcesOut=[];
+  for (const row of found) {
+    const channel=byId.get(row.channel_id);
+    if (!publicSource(channel) || !memberCanRead(channel,member)) continue;
+    try {
+      const current=await channel.messages.fetch({message:row.message_id,force:true,cache:false});
+      const item=document(current,channel);
+      if (!item || !keys.some(key=>item.search_text.includes(key))) continue;
+      sourcesOut.push({id:'discord:'+item.message_id,title:channel.name,answer:item.content,
+        url:'https://discord.com/channels/'+guild.id+'/'+channel.id+'/'+item.message_id});
+      if (sourcesOut.length>=3) break;
+    } catch (error) {
+      if (Number(error.code)===10008) await forget(guild.id,row.message_id);
+    }
+  }
+  return sourcesOut;
+}
+
+let lastDiscovery=0;
+async function tick(client) {
+  const available=[...client.guilds.cache.values()].filter(guild=>guild.available!==false);
+  const byId=new Map(available.flatMap(guild=>sourceChannels(guild)).map(ch=>[ch.id,ch]));
+  if (available.length && Date.now()-lastDiscovery>55_000) {
+    const pairs=[...byId.values()].map(ch=>({guild_id:ch.guild.id,channel_id:ch.id}));
+    await query("INSERT INTO nexabot_ticket_announcement_scans(guild_id,channel_id) "+
+      "SELECT guild_id,channel_id FROM jsonb_to_recordset($1::jsonb) AS channels(guild_id text,channel_id text) "+
+      "ON CONFLICT DO NOTHING",[JSON.stringify(pairs)]);
+    await query("WITH removed AS (DELETE FROM nexabot_ticket_announcement_scans WHERE guild_id=ANY($1::text[]) AND channel_id<>ALL($2::text[])) "+
+      "DELETE FROM nexabot_ticket_announcements WHERE guild_id=ANY($1::text[]) AND channel_id<>ALL($2::text[])",
+    [available.map(guild=>guild.id),[...byId.keys()]]);
+    lastDiscovery=Date.now();
+  }
+  if (!byId.size) return;
+  const token=randomUUID();
+  const claim=(await query("WITH due AS (SELECT guild_id,channel_id FROM nexabot_ticket_announcement_scans "+
+    "WHERE channel_id=ANY($1::text[]) AND next_at<=NOW() AND (lease_until IS NULL OR lease_until<NOW()) "+
+    "ORDER BY next_at,channel_id LIMIT 1 FOR UPDATE SKIP LOCKED) "+
+    "UPDATE nexabot_ticket_announcement_scans s SET lease_token=$2,lease_until=NOW()+INTERVAL '2 minutes' "+
+    "FROM due WHERE s.guild_id=due.guild_id AND s.channel_id=due.channel_id RETURNING s.*",
+  [[...byId.keys()],token])).rows[0];
+  if (!claim) return;
+
+  try {
+    const channel=byId.get(claim.channel_id);
+    if (!publicSource(channel)) return await forgetChannel(claim.guild_id,claim.channel_id);
+    const page=await backfill(channel,claim.complete?null:claim.cursor_id);
+    const complete=claim.complete||page.complete;
+    await query("UPDATE nexabot_ticket_announcement_scans SET cursor_id=$4,complete=$5,lease_token=NULL,lease_until=NULL,"+
+      "next_at=NOW()+CASE WHEN $5 THEN INTERVAL '2 hours' ELSE INTERVAL '20 seconds' END "+
+      "WHERE guild_id=$1 AND channel_id=$2 AND lease_token=$3",
+    [claim.guild_id,claim.channel_id,token,complete?null:page.oldest,complete]);
+  } catch (error) {
+    await query("UPDATE nexabot_ticket_announcement_scans SET lease_token=NULL,lease_until=NULL,next_at=NOW()+INTERVAL '10 minutes' "+
+      "WHERE guild_id=$1 AND channel_id=$2 AND lease_token=$3",[claim.guild_id,claim.channel_id,token]);
+    throw error;
+  }
+}
+
+module.exports={capture,forget,forgetChannel,publicSource,matching,tick};

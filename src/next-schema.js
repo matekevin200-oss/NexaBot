@@ -132,6 +132,24 @@ INSERT INTO nexabot_schema_migrations(version,name) VALUES(41,'nexa_genesis_auto
 ALTER TABLE nexabot_autopilot_sessions ADD COLUMN IF NOT EXISTS retry_at TIMESTAMPTZ;
 ALTER TABLE nexabot_autopilot_sessions ADD COLUMN IF NOT EXISTS retry_attempts INTEGER NOT NULL DEFAULT 0;
 INSERT INTO nexabot_schema_migrations(version,name) VALUES(42,'nexa_ticket_ai_provider_retry') ON CONFLICT DO NOTHING;
+ALTER TABLE nexabot_autopilot_sessions ADD COLUMN IF NOT EXISTS last_reply TEXT;
+CREATE TABLE IF NOT EXISTS nexabot_ticket_announcements (
+  guild_id TEXT NOT NULL,channel_id TEXT NOT NULL,message_id TEXT NOT NULL,content TEXT NOT NULL,
+  search_text TEXT NOT NULL,source_revision BIGINT NOT NULL,posted_at TIMESTAMPTZ NOT NULL,
+  PRIMARY KEY(guild_id,message_id)
+);
+CREATE INDEX IF NOT EXISTS nexabot_ticket_announcements_recent
+  ON nexabot_ticket_announcements(guild_id,posted_at DESC);
+CREATE INDEX IF NOT EXISTS nexabot_ticket_announcements_by_channel
+  ON nexabot_ticket_announcements(guild_id,channel_id);
+CREATE TABLE IF NOT EXISTS nexabot_ticket_announcement_scans (
+  guild_id TEXT NOT NULL,channel_id TEXT NOT NULL,cursor_id TEXT,complete BOOLEAN NOT NULL DEFAULT FALSE,
+  next_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),lease_token UUID,lease_until TIMESTAMPTZ,
+  PRIMARY KEY(guild_id,channel_id)
+);
+CREATE INDEX IF NOT EXISTS nexabot_ticket_announcement_scans_due ON nexabot_ticket_announcement_scans(next_at);
+INSERT INTO nexabot_schema_migrations(version,name) VALUES(43,'nexa_ticket_announcement_context') ON CONFLICT DO NOTHING;
+
 
 
 `;

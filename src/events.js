@@ -172,6 +172,17 @@ function registerEvents(client) {
       await require('./next-ticket-autopilot').enqueue(message.guild.id,message.id);
     }
   });
+  const ticketAnnouncements=require('./ticket-announcements');
+  listen(Events.MessageCreate,message=>ticketAnnouncements.capture(message));
+  listen(Events.MessageUpdate,(_,message)=>ticketAnnouncements.capture(message));
+  listen(Events.MessageDelete,message=>ticketAnnouncements.publicSource(message.channel) &&
+    ticketAnnouncements.forget(message.guildId,message.id));
+  listen(Events.MessageBulkDelete,(messages,channel)=>ticketAnnouncements.publicSource(channel) &&
+    ticketAnnouncements.forget(channel.guildId,[...messages.keys()]));
+  listen(Events.ChannelDelete,channel=>ticketAnnouncements.publicSource(channel) &&
+    ticketAnnouncements.forgetChannel(channel.guildId,channel.id));
+  listen(Events.ChannelUpdate,(before,after)=>ticketAnnouncements.publicSource(before) && !ticketAnnouncements.publicSource(after) &&
+    ticketAnnouncements.forgetChannel(after.guildId,after.id));
   listen(Events.MessageCreate, message=>require('./announcement-art').handleMessage(message));
   listen(Events.MessageCreate, handleMessageXp);
   listen(Events.MessageCreate, handleAfkMessage);

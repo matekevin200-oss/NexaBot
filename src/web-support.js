@@ -192,8 +192,8 @@ async function addWebReply(client, ticket, user, content) {
   }
 }
 
-async function requestWebHuman(client, ticketId, userId, language) {
-  const ticket = await supportAi.requestHuman(ticketId, userId, language);
+async function requestWebHuman(client, ticketId, userId) {
+  const ticket = await supportAi.requestHuman(ticketId, userId);
   if (!ticket) return;
   try {
     const channel = client.channels.cache.get(ticket.channel_id) ||
