@@ -174,6 +174,7 @@ function environmentReadiness(environment = process.env) {
     { key: 'CHRONOGUARD_SIGNING_KEY', label: 'ChronoGuard külön aláírókulcs', ready: String(environment.CHRONOGUARD_SIGNING_KEY || '').length >= 32, required: false },
     { key: 'PUBLIC_URL', label: 'HTTPS publikus cím', ready: /^https:\/\//i.test(publicUrl), required: true },
     { key: 'OPENAI_API_KEY', label: 'Nexa AI API-kulcs', ready: present('OPENAI_API_KEY'), required: false },
+    { key: 'GEMINI_API_KEY', label: 'Gemini ticket AI API-kulcs', ready: present('GEMINI_API_KEY'), required: false },
     { key: 'STRIPE_SECRET_KEY', label: 'Stripe szerveroldali kulcs', ready: /^(?:sk|rk)_(?:test|live)_[A-Za-z0-9]+$/.test(String(environment.STRIPE_SECRET_KEY || '').trim()), required: false },
     { key: 'STRIPE_WEBHOOK_SECRET', label: 'Stripe webhook aláírás', ready: String(environment.STRIPE_WEBHOOK_SECRET || '').startsWith('whsec_'), required: false },
     { key: 'STRIPE_PRICES', label: 'Stripe előfizetések (4 Price ID)', ready: Object.values(paymentReadiness(environment).prices).every(Boolean), required: false },
@@ -4286,11 +4287,12 @@ async function customCommandsPage(guild, session, saved = false) {
 async function webSupportPage(session, notice = '') {
   const en = (session?.language || 'en') !== 'hu';
   const tickets = await listWebTickets(session.user.id);
+  const ticketAiProvider = require('./ticket-ai-provider').providerName();
   const aiOption = webSupportAi.available() ? `<label class="checkbox"><input type="checkbox" name="ai_consent" value="1"> ${en
     ? 'Ask NEXA AI first for technical, bug and general requests'
     : 'Technikai, hibajelentési és általános kérdéssel először a NEXA AI segítségét kérem'}</label><p class="muted">${en
-    ? 'Your question and follow-up messages are processed by the AI provider. You can request a human agent at any time.'
-    : 'A kérdésedet és az utána küldött üzeneteidet az AI-szolgáltató dolgozza fel. Bármikor kérhetsz emberi ügyintézőt.'}</p>` : '';
+    ? 'Your question and follow-up messages are processed by '+ticketAiProvider+'. You can request a human agent at any time.'
+    : 'A kérdésed és a folytatás ide kerül: '+ticketAiProvider+'. Bármikor kérhetsz emberi ügyintézőt.'}</p>` : '';
 
   const statusText = (status) => en ? ({ open: 'OPEN', pending: 'PENDING', closed: 'CLOSED' }[status] || String(status).toUpperCase()) : ({ open: 'NYITOTT', pending: 'VÁRAKOZIK', closed: 'LEZÁRT' }[status] || String(status).toUpperCase());
   const rows = tickets.length ? tickets.map((ticket) => `<a class="record" href="/support/${ticket.id}" style="text-decoration:none"><div><strong>#${ticket.id} • ${escapeHtml(ticket.subject)}</strong><div class="muted">${escapeHtml(ticket.category)} • ${escapeHtml(new Date(ticket.updated_at).toLocaleString(en ? 'en-GB' : 'hu-HU'))}</div></div><span class="badge ${ticket.status === 'open' ? 'ultimate' : ''}">${statusText(ticket.status)}</span></a>`).join('') : `<div class="notice warn">${en ? 'You have no web support tickets yet.' : 'Még nincs webes segítségkérésed.'}</div>`;

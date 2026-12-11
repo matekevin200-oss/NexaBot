@@ -74,7 +74,7 @@ test('Autopilot limits context, scopes draft access, and uses approved active kn
   const questions=[];
   let autoResult={action:'article',language:'hu',articleId:'1',message:''};
   let providerError=null;
-  t.mock.method(globalThis, 'fetch', async (_url, request) => {
+  const modelFetch=t.mock.method(globalThis, 'fetch', async (_url, request) => {
     if(JSON.parse(request.body).text.format.name==='nexa_ticket_auto') {
       automatedCalls++;
       questions.push(JSON.parse(JSON.parse(request.body).input).context.question);
@@ -245,7 +245,7 @@ test('Autopilot limits context, scopes draft access, and uses approved active kn
   await automatic.tick(client);
   assert.equal(automatedCalls,callsBeforeProbe+1);
   const storedProbe=(await db.query("SELECT result FROM nexabot_platform_requests WHERE request_key='ticket-ai-probe:test-provider'")).rows[0].result;
-  assert.deepEqual(storedProbe,{outcome:'failed',status:429,code:'insufficient_quota'});
+  assert.deepEqual(storedProbe,{outcome:'failed',provider:'openai',status:429,code:'insufficient_quota'});
 
   const gamingId='1461695326409719966';
   let edited;
@@ -265,6 +265,50 @@ test('Autopilot limits context, scopes draft access, and uses approved active kn
   assert.deepEqual(sync,{checked:1,failed:0});
   assert.match(edited.components[0].toJSON().components[0].content,/NX-92/);
   assert.match(edited.components[0].toJSON().components[0].content,/Mit lehet a szerveren csinálni/);
+
+  process.env.GEMINI_API_KEY='gemini-test-fixture';
+  t.after(() => delete process.env.GEMINI_API_KEY);
+  const provider=require('../src/ticket-ai-provider');
+  assert.equal(provider.providerName(),'Google Gemini');
+  const geminiModal=ticketOpeningModal('support','guild',{},'hu',true).toJSON();
+  assert.match(geminiModal.components[1].description,/Google Gemini/);
+
+  const geminiInputs=[];
+  modelFetch.mock.mockImplementation(async (url, request) => {
+    assert.equal(url,'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent');
+    assert.equal(request.headers['x-goog-api-key'],'gemini-test-fixture');
+    assert.equal(request.headers.Authorization,undefined);
+    const body=JSON.parse(request.body);
+    assert.equal(body.generationConfig.responseMimeType,'application/json');
+    const schema=body.generationConfig.responseJsonSchema;
+    const {prompt,context}=JSON.parse(body.contents[0].parts[0].text);
+    geminiInputs.push(context);
+    const output=Object.hasOwn(schema.properties,'content')
+      ? {content:'A kérdező hangbeállításokról érdeklődik.',needsHuman:false,reason:'',articleIds:[]}
+      : {action:'guidance',language:'hu',articleId:'',message:'A Hang és videó beállításoknál válaszd ki a mikrofont.'};
+    assert.ok(prompt.length>0);
+    return new Response(JSON.stringify({candidates:[{finishReason:'STOP',content:{parts:[
+      {thought:true,text:'internal reasoning'},
+      {text:JSON.stringify(output)}
+    ]}}]}),{status:200});
+  });
+
+  await db.query("DELETE FROM nexabot_autopilot_sessions WHERE ticket_id=1");
+  const geminiQuestion='Nem működik a mikrofon a Discordban.';
+  await db.query("UPDATE nexabot_tickets SET form_data=$1 WHERE id=1",[{content:geminiQuestion}]);
+  assert.equal(await automatic.start(guildId,opened,true),true);
+  process.env.NEXA_TICKET_AI_PROBE='gemini:synthetic-gemini';
+  await automatic.tick(client);
+  assert.deepEqual(geminiInputs.map(input=>input.question),['Hogyan válthatok mikrofont a Discordban?',geminiQuestion]);
+  assert.match(sent.at(-1).content,/A Hang és videó beállításoknál/);
+  assert.doesNotMatch(sent.at(-1).content,/internal reasoning/);
+  assert.equal((await automatic.reviewState(guildId,1)).status,'active');
+  assert.deepEqual((await db.query("SELECT result FROM nexabot_platform_requests WHERE request_key='ticket-ai-probe:gemini:synthetic-gemini'")).rows[0].result,
+    {outcome:'answered',provider:'gemini',language:'hu'});
+
+  const newDraft=await submit('tickets/1','autopilot-generate',{mode:'summary',consent:'true',requestKey:'copilot-gemini'});
+  assert.match((await autopilot.getDraft(guild,owner,1,newDraft.copilotId)).content,/hangbeállításokról/);
+  assert.equal(geminiInputs[2].messages.some(message=>message.text.includes('STAFF')),false);
 });
 
 
@@ -285,4 +329,37 @@ test('Gaming Community tickets open with a compact card and keep the controls', 
   assert.doesNotMatch(card.components[0].content,/Ügyfélprofil|Ügyintézési|1221443482829193270/i);
   assert.equal(card.components[1].components[0].disabled,true);
   assert.deepEqual(rendered.allowedMentions,{parse:[]});
+});
+
+
+test('Gemini ticket provider handles quota and validates finish reasons without sending errors to another provider', async (t) => {
+  const provider = require('../src/ticket-ai-provider');
+  const options = {prompt:'only a test',context:{},schema:{type:'object'},instructions:'fixture'};
+  process.env.GEMINI_API_KEY='gemini-fixture';
+  process.env.NEXA_TICKET_AI_PROVIDER='gemini';
+  t.after(() => { delete process.env.GEMINI_API_KEY; delete process.env.NEXA_TICKET_AI_PROVIDER; });
+  let response;
+  const fetch=t.mock.method(globalThis,'fetch',async (url) => {
+    assert.match(url,/generativelanguage\.googleapis\.com/);
+    return response;
+  });
+  response=new Response(JSON.stringify({error:{status:'RESOURCE_EXHAUSTED',message:'quota zero, limit: 0'}}),{status:429});
+  await assert.rejects(provider.requestTicketPlan(options),{providerStatus:429,providerCode:'insufficient_quota'});
+  response=new Response(JSON.stringify({error:{status:'RESOURCE_EXHAUSTED',details:[
+    {'@type':'type.googleapis.com/google.rpc.RetryInfo',retryDelay:'34.2s'}
+  ]}}),{status:429});
+  await assert.rejects(provider.requestTicketPlan(options),{providerStatus:429,providerCode:'rate_limit_exceeded',retryAfter:35});
+  response=new Response(JSON.stringify({candidates:[{finishReason:'MAX_TOKENS',content:{parts:[{text:'{}'}]}}]}));
+  await assert.rejects(provider.requestTicketPlan(options),{status:503});
+  assert.equal(fetch.mock.callCount(),3);
+  fetch.mock.mockImplementation(async url => {
+    assert.equal(url,'https://api.openai.com/v1/responses');
+    return new Response(JSON.stringify({status:'completed',output:[{content:[{type:'output_text',text:'{}'}]}]}));
+  });
+  assert.deepEqual(await require('../src/next-intelligence').requestPlan({...options,name:'nexa_configuration_plan'}),{});
+  assert.equal(fetch.mock.callCount(),4);
+  delete process.env.GEMINI_API_KEY;
+  assert.equal(provider.selectedProvider(),null);
+  await assert.rejects(provider.requestTicketPlan(options),{status:503});
+  assert.equal(fetch.mock.callCount(),4);
 });
