@@ -13,9 +13,9 @@ async function query(sql, values) {
   if (!result) throw new Error('A ticketadatbázis nem érhető el. Próbáld újra később.');
   return result;
 }
-async function withTicketLease(scope,action){
+async function withTicketLease(scope,action,busyMessage='A ticket helyreállítása már folyamatban van. Várd meg az eredményt.'){
  const token=crypto.randomUUID(),lock=await query("INSERT INTO nexabot_ticket_open_locks(scope_key,lease_token,expires_at) VALUES($1,$2,NOW()+INTERVAL '5 minutes') ON CONFLICT(scope_key) DO UPDATE SET lease_token=EXCLUDED.lease_token,expires_at=EXCLUDED.expires_at WHERE nexabot_ticket_open_locks.expires_at<NOW() RETURNING scope_key",[scope,token]);
- if(!lock.rowCount)throw new Error('A ticket helyreállítása már folyamatban van. Várd meg az eredményt.');
+ if(!lock.rowCount)throw Object.assign(new Error(busyMessage),{status:409});
  try{return await action();}finally{await query('DELETE FROM nexabot_ticket_open_locks WHERE scope_key=$1 AND lease_token=$2',[scope,token]).catch(()=>null);}
 }
 async function syncGenericTicket(channel,ticket){return withTicketLease('generic-repair:'+ticket.guild_id+':'+ticket.id,async()=>{

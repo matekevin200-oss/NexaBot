@@ -18,6 +18,7 @@ test('Godmode proposes a bounded blueprint and rolls back only unchanged, empty 
     return {...rows,rowCount:rows.rows.length||rows.affectedRows};
   });
   await db.exec(`
+    CREATE TABLE nexabot_ticket_open_locks(scope_key TEXT PRIMARY KEY,lease_token TEXT,expires_at TIMESTAMPTZ);
     CREATE TABLE nexabot_schema_migrations(version INTEGER PRIMARY KEY,name TEXT);
     CREATE TABLE nexabot_public_releases(version TEXT PRIMARY KEY);
     CREATE TABLE nexabot_tickets(id BIGSERIAL PRIMARY KEY);
@@ -32,8 +33,13 @@ test('Godmode proposes a bounded blueprint and rolls back only unchanged, empty 
   assert.throws(()=>godmode.blueprint({...structure,categories:[{...structure.categories[0],audience:'Unknown'}]}),{status:400});
   assert.throws(()=>godmode.blueprint({...structure,roles:['@everyone']}),{status:400});
   t.mock.method(globalThis,'fetch',async(_url,request)=>{
-    assert.equal(JSON.parse(request.body).text.format.name,'nexa_godmode_structure');
-    return new Response(JSON.stringify({status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify(structure)}]}]}));
+    const data=JSON.parse(request.body);
+    let response=structure;
+    if (data.text.format.name==='nexa_godmode_topic') {
+      assert.deepEqual(JSON.parse(data.input).context,{channelName:'tájékoztató'});
+      response={explanation:'Tisztább témaleírás',topic:'Hírek és közlemények'};
+    } else assert.equal(data.text.format.name,'nexa_godmode_structure');
+    return new Response(JSON.stringify({status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify(response)}]}]}));
   });
   const roles=new Map(),channels=new Map();
   let next=323456789012345678n;
@@ -89,4 +95,30 @@ test('Godmode proposes a bounded blueprint and rolls back only unchanged, empty 
   assert.equal((await godmode.undo(guild,actor,id,true)).remaining,0);
   assert.equal(channels.size,0);
   assert.equal(roles.size,0);
+
+  const existing={
+    id:String(next++),guildId,name:'tájékoztató',type:ChannelType.GuildText,topic:'Régi téma',
+    permissionsFor:() => ({has:() => true}), async setTopic(topic) { this.topic=topic; }
+  };
+  channels.set(existing.id,existing);
+  const editDraft={prompt:'Írd át a szöveges csatorna témáját hírekre.',channelId:existing.id,consent:true,requestKey:'topic-edit'};
+  const edit=await godmode.propose(guild,actor,editDraft);
+  assert.deepEqual(await godmode.propose(guild,actor,editDraft),edit);
+  assert.equal(existing.topic,'Régi téma');
+  assert.deepEqual(await godmode.check(guild,actor,edit.id),[]);
+  existing.topic='Külső módosítás';
+  await assert.rejects(godmode.apply(guild,actor,edit.id,true),{status:409});
+  assert.equal(existing.topic,'Külső módosítás');
+  existing.topic='Régi téma';
+  await assert.rejects(godmode.apply(guild,actor,edit.id,false),{status:400});
+  await godmode.apply(guild,actor,edit.id,true);
+  await godmode.apply(guild,actor,edit.id,true);
+  assert.equal(existing.topic,'Hírek és közlemények');
+  existing.topic='Külső módosítás';
+  assert.equal((await godmode.undo(guild,actor,edit.id,true)).remaining,1);
+  assert.equal(existing.topic,'Külső módosítás');
+  existing.topic='Hírek és közlemények';
+  assert.equal((await godmode.undo(guild,actor,edit.id,true)).remaining,0);
+  assert.equal(existing.topic,'Régi téma');
+  assert.equal(channels.size,1);
 });
