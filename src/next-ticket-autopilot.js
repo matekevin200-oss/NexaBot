@@ -153,7 +153,9 @@ async function reviewState(guildId,ticketId) {
 
 async function enqueue(guildId, messageId) {
   if (!enabled(guildId)) return;
-  await core.query(`UPDATE nexabot_autopilot_sessions s SET pending_id=m.id
+  await core.query(`UPDATE nexabot_autopilot_sessions s SET pending_id=m.id,
+    retry_at=CASE WHEN s.opening_pending THEN s.retry_at ELSE NULL END,
+    retry_attempts=CASE WHEN s.opening_pending THEN s.retry_attempts ELSE 0 END
     FROM nexabot_ticket_messages m JOIN nexabot_tickets t ON t.id=m.ticket_id AND t.guild_id=m.guild_id
     WHERE m.guild_id=$1 AND m.discord_message_id=$2 AND t.id=s.ticket_id AND s.guild_id=t.guild_id
     AND m.author_id=t.owner_id AND NOT m.internal AND m.state='sent' AND m.created_at>=s.consent_at
@@ -182,6 +184,35 @@ function unavailable(language) {
     'Az AI átmenetileg nem elérhető.' };
 }
 
+function providerDecision(error, language, attempt) {
+  if (error.approvedAnswer) return error.approvedAnswer;
+  const terminal=['insufficient_quota','billing_hard_limit_reached','invalid_api_key','model_not_found','access_denied'];
+  const transient=error.providerStatus===429 || error.providerStatus>=500 ||
+    ['TimeoutError','AbortError'].includes(error.name) || error.name==='TypeError' && error.message==='fetch failed';
+  if (transient && !terminal.includes(error.providerCode) && attempt<2 && !(error.retryAfter>300)) {
+    return {...unavailable(language),retryIn:Math.max(error.retryAfter || 0,attempt===0?30:90)};
+  }
+  return unavailable(language);
+}
+
+function normalizedQuestion(content) {
+  return String(content).normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+}
+
+async function approvedArticle(guildId,category,article,language,source) {
+  const approved=(await core.query(`SELECT answer FROM nexabot_autopilot_knowledge WHERE id=$1 AND guild_id=$2
+     AND retired_at IS NULL AND (category=$3 OR category='')`,[article.id,guildId,category])).rows[0];
+  if (!approved || SENSITIVE.test(approved.answer) || redact(approved.answer)!==article.answer) return null;
+  return {language,answer:approved.answer,articleId:article.id,source};
+}
+
+async function exactKnowledge(guildId,category,articles,latest,language) {
+  const question=normalizedQuestion(latest);
+  if (!question || question.length<8) return null;
+  const matches=articles.filter(article=>normalizedQuestion(article.title)===question);
+  return matches.length===1 ? approvedArticle(guildId,category,matches[0],language,'knowledge') : null;
+}
+
 function restricted(content) { return SENSITIVE.test(content) || ASK_HUMAN.test(content); }
 
 async function choose(guildId, task) {
@@ -199,29 +230,35 @@ async function answerQuestion(guildId, category, rows, language = languageFor(gu
   if (restricted(latest)) return { language, reason:'sensitive_or_human' };
   const question = redact(latest,3000).trim();
   if (!question || question==='[redacted]') return clarification(language);
+  const lookupQuestion=redact(rows.at(-1).lookupContent ?? question,3000).trim();
   const history = rows.slice(0,-1).filter(item=>!restricted(item.content));
   const messages = history.map(item => item.assistant ? { speaker:'assistant', text:redact(item.content) } : redact(item.content));
   const articles = await findKnowledge(guildId,category,question,{includeUnmatched:true});
-  if (!await quota(guildId,'autopilot-auto',12) || !await quota('global','autopilot-auto',60)) return unavailable(language);
-  const result = await requestPlan({
-    prompt:'Answer the latest question or ask what you need to know about it.',
-    context:{question,messages,articles},schema:SCHEMA,name:'nexa_ticket_auto',instructions:INSTRUCTIONS,maxOutputTokens:3000
-  });
+  if (!await quota(guildId,'autopilot-auto',12) || !await quota('global','autopilot-auto',60)) {
+    return await exactKnowledge(guildId,category,articles,lookupQuestion,language) || unavailable(language);
+  }
+  let result;
+  try {
+    result=await requestPlan({
+      prompt:'Answer the latest question or ask what you need to know about it.',
+      context:{question,messages,articles},schema:SCHEMA,name:'nexa_ticket_auto',instructions:INSTRUCTIONS,maxOutputTokens:3000
+    });
+  } catch (error) {
+    error.approvedAnswer=await exactKnowledge(guildId,category,articles,lookupQuestion,language);
+    throw error;
+  }
   const locale = result?.language==='en'?'en':result?.language==='hu'?'hu':language;
   if (result?.action==='human') return {language:locale,reason:'review_required'};
   if (result?.action==='guidance' || result?.action==='clarify') {
     const message = typeof result.message==='string'?result.message.trim():'';
     if (message && message.length<=1000 && redact(message,1000)===message && !SENSITIVE.test(message)) {
-      return {language:locale,answer:message};
+      return {language:locale,answer:message,source:'ai'};
     }
     return clarification(locale);
   }
   const article = result?.action==='article'?articles.find(item=>item.id===result.articleId):null;
   if (!article) return clarification(locale);
-  const approved = (await core.query(`SELECT answer FROM nexabot_autopilot_knowledge WHERE id=$1 AND guild_id=$2
-     AND retired_at IS NULL AND (category=$3 OR category='')`,[article.id,guildId,category])).rows[0];
-  if (!approved || SENSITIVE.test(approved.answer) || redact(approved.answer)!==article.answer) return clarification(locale);
-  return {language:locale,answer:approved.answer,articleId:article.id};
+  return await approvedArticle(guildId,category,article,locale,'ai') || clarification(locale);
 }
 
 async function publicChannelAnswer(guild, task, language) {
@@ -239,13 +276,13 @@ async function publicChannelAnswer(guild, task, language) {
   ).sort((a,b) => a.rawPosition-b.rawPosition).slice(0,5);
   if (!visible.length) return null;
   const links = visible.map(channel => '<#'+channel.id+'>').join(', ');
-  return { language:hu?'hu':en?'en':language, answer:hu
+  return { source:'server_info', language:hu?'hu':en?'en':language, answer:hu
     ? 'Ezekben a nyilvános csatornákban elindulhatsz: '+links
     : 'You can start by exploring these public channels: '+links };
 }
 
 async function run(client, claim) {
-  const task = (await core.query(`SELECT t.*,s.consent_at,s.pending_id,s.responses,s.opening_pending FROM nexabot_tickets t
+  const task = (await core.query(`SELECT t.*,s.consent_at,s.pending_id,s.responses,s.opening_pending,s.retry_attempts FROM nexabot_tickets t
     JOIN nexabot_autopilot_sessions s ON s.ticket_id=t.id AND s.guild_id=t.guild_id
     WHERE t.id=$1 AND t.guild_id=$2 AND s.lease_token=$3`, [claim.ticket_id,claim.guild_id,claim.lease_token])).rows[0];
   const guild = client.guilds.cache.get(claim.guild_id);
@@ -258,7 +295,7 @@ async function run(client, claim) {
     decision = task.responses < 4 ? await choose(guild.id, task) : { language: languageFor(guild.id), reason: 'reply_limit' };
   } catch (error) {
     await require('./telemetry').recordError(error, { guildId: guild.id, command: 'ticket_ai_provider' });
-    decision = unavailable(languageFor(guild.id));
+    decision = providerDecision(error,languageFor(guild.id),task.retry_attempts);
   }
   if (decision.notice) decision = await publicChannelAnswer(guild,task,decision.language).catch(() => null) || decision;
   let channel;
@@ -283,16 +320,27 @@ async function run(client, claim) {
     await settle(claim, 'active', 'newer_message');
     return;
   }
+  if (decision.retryIn) {
+    const scheduled=await core.query(`UPDATE nexabot_autopilot_sessions SET last_reason='provider_retry',
+      retry_attempts=retry_attempts+1,retry_at=NOW()+make_interval(secs=>$4),lease_token=NULL,lease_until=NULL
+      WHERE ticket_id=$1 AND guild_id=$2 AND lease_token=$3 AND status='active'
+        AND opening_pending=$5 AND ($5 OR pending_id IS NOT DISTINCT FROM $6) RETURNING ticket_id`,
+    [claim.ticket_id,claim.guild_id,claim.lease_token,decision.retryIn,task.opening_pending,task.pending_id]);
+    if (!scheduled.rowCount) await settle(claim,'active','newer_message');
+    return;
+  }
   const en = decision.language === 'en';
+  const heading = decision.source==='server_info' ? (en?'NEXA · Server information':'NEXA · Szerverinfó')
+    : decision.source==='knowledge' ? (en?'NEXA · Knowledge base':'NEXA · Tudásbázis') : (en?'NEXA · AI assistance':'NEXA · AI-segítség');
   const staysActive = Boolean(decision.answer || decision.notice);
-  const content = decision.notice || (decision.answer ? (en ? 'NEXA · AI assistance\n' : 'NEXA · AI-segítség\n') + decision.answer :
+  const content = decision.notice || (decision.answer ? heading + '\n' + decision.answer :
     en ? 'A human agent will continue this ticket.' : 'A ticketet emberi ügyintéző folytatja.');
   try {
     await channel.send({ content, allowedMentions: { parse: [] }, components: staysActive ? [row(true, en)] : [],
       nonce: task.opening_pending?'nxai-open-'+task.id:'nxai-'+task.pending_id, enforceNonce: true });
     await settle(claim, staysActive ? 'active' : 'human', decision.answer?'answered':decision.reason||'unavailable', task.opening_pending?null:task.pending_id,task.opening_pending);
     await core.audit(decision.answer?'autopilot_auto_reply':staysActive?'autopilot_unavailable':'autopilot_handoff',
-      { guildId: guild.id, targetId: String(task.id), metadata: { articleId: decision.articleId, reason: decision.reason } });
+      { guildId: guild.id, targetId: String(task.id), metadata: { articleId: decision.articleId, reason: decision.reason, source:decision.source } });
   } catch (error) {
     await settle(claim, 'human', 'delivery_uncertain');
     await require('./telemetry').recordError(error, { guildId: guild.id, command: 'ticket_ai_delivery' });
@@ -304,20 +352,48 @@ async function settle(claim,state,reason,processedId=null,openingProcessed=false
     pending_id=CASE WHEN $4='human' OR pending_id=$6 THEN NULL ELSE pending_id END,
     opening_pending=CASE WHEN $4='human' OR $7 THEN FALSE ELSE opening_pending END,
     last_answered_id=COALESCE($6,last_answered_id),responses=responses+CASE WHEN $5='answered' THEN 1 ELSE 0 END,
-    lease_token=NULL,lease_until=NULL WHERE ticket_id=$1 AND guild_id=$2 AND lease_token=$3`,
+    retry_at=NULL,retry_attempts=0,lease_token=NULL,lease_until=NULL WHERE ticket_id=$1 AND guild_id=$2 AND lease_token=$3`,
     [claim.ticket_id,claim.guild_id,claim.lease_token,state,reason,processedId,openingProcessed]);
 }
 
+let probeAttempted;
+async function probeConfiguredProvider() {
+  const key=process.env.NEXA_TICKET_AI_PROBE;
+  if (!key || key===probeAttempted || !/^[a-zA-Z0-9_-]{3,48}$/.test(key)) return;
+  const requestKey='ticket-ai-probe:'+key;
+  const claimed=await core.query(`INSERT INTO nexabot_platform_requests(guild_id,actor_id,request_key,kind,payload_hash)
+    VALUES('global','system',$1,'ticket_ai_probe','synthetic') ON CONFLICT DO NOTHING RETURNING request_key`,[requestKey]);
+  probeAttempted=key;
+  if (!claimed.rowCount) return;
+
+  try {
+    const plan=await requestPlan({
+      prompt:'Answer the latest question or ask what you need to know about it.',
+      context:{question:'Hogyan válthatok mikrofont a Discordban?',messages:[],articles:[]},
+      schema:SCHEMA,name:'nexa_ticket_auto',instructions:INSTRUCTIONS,maxOutputTokens:3000
+    });
+    if (!['guidance','clarify'].includes(plan?.action) || typeof plan.message!=='string' || !plan.message.trim()) {
+      core.fail(503,'The configured AI model did not return a usable test answer.');
+    }
+    await core.finish('global',requestKey,'done',{outcome:'answered',language:plan.language});
+  } catch (error) {
+    await core.finish('global',requestKey,'done',{outcome:'failed',status:error.providerStatus || null,
+      code:error.providerCode || error.name});
+    await require('./telemetry').recordError(error,{command:'ticket_ai_probe'});
+  }
+}
+
 async function tick(client) {
-  if (!rollout().trim() || !process.env.OPENAI_API_KEY) return;
+  if (!rollout().trim() || !process.env.OPENAI_API_KEY || require('./next-power').isPaused()) return;
+  await probeConfiguredProvider();
   await core.query(`UPDATE nexabot_autopilot_sessions SET status='human',last_reason='delivery_uncertain',
     lease_token=NULL,lease_until=NULL,pending_id=NULL,opening_pending=FALSE WHERE status='active' AND lease_until<NOW()`);
   const result = await core.query(`WITH due AS (
-    SELECT ticket_id FROM nexabot_autopilot_sessions WHERE status='active' AND (opening_pending OR pending_id IS NOT NULL) AND lease_token IS NULL
+    SELECT ticket_id FROM nexabot_autopilot_sessions WHERE status='active' AND (opening_pending OR pending_id IS NOT NULL) AND lease_token IS NULL AND (retry_at IS NULL OR retry_at<=NOW())
     ORDER BY consent_at,pending_id,ticket_id LIMIT 1 FOR UPDATE SKIP LOCKED
   ) UPDATE nexabot_autopilot_sessions s SET lease_token=$1,lease_until=NOW()+INTERVAL '2 minutes'
     FROM due WHERE s.ticket_id=due.ticket_id RETURNING s.ticket_id,s.guild_id,s.lease_token`, [crypto.randomUUID()]);
   await Promise.all(result.rows.map(claim => run(client,claim)));
 }
 
-module.exports = { answerQuestion, unavailable, enabled, offered, start, announceOpen, handle, enqueue, tick, reviewState };
+module.exports = { answerQuestion, providerDecision, unavailable, enabled, offered, start, announceOpen, handle, enqueue, tick, reviewState };

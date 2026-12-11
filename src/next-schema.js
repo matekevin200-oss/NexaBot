@@ -129,5 +129,9 @@ ALTER TABLE nexabot_genesis_goals ADD COLUMN IF NOT EXISTS trial_of BIGINT REFER
 CREATE INDEX IF NOT EXISTS nexabot_genesis_automation_due ON nexabot_genesis_goals(next_at,plan_id)
   WHERE auto_state IN ('queued','rollback');
 INSERT INTO nexabot_schema_migrations(version,name) VALUES(41,'nexa_genesis_automation') ON CONFLICT DO NOTHING;
+ALTER TABLE nexabot_autopilot_sessions ADD COLUMN IF NOT EXISTS retry_at TIMESTAMPTZ;
+ALTER TABLE nexabot_autopilot_sessions ADD COLUMN IF NOT EXISTS retry_attempts INTEGER NOT NULL DEFAULT 0;
+INSERT INTO nexabot_schema_migrations(version,name) VALUES(42,'nexa_ticket_ai_provider_retry') ON CONFLICT DO NOTHING;
+
 
 `;

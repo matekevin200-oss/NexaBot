@@ -73,12 +73,14 @@ test('Autopilot limits context, scopes draft access, and uses approved active kn
   let automatedCalls = 0;
   const questions=[];
   let autoResult={action:'article',language:'hu',articleId:'1',message:''};
-  let providerUnavailable=false;
+  let providerError=null;
   t.mock.method(globalThis, 'fetch', async (_url, request) => {
     if(JSON.parse(request.body).text.format.name==='nexa_ticket_auto') {
       automatedCalls++;
       questions.push(JSON.parse(JSON.parse(request.body).input).context.question);
-      if (providerUnavailable) return new Response(null,{status:503});
+      if (providerError) return new Response(JSON.stringify({error:{code:providerError}}),{
+        status:429,headers:{'retry-after':'35','content-type':'application/json'}
+      });
       return new Response(JSON.stringify({status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify(autoResult)}]}]}));
     }
     calls++;
@@ -194,9 +196,26 @@ test('Autopilot limits context, scopes draft access, and uses approved active kn
   autoResult={action:'clarify',language:'hu',articleId:'',message:'A böngészőben vagy az asztali alkalmazásban használod a Discordot?'};
   await sendQuestion('message-more','Még mindig nem hallom őket.');
   assert.match(sent.at(-1).content,/asztali alkalmazásban/);
-  providerUnavailable=true;
+  providerError='rate_limit_exceeded';
+  const sentBeforeRetry=sent.length;
   await sendQuestion('message-provider-down','A böngészőt használom.');
+  const delayed=(await db.query("SELECT pending_id,retry_attempts,retry_at>NOW() AS waiting FROM nexabot_autopilot_sessions WHERE ticket_id=1")).rows[0];
+  assert.ok(delayed.pending_id);
+  assert.equal(delayed.retry_attempts,1);
+  assert.equal(delayed.waiting,true);
+  assert.equal(sent.length,sentBeforeRetry);
+  const callsBeforeRetry=automatedCalls;
+  await automatic.tick(client);
+  assert.equal(automatedCalls,callsBeforeRetry);
+  await db.query("UPDATE nexabot_autopilot_sessions SET retry_at=NOW() WHERE ticket_id=1");
+  providerError=null;
+  await automatic.tick(client);
+  assert.equal(automatedCalls,callsBeforeRetry+1);
+  assert.match(sent.at(-1).content,/asztali alkalmazásban/);
+  providerError='insufficient_quota';
+  await sendQuestion('message-quota-exhausted','A mikrofon beállításaiban merre menjek most?');
   assert.match(sent.at(-1).content,/temporarily unavailable/);
+  assert.equal((await db.query("SELECT retry_at FROM nexabot_autopilot_sessions WHERE ticket_id=1")).rows[0].retry_at,null);
   assert.equal((await automatic.reviewState(guildId,1)).status,'active');
   assert.deepEqual(sent.at(-1).components[0].toJSON().components.map(button=>button.custom_id),['ticket-ai:stop']);
 
@@ -212,6 +231,21 @@ test('Autopilot limits context, scopes draft access, and uses approved active kn
   assert.match(sent.at(-1).content,new RegExp(publicId));
   assert.doesNotMatch(sent.at(-1).content,new RegExp(privateId));
   assert.equal((await automatic.reviewState(guildId,1)).status,'active');
+  assert.match(sent.at(-1).content,/NEXA · Szerverinfó/);
+
+  await db.query("UPDATE nexabot_autopilot_knowledge SET retired_at=NULL WHERE id=1");
+  await sendQuestion('message-exact-article','Elfelejtett beállítási lépés?');
+  assert.match(sent.at(-1).content,/NEXA · Knowledge base/);
+  assert.match(sent.at(-1).content,/Nyisd meg a beállításlapot/);
+
+  process.env.NEXA_TICKET_AI_PROBE='test-provider';
+  t.after(() => delete process.env.NEXA_TICKET_AI_PROBE);
+  const callsBeforeProbe=automatedCalls;
+  await automatic.tick(client);
+  await automatic.tick(client);
+  assert.equal(automatedCalls,callsBeforeProbe+1);
+  const storedProbe=(await db.query("SELECT result FROM nexabot_platform_requests WHERE request_key='ticket-ai-probe:test-provider'")).rows[0].result;
+  assert.deepEqual(storedProbe,{outcome:'failed',status:429,code:'insufficient_quota'});
 
   const gamingId='1461695326409719966';
   let edited;

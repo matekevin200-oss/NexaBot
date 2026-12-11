@@ -36,7 +36,8 @@ async function tick() {
   const token = randomUUID();
   const claim = (await query(`WITH ready AS (
     SELECT t.id FROM nexabot_web_support_tickets t
-    WHERE ${ACTIVE} AND (ai_lease_until IS NULL OR ai_lease_until<NOW()) AND EXISTS (
+    WHERE ${ACTIVE} AND (ai_lease_until IS NULL OR ai_lease_until<NOW())
+      AND (ai_retry_at IS NULL OR ai_retry_at<=NOW()) AND EXISTS (
       SELECT 1 FROM nexabot_web_support_messages m WHERE m.ticket_id=t.id AND m.author_id=t.user_id
       AND ${VISIBLE} AND m.id>t.ai_processed_id
     ) ORDER BY t.id LIMIT 1 FOR UPDATE SKIP LOCKED
@@ -47,12 +48,15 @@ async function tick() {
   try {
     const rows = (await query(`SELECT id,content,(source='system') AS assistant FROM nexabot_web_support_messages
       WHERE ticket_id=$1 AND NOT internal AND
-      ((author_id=$2 AND source='web') OR (author_id='nexa-ai' AND source='system' AND author_name='NEXA AI'))
+      ((author_id=$2 AND source='web') OR (author_id='nexa-ai' AND source='system' AND author_name IN ('NEXA AI','NEXA Knowledge Base')))
       ORDER BY id DESC LIMIT 12`, [claim.id,claim.user_id])).rows.reverse();
     const latest = rows.at(-1);
     if (latest?.assistant) return;
     if (!latest || !offered(claim.category, claim.priority)) return;
-    if (String(claim.ai_processed_id) === '0') latest.content = claim.subject + '\n' + latest.content;
+    if (String(claim.ai_processed_id) === '0') {
+      latest.lookupContent=latest.content;
+      latest.content=claim.subject+'\n'+latest.content;
+    }
     let decision;
     try {
       decision = claim.ai_responses < 4
@@ -62,23 +66,30 @@ async function tick() {
           : 'Elérted az AI-válaszok korlátját. Kérhetsz emberi ügyintézőt.' };
     } catch (error) {
       await recordError(error, {command:'web_ticket_ai_provider'}).catch(() => null);
-      decision = autopilot.unavailable(claim.ai_language);
+      decision = autopilot.providerDecision(error,claim.ai_language,claim.ai_retry_attempts);
     }
     if (!available()) return;
+    if (decision.retryIn) {
+      await query(`UPDATE nexabot_web_support_tickets SET ai_retry_attempts=ai_retry_attempts+1,
+        ai_retry_at=NOW()+make_interval(secs=>$3),ai_lease_token=NULL,ai_lease_until=NULL
+        WHERE id=$1 AND ai_lease_token=$2 AND ai_state='active'`,[claim.id,token,decision.retryIn]);
+      return;
+    }
     const handoff = !decision.answer && !decision.notice;
     const message = decision.answer || decision.notice || (decision.language === 'en'
       ? 'The support team will continue this ticket.'
       : 'A ticketet a supportcsapat folytatja.');
     await query(`WITH settled AS (
       UPDATE nexabot_web_support_tickets SET ai_state=$4,ai_processed_id=$3,ai_responses=ai_responses+$5,
-        ai_language=$6,ai_lease_until=NULL,ai_lease_token=NULL,updated_at=NOW()
+        ai_language=$6,ai_retry_at=NULL,ai_retry_attempts=0,ai_lease_until=NULL,ai_lease_token=NULL,updated_at=NOW()
       WHERE id=$1 AND ai_lease_token=$2 AND ${ACTIVE} AND priority<>'urgent'
         AND NOT EXISTS (SELECT 1 FROM nexabot_web_support_messages WHERE ticket_id=$1 AND id>$3
           AND author_id=nexabot_web_support_tickets.user_id AND ${VISIBLE})
       RETURNING id
     ) INSERT INTO nexabot_web_support_messages(ticket_id,author_id,author_name,source,content)
-      SELECT id,'nexa-ai','NEXA AI','system',$7 FROM settled`,
-    [claim.id,token,latest.id,handoff?'human':'active',decision.answer?1:0,decision.language,message]);
+      SELECT id,'nexa-ai',$8,'system',$7 FROM settled`,
+    [claim.id,token,latest.id,handoff?'human':'active',decision.answer?1:0,decision.language,message,
+      decision.source==='knowledge'?'NEXA Knowledge Base':'NEXA AI']);
   } finally {
     await query('UPDATE nexabot_web_support_tickets SET ai_lease_token=NULL,ai_lease_until=NULL WHERE id=$1 AND ai_lease_token=$2',
       [claim.id,token]);
