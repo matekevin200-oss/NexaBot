@@ -210,6 +210,7 @@ test('Autopilot limits context, scopes draft access, and uses approved active kn
     await automatic.tick(client);
   }
   autoResult={action:'clarify',language:'hu',articleId:'',message:'A böngészőben vagy az asztali alkalmazásban használod a Discordot?'};
+  await db.query('UPDATE nexabot_autopilot_sessions SET responses=4 WHERE ticket_id=1');
   await sendQuestion('message-more','Még mindig nem hallom őket.');
   assert.match(sent.at(-1).content,/asztali alkalmazásban/);
   assert.deepEqual(automaticContexts.at(-1).messages,[
