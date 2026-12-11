@@ -7,7 +7,7 @@ const { saveTranscript } = require('./transcripts');
 const { recordAudit } = require('./telemetry');
 const { SUPPORT_GUILD_ID } = require('./constants');
 const { ticketOptions, priorityValue } = require('./workflow-options');
-const { selectedProvider, providerName } = require('./ticket-ai-provider');
+const { selectedProvider } = require('./ticket-ai-provider');
 const { ticketManagement,ticketControls } = require('./panels');
 const PRIORITIES = new Set(['low', 'normal', 'high', 'urgent']);
 async function query(sql, values) {
@@ -72,12 +72,8 @@ function ticketOpeningModal(type,mode,policy,language='hu',offerAi=false) {
   const question=hu?'Miben segíthetünk?':'How can we help?';
   const provider=offerAi?selectedProvider():null;
   if(!provider)return form(id,title,[{id:'content',label:question,paragraph:true,max:3000}]);
-  const name=providerName();
-  // Only forms that showed the current provider may start AI on submission.
   return new ModalBuilder().setCustomId(id+':'+provider).setTitle(title).addLabelComponents(
     new LabelBuilder().setLabel(question)
-      .setDescription(hu?'A NEXA AI válaszol először. A kérdést és a folytatást a '+name+' dolgozza fel.'
-        :'NEXA AI replies first. '+name+' processes your question and follow-up messages.')
       .setTextInputComponent(new TextInputBuilder().setCustomId('content')
         .setStyle(TextInputStyle.Paragraph).setMinLength(5).setMaxLength(3000).setRequired(true))
   );
