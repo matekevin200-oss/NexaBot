@@ -12,15 +12,16 @@ const requester='923456789012345678';
 
 function server(id) {
   const member={id:requester};
-  return {id,ownerId:'923456789012345679',available:true,roles:{everyone:{id}},
+  return {id,ownerId:'923456789012345679',available:true,roles:{everyone:{id},cache:new Map()},
     members:{fetch:async ({user})=>user===requester?member:null},
     channels:{cache:new Map()},client:{user:{id:'923456789012345680'}}};
 }
 
-function source(guild,id,name,{publicChannel=true,writable=false,type=ChannelType.GuildAnnouncement}={}) {
+function source(guild,id,name,{publicChannel=true,writable=false,type=ChannelType.GuildAnnouncement,audience=null,requesterCanRead=true}={}) {
   const messages=new Map();
   const channel={id,name,guild,guildId:guild.id,type,nsfw:false,
-    permissionsFor:()=>({has:permission=>Array.isArray(permission)?publicChannel:permission===P.SendMessages?writable:publicChannel}),
+    permissionsFor:actor=>({has:permission=>permission===P.SendMessages?writable:publicChannel ||
+      Boolean(audience && (actor?.id===audience.id || requesterCanRead && actor?.id===requester))}),
     messages:{async fetch(options){
       if (options.message) {
         const item=messages.get(options.message);
@@ -101,5 +102,19 @@ test('ticket announcement memory indexes official text, verifies visibility and 
 
   publicPosts.messages.delete(card.id);
   assert.deepEqual(await announcements.matching(first,requester,'VIP rang'),[]);
-  assert.equal((await db.query('SELECT COUNT(*)::int AS total FROM nexabot_ticket_announcements')).rows[0].total,1);
+  const ordinaryRole={id:'723456789012345677',name:'Közösségi tag',permissions:{any:()=>false}};
+  first.roles.cache.set(ordinaryRole.id,ordinaryRole);
+  await config.setGuildConfig(first.id,{roles:{human:ordinaryRole.id}});
+  const memberOnly=source(first,'523456789012345677','ki-írások',{
+    publicChannel:false,audience:ordinaryRole,type:ChannelType.GuildText
+  });
+  const denied=source(first,'523456789012345678','vip-kiírások',{
+    publicChannel:false,audience:ordinaryRole,requesterCanRead:false,type:ChannelType.GuildText
+  });
+  const notice=add(memberOnly,'623456789012345675','A VIP ranghoz négy közösségi programon kell részt venni.');
+  await announcements.capture(notice);
+  await announcements.capture(add(denied,'623456789012345676','A VIP rang privát részletei csak az ügyintézők számára.'));
+  const memberSources=await announcements.matching(first,requester,'VIP rang');
+  assert.deepEqual(memberSources.map(item=>item.id),['discord:'+notice.id]);
+  assert.equal((await db.query('SELECT COUNT(*)::int AS total FROM nexabot_ticket_announcements')).rows[0].total,3);
 });

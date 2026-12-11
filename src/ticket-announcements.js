@@ -5,7 +5,10 @@ const {query}=require('./platform-core');
 const {redact}=require('./next-autopilot');
 
 const PAGE=40;
-const CHANNEL_WORD=/^(?:bejelentes|kiiras|kozlemeny|szabalyzat|szabaly|hirek|announcement|rules|news|updates?|vip|premium|informacio|info|tajekoztato|szerverinfo)(?:ok|ek|ak|k|s|i)?$/;
+const CHANNEL_WORD=/^(?:bejelentes|kiiras|kozlemeny|szabalyzat|szabaly|hirek|announcement|rules|news|updates?|vip|premium|informacio|info|tajekoztato|szerverinfo|tudnivalok|tamogatas|adomany|rangok|gyik|faq)(?:ok|ek|ak|k|s|i)?$/;
+const NOISY_CHANNEL=/\b(?:log\w*|naplo\w*|welcome|koszonto|belepes\w*|tickets?|invites?|moderation|audit|activity|voice)\b/;
+const GENERAL_ROLE=/^(?:member|members|tag|tagok|verified|ellenorzott|verified member|jatekos|player)$/;
+const PRIVILEGED=[P.Administrator,P.ManageGuild,P.ManageChannels,P.ManageMessages,P.ManageRoles,P.KickMembers,P.BanMembers,P.ModerateMembers];
 const STOP_WORDS=new Set('hogy hogyan szeretnek szeretne tudok tudom mikent melyik mit lehet miert vot csak meg vagy van ezt azt azon ebben getter nalam nekem akkor kulon nagyon lenne kerlek mondd nekunk szerver szerveren discon discord discoron nem ezt azt the and are can could have would what where how this that there about which'.split(' '));
 const recentFetch=new Map();
 
@@ -17,16 +20,36 @@ function terms(value) {
   return [...new Set(normalized(value).split(' ').filter(token=>token.length>=3&&!STOP_WORDS.has(token)&&token!=='redacted'))].slice(-28);
 }
 
+function communityPermissions(channel,settings) {
+  const guild=channel.guild;
+  const roles=guild.roles;
+  const ids=settings.roles||{};
+  const ignored=new Set([ids.staff,ids.dashboard,ids.shift,ids.bot].filter(Boolean));
+  const configured=new Set([ids.human,ids.auto,ids.verified].filter(Boolean));
+  const common=[...(roles.cache?.values()||[])].filter(role=>
+    !role.managed && !ignored.has(role.id) && !role.permissions?.any?.(PRIVILEGED) &&
+    (configured.has(role.id) || GENERAL_ROLE.test(normalized(role.name)))
+  );
+  return [roles.everyone,...common].map(role=>channel.permissionsFor?.(role,false))
+    .filter(permissions=>permissions?.has([P.ViewChannel,P.ReadMessageHistory],false));
+}
+
+function explicitlyOfficial(channel,config) {
+  const name=normalized(channel.name);
+  return channel.type===ChannelType.GuildAnnouncement || config.channels.announcements===channel.id ||
+    config.branding.announcementAutoChannels.includes(channel.id) ||
+    name.split(' ').some(word=>CHANNEL_WORD.test(word)) || /\bki iras(?:ok)?\b/.test(name);
+}
+
 function publicSource(channel,settings) {
   const guild=channel?.guild;
   if (!guild?.roles?.everyone || ![ChannelType.GuildText,ChannelType.GuildAnnouncement].includes(channel.type) ||
       channel.nsfw || channel.parent?.nsfw || /^nexabot-(?:ticket|web-support)\|/i.test(channel.topic||'')) return false;
-  const everyone=channel.permissionsFor?.(guild.roles.everyone);
-  if (!everyone?.has([P.ViewChannel,P.ReadMessageHistory])) return false;
   const config=settings||getGuildConfig(guild.id);
-  return channel.type===ChannelType.GuildAnnouncement || config.channels.announcements===channel.id ||
-    config.branding.announcementAutoChannels.includes(channel.id) ||
-    normalized(channel.name).split(' ').some(word=>CHANNEL_WORD.test(word));
+  const permissions=communityPermissions(channel,config);
+  if (!permissions.length) return false;
+  return explicitlyOfficial(channel,config) ||
+    (!NOISY_CHANNEL.test(normalized(channel.name)) && permissions.every(perm=>!perm.has(P.SendMessages,false)));
 }
 
 function componentText(components,depth=0) {
@@ -44,10 +67,12 @@ function document(message,channel=message?.channel) {
   if (!message?.author || message.partial || message.system || message.channelId && message.channelId!==channel.id) return null;
   const guild=channel.guild;
   const author=message.author;
-  const readOnly=!channel.permissionsFor(guild.roles.everyone)?.has(P.SendMessages);
+  const settings=getGuildConfig(guild.id);
+  const permissions=communityPermissions(channel,settings);
+  const readOnly=permissions.length>0 && permissions.every(perm=>!perm.has(P.SendMessages,false));
   const publisher=author.id===guild.ownerId || author.id===guild.client?.user?.id ||
     message.member?.permissions?.any?.([P.Administrator,P.ManageGuild,P.ManageMessages,P.ManageChannels]);
-  if (!readOnly && !publisher) return null;
+  if (!publisher && !(readOnly && explicitlyOfficial(channel,settings))) return null;
   const content=redact([
     message.content,
     ...(message.embeds||[]).flatMap(embed=>[embed.title,embed.description,...(embed.fields||[]).flatMap(field=>[field.name,field.value])]),
@@ -171,16 +196,19 @@ async function tick(client) {
   }
   if (!byId.size) return;
   const token=randomUUID();
-  const claim=(await query("WITH due AS (SELECT guild_id,channel_id FROM nexabot_ticket_announcement_scans "+
+  const claims=(await query("WITH due AS (SELECT guild_id,channel_id FROM nexabot_ticket_announcement_scans "+
     "WHERE channel_id=ANY($1::text[]) AND next_at<=NOW() AND (lease_until IS NULL OR lease_until<NOW()) "+
-    "ORDER BY next_at,channel_id LIMIT 1 FOR UPDATE SKIP LOCKED) "+
+    "ORDER BY next_at,channel_id LIMIT 3 FOR UPDATE SKIP LOCKED) "+
     "UPDATE nexabot_ticket_announcement_scans s SET lease_token=$2,lease_until=NOW()+INTERVAL '2 minutes' "+
     "FROM due WHERE s.guild_id=due.guild_id AND s.channel_id=due.channel_id RETURNING s.*",
-  [[...byId.keys()],token])).rows[0];
-  if (!claim) return;
+  [[...byId.keys()],token])).rows;
+  const results=await Promise.allSettled(claims.map(claim=>scan(claim,token,byId.get(claim.channel_id))));
+  const failure=results.find(result=>result.status==='rejected');
+  if (failure) throw failure.reason;
+}
 
+async function scan(claim,token,channel) {
   try {
-    const channel=byId.get(claim.channel_id);
     if (!publicSource(channel)) return await forgetChannel(claim.guild_id,claim.channel_id);
     const page=await backfill(channel,claim.complete?null:claim.cursor_id);
     const complete=claim.complete||page.complete;
