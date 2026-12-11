@@ -318,7 +318,7 @@ async function handleTicketCommand(interaction){
  return handleTicketOperations({customId,guild:interaction.guild,guildId:interaction.guildId,user:interaction.user,channel:interaction.channel,channelId:interaction.channelId,client:interaction.client,showModal:interaction.showModal?.bind(interaction),deferReply:interaction.deferReply.bind(interaction),editReply:interaction.editReply.bind(interaction),reply:interaction.reply.bind(interaction)});
 }
 async function syncAllTicketMessages(client,guildId=null){
- const tickets=(await query("SELECT * FROM nexabot_tickets WHERE status IN('open','pending','closed') AND channel_id IS NOT NULL AND control_message_id IS NOT NULL AND ($1::text IS NULL OR guild_id=$1) ORDER BY updated_at DESC LIMIT 500",[guildId])).rows;
+ const tickets=(await query("SELECT * FROM nexabot_tickets WHERE status IN('open','pending','closed') AND channel_id IS NOT NULL AND control_message_id IS NOT NULL AND ($1::text IS NULL OR guild_id=$1) ORDER BY id DESC LIMIT 500",[guildId])).rows;
  let checked=0,failed=0;
  for(const ticket of tickets){
   try{
