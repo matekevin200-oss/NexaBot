@@ -10,6 +10,15 @@ const NOISY_CHANNEL=/\b(?:log\w*|naplo\w*|welcome|koszonto|belepes\w*|tickets?|i
 const GENERAL_ROLE=/^(?:member|members|tag|tagok|verified|ellenorzott|verified member|jatekos|player)$/;
 const PRIVILEGED=[P.Administrator,P.ManageGuild,P.ManageChannels,P.ManageMessages,P.ManageRoles,P.KickMembers,P.BanMembers,P.ModerateMembers];
 const STOP_WORDS=new Set('hogy hogyan szeretnek szeretne tudok tudom mikent melyik mit lehet miert vot csak meg vagy van ezt azt azon ebben getter nalam nekem akkor kulon nagyon lenne kerlek mondd nekunk szerver szerveren discon discord discoron nem ezt azt the and are can could have would what where how this that there about which'.split(' '));
+const ACQUISITION=/\b(?:kapni|kaphat\w*|szerez\w*|igenyel\w*|vasarol\w*|jelentkez\w*|hozzajut\w*)\b/;
+const COST=/\b(?:mennyibe|mennyiert|ar|ara|arak|arat|ingyen\w*|olcsobb|dragabb)\b/;
+const INTENT_SIGNALS=[
+  [ACQUISITION,['nyiss','nyitni','igenyl','vasarl','jelentkez','feltetel','szerezhet','kaphat']],
+  [COST,['arak','csomag','ingyen','fizet','forint','eur','usd']],
+  [/\b(?:elony\w*|nyujt\w*|mit ad|mire jo|jogosultsag\w*)\b/,['elony','hozzafer','jogosultsag','exkluziv']],
+  [/\b(?:mikor|meddig|hanykor|idopont\w*|hatarido\w*)\b/,['datum','idopont','hatarido','kezdodik','befejezodik','lejar']],
+  [/\b(?:hol|hova|merre|melyik csatorna\w*)\b/,['csatorna','elerheto','talalod','nyiss','link']]
+];
 const recentFetch=new Map();
 
 function normalized(value) {
@@ -18,6 +27,22 @@ function normalized(value) {
 
 function terms(value) {
   return [...new Set(normalized(value).split(' ').filter(token=>token.length>=3&&!STOP_WORDS.has(token)&&token!=='redacted'))].slice(-28);
+}
+
+function intents(question) {
+  const signals=INTENT_SIGNALS.flatMap(([pattern,words])=>pattern.test(question)?words:[]);
+  return [...new Set(signals)];
+}
+
+function vipPurchaseSource(question,posts) {
+  const ask=normalized(question);
+  if (!/\bvip\b/.test(ask) || !ACQUISITION.test(ask) || COST.test(ask) ||
+      /\b(?:elony\w*|nelkul|muszaj|kotelezo)\b/.test(ask)) return null;
+  return posts.find(post=>post.answer.split(/[.!?\n]/).some(line=>{
+    const text=normalized(line);
+    return /\b(?:nyiss(?:al)? (?:egy )?vip vasarlasi ticket(?:et)?|vip vasarlasi ticket(?:et)? (?:kell |tudsz )?nyitni)\b/.test(text) &&
+      !/\b(?:ne|nem|tilos|korabban|megszunt|szunetel)\b/.test(text);
+  })) || null;
 }
 
 function communityPermissions(channel,settings) {
@@ -137,16 +162,21 @@ function recentlyScanned(id) {
   return false;
 }
 
-async function candidates(guildId,channelIds,keys) {
+async function candidates(guildId,channelIds,keys,signals,phrases) {
   return (await query("SELECT entry.message_id,entry.channel_id FROM nexabot_ticket_announcements entry "+
     "CROSS JOIN LATERAL (SELECT COUNT(*) AS hits FROM unnest($3::text[]) word WHERE strpos(entry.search_text,word)>0) match "+
-    "WHERE guild_id=$1 AND channel_id=ANY($2::text[]) AND match.hits>0 ORDER BY match.hits DESC,posted_at DESC LIMIT 10",
-  [guildId,channelIds,keys])).rows;
+    "CROSS JOIN LATERAL (SELECT COUNT(*) AS hits FROM unnest($4::text[]) word WHERE strpos(entry.search_text,word)>0) intent "+
+    "CROSS JOIN LATERAL (SELECT COUNT(*) AS hits FROM unnest($5::text[]) phrase WHERE strpos(entry.search_text,phrase)>0) nearby "+
+    "WHERE guild_id=$1 AND channel_id=ANY($2::text[]) AND match.hits>0 "+
+    "ORDER BY (2*match.hits+LEAST(intent.hits,5)+2*LEAST(nearby.hits,3)) DESC,match.hits DESC,posted_at DESC,message_id DESC LIMIT 12",
+  [guildId,channelIds,keys,signals,phrases])).rows;
 }
 
 async function matching(guild,userId,text) {
   const keys=terms(text);
   if (!keys.length || !guild) return [];
+  const signals=intents(normalized(text));
+  const phrases=keys.filter(key=>!ACQUISITION.test(key)).slice(-5).flatMap(key=>signals.map(signal=>key+' '+signal));
   const sources=sourceChannels(guild);
   if (!sources.length) return [];
   const member=await guild.members.fetch({user:userId,force:true}).catch(()=>null);
@@ -154,13 +184,13 @@ async function matching(guild,userId,text) {
   const visible=sources.filter(ch=>memberCanRead(ch,member));
   if (!visible.length) return [];
   const byId=new Map(visible.map(ch=>[ch.id,ch]));
-  let found=await candidates(guild.id,[...byId.keys()],keys);
+  let found=await candidates(guild.id,[...byId.keys()],keys,signals,phrases);
   if (!found.length) {
     // Serve new tickets while the background scan fills older pages.
     const likely=visible.filter(ch=>keys.some(key=>normalized(ch.name).includes(key)));
     const sample=(likely.length?likely:visible).slice(0,2).filter(ch=>!recentlyScanned(ch.id));
     await Promise.allSettled(sample.map(ch=>backfill(ch,null)));
-    if (sample.length) found=await candidates(guild.id,[...byId.keys()],keys);
+    if (sample.length) found=await candidates(guild.id,[...byId.keys()],keys,signals,phrases);
   }
   const sourcesOut=[];
   for (const row of found) {
@@ -172,7 +202,7 @@ async function matching(guild,userId,text) {
       if (!item || !keys.some(key=>item.search_text.includes(key))) continue;
       sourcesOut.push({id:'discord:'+item.message_id,title:channel.name,answer:item.content,
         url:'https://discord.com/channels/'+guild.id+'/'+channel.id+'/'+item.message_id});
-      if (sourcesOut.length>=3) break;
+      if (sourcesOut.length>=4) break;
     } catch (error) {
       if (Number(error.code)===10008) await forget(guild.id,row.message_id);
     }
@@ -223,4 +253,4 @@ async function scan(claim,token,channel) {
   }
 }
 
-module.exports={capture,forget,forgetChannel,publicSource,matching,tick};
+module.exports={capture,forget,forgetChannel,publicSource,matching,vipPurchaseSource,tick};

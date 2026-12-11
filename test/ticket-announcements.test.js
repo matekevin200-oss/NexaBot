@@ -117,4 +117,36 @@ test('ticket announcement memory indexes official text, verifies visibility and 
   const memberSources=await announcements.matching(first,requester,'VIP rang');
   assert.deepEqual(memberSources.map(item=>item.id),['discord:'+notice.id]);
   assert.equal((await db.query('SELECT COUNT(*)::int AS total FROM nexabot_ticket_announcements')).rows[0].total,3);
+
+  const purchase=add(memberOnly,'623456789012345677',
+    'VIP vásárlás\nHa VIP tagságot szeretnél vásárolni, nyiss egy VIP vásárlási ticketet. Ott a csapat tájékoztat a lehetőségekről.',
+    {createdTimestamp:Date.now()-86_400_000});
+  await announcements.capture(purchase);
+  for (let i=0;i<5;i++) {
+    await announcements.capture(add(publicPosts,'62345678901234568'+i,'VIP lehetőségek és exkluzív közösségi előnyök.'));
+  }
+  const opening='Hogyan kaphatok vip-t?';
+  const ranked=await announcements.matching(first,requester,opening);
+  assert.equal(ranked[0].id,'discord:'+purchase.id);
+  const openingReply=await autopilot.answerQuestion(first.id,'support',[{content:opening}],{guild:first,userId:requester});
+  assert.equal(openingReply.articleId,'discord:'+purchase.id);
+  assert.match(openingReply.answer,/nyiss külön \*\*VIP-vásárlási ticketet/);
+  assert.match(openingReply.answer,new RegExp(first.id+'/'+memberOnly.channel.id+'/'+purchase.id));
+
+  modelResult={action:'article',language:'hu',articleId:'discord:'+purchase.id,
+    message:'A kiírás a pontos árat nem közli. A VIP-vásárlási ticketben tudsz a csomagokról érdeklődni.'};
+  const priceReply=await autopilot.answerQuestion(first.id,'support',[
+    {content:opening},{assistant:true,content:openingReply.answer},{content:'És mennyibe kerül?'}
+  ],{guild:first,userId:requester});
+  assert.match(priceReply.answer,/pontos árat nem közli/);
+  assert.equal(priceReply.articleId,'discord:'+purchase.id);
+
+  modelResult={action:'guidance',language:'hu',articleId:'',message:'A Discord Hang és videó beállításainál válassz másik kimeneti eszközt.'};
+  const differentQuestion='Hol tudom átállítani a Discord hangeszközét?';
+  const unrelated=await autopilot.answerQuestion(first.id,'support',[
+    {content:opening},{assistant:true,content:openingReply.answer},{content:differentQuestion}
+  ],{guild:first,userId:requester});
+  assert.match(unrelated.answer,/kimeneti eszközt/);
+  assert.equal(latestContext.question,differentQuestion);
+  assert.ok(latestContext.articles.every(article=>article.id!=='discord:'+purchase.id));
 });

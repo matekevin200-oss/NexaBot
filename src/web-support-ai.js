@@ -58,9 +58,7 @@ async function tick(client) {
     const guild=client?.guilds?.cache.get(claim.form_data?.serverId || SUPPORT_GUILD_ID);
     let decision;
     try {
-      decision = claim.ai_responses < 4
-        ? await autopilot.answerQuestion(SUPPORT_GUILD_ID,CATEGORIES[claim.category],rows,{guild,userId:claim.user_id})
-        : {language:'hu',notice:'Elérted az AI-válaszok korlátját. Kérhetsz emberi ügyintézőt.'};
+      decision = await autopilot.answerQuestion(SUPPORT_GUILD_ID,CATEGORIES[claim.category],rows,{guild,userId:claim.user_id});
     } catch (error) {
       await recordError(error, {command:'web_ticket_ai_provider'}).catch(() => null);
       decision = autopilot.providerDecision(error,claim.ai_retry_attempts);
