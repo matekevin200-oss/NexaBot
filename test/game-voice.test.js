@@ -197,7 +197,7 @@ async function verifyTicketOpening() {
  const core={prefs:async()=>({config:{discordAppearance:{language:'hu',componentsV2:modern}}})};
  vm.runInNewContext(read('src/next-design.js'),{module:mod,require:name=>name==='./platform-core'?core:name==='./config'?{getGuildConfig:()=>config}:require(name)});
  const design=mod.exports,id='123456789012345680',user={id,username:'teszt',globalName:'Teszt Elek',displayAvatarURL:()=> 'https://cdn.discordapp.com/avatars/'+id+'/abc.png'};
- const guild={id:voiceStore.GAMING_COMMUNITY_ID,name:'Gaming Community',members:{cache:new Map()},client:{users:{cache:new Map(),fetch:async()=>user}}};
+ const guild={id:'123456789012345679',name:'Custom Support',members:{cache:new Map()},client:{users:{cache:new Map(),fetch:async()=>user}}};
  const ticket={id:123,owner_id:id,subject:'Teszt ügy',category:'support',status:'open',priority:'normal',form_data:{content:'Leírás minta'}};
  assert.equal(await design.ticketRequester(guild,id),user);
  await design.load(guild.id);

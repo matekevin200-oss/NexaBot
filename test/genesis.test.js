@@ -49,6 +49,7 @@ test('GENESIS web plans are isolated, idempotent and reversible on PostgreSQL', 
   const submit = (action, data = {}) => web.post(guild, session, 'genesis', new URLSearchParams({ action, ...data }));
   let calls = 0;
   let expectedFollowup;
+  let expectedTrial;
   let providerPlan = {
     explanation: 'A magasabb limit egyszerre több kérést enged.',
     steps: ['Nézd át az új limitet.'],
@@ -58,9 +59,14 @@ test('GENESIS web plans are isolated, idempotent and reversible on PostgreSQL', 
     calls += 1;
     const body = JSON.parse(request.body);
     const { context } = JSON.parse(body.input);
-    assert.deepEqual(Object.keys(context).sort(), expectedFollowup
-      ? ['allowedSettings', 'observations', 'previousGoal'] : ['allowedSettings', 'observations']);
-    if (expectedFollowup) {
+    assert.deepEqual(Object.keys(context).sort(), expectedTrial
+      ? ['allowedSettings', 'authorizedTrialRange', 'observations', 'previousGoal']
+      : expectedFollowup ? ['allowedSettings', 'observations', 'previousGoal'] : ['allowedSettings', 'observations']);
+    if (expectedTrial) {
+      assert.equal(context.previousGoal.metric,'open_tickets');
+      assert.equal(Number(context.previousGoal.latest_value),1);
+      assert.deepEqual(context.authorizedTrialRange,{min:2,max:4});
+    } else if (expectedFollowup) {
       assert.equal(context.previousGoal.metric, 'members');
       assert.equal(context.previousGoal.target, 9);
       assert.equal(Number(context.previousGoal.latest_value), 7);
@@ -144,5 +150,40 @@ test('GENESIS web plans are isolated, idempotent and reversible on PostgreSQL', 
   const saved = (await genesis.list(guild,actor)).rows.find(row=>String(row.id)===revised.id);
   assert.equal(saved.status,'proposed');
   assert.equal(saved.plan.followupOf,result.id);
+  assert.equal(config.getGuildConfig(guildId).tickets.maxOpenPerUser,initial);
+
+  expectedTrial = true;
+  providerPlan = { explanation:'A próba átmenetileg három ticketet enged.',steps:[],changes:[{path:'tickets.maxOpenPerUser',value:'3'}] };
+  await query("INSERT INTO nexabot_tickets(guild_id,channel_id,owner_id,category) VALUES($1,'trial-ticket',$2,'support')",[guildId,actor]);
+  const source = (await query(`INSERT INTO nexabot_genesis_plans(guild_id,actor_id,request_key,plan)
+    VALUES($1,$2,'test:trial',$3) RETURNING id`,[guildId,actor,saved.plan])).rows[0].id;
+  const tracking = {id:source,metric:'open_tickets',target:'0',days:'1',hours:'1',autoMode:'trial',min:'2',max:'4'};
+  await assert.rejects(submit('genesis-track-start',tracking),{status:400});
+  await submit('genesis-track-start',{...tracking,autoConsent:'true'});
+  await query("UPDATE nexabot_genesis_goals SET deadline=NOW()-INTERVAL '1 second',next_at=NOW() WHERE plan_id=$1",[source]);
+  await tracker.tick(client);
+  const started = (await tracker.list(guildId,actor,[source])).get(String(source));
+  assert.equal(started.auto_state,'trial_started');
+  assert.equal(config.getGuildConfig(guildId).tickets.maxOpenPerUser,3);
+  assert.match(await web.page(guild,session,'genesis',new URLSearchParams()), /A hétnapos próba fut/);
+
+  await query("UPDATE nexabot_genesis_goals SET deadline=NOW()-INTERVAL '1 second',next_at=NOW() WHERE plan_id=$1",[started.auto_plan_id]);
+  await tracker.tick(client);
+  const rolled = (await tracker.list(guildId,actor,[started.auto_plan_id])).get(String(started.auto_plan_id));
+  assert.equal(rolled.auto_state,'rolled_back');
+  assert.equal(config.getGuildConfig(guildId).tickets.maxOpenPerUser,initial);
+  assert.equal((await query("SELECT status FROM nexabot_genesis_plans WHERE id=$1",[started.auto_plan_id])).rows[0].status,'reverted');
+  assert.equal((await query("SELECT COUNT(*)::integer AS total FROM nexabot_audit_logs WHERE action='genesis_plan_reverted' AND metadata->>'autonomous'='true'")).rows[0].total,1);
+  const before = calls;
+  await tracker.tick(client);
+  assert.equal(calls,before);
+
+  const outOfBounds=(await query(`INSERT INTO nexabot_genesis_plans(guild_id,actor_id,request_key,plan)
+    VALUES($1,$2,'test:range',$3) RETURNING id`,[guildId,actor,saved.plan])).rows[0].id;
+  providerPlan={...providerPlan,changes:[{path:'tickets.maxOpenPerUser',value:'8'}]};
+  await submit('genesis-track-start',{...tracking,id:outOfBounds,autoConsent:'true'});
+  await query("UPDATE nexabot_genesis_goals SET deadline=NOW()-INTERVAL '1 second',next_at=NOW() WHERE plan_id=$1",[outOfBounds]);
+  await tracker.tick(client);
+  assert.equal((await tracker.list(guildId,actor,[outOfBounds])).get(String(outOfBounds)).auto_state,'review');
   assert.equal(config.getGuildConfig(guildId).tickets.maxOpenPerUser,initial);
 });

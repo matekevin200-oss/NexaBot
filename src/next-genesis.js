@@ -4,6 +4,7 @@ const cfg = require('./next-config');
 const intelligence = require('./next-intelligence');
 const analytics = require('./next-analytics');
 
+const TRIAL_PATH = 'tickets.maxOpenPerUser';
 const PATHS = ['modules.welcome', 'tickets.maxOpenPerUser', 'tickets.transcriptOnClose'];
 const SCHEMA = {
   type: 'object',
@@ -96,7 +97,7 @@ async function metrics(guild) {
   return { members: guild.memberCount ?? null, tickets: tickets.rows, messages7d: messages.rows[0]?.count ?? null, responses };
 }
 
-async function propose(guild, actor, { goal, consent, requestKey, followupOf }) {
+async function propose(guild, actor, { goal, consent, requestKey, followupOf, trialBounds }) {
   await liveAccess(guild, actor);
   if (!consent) core.fail(400, 'Provider consent is required / A továbbításhoz hozzájárulás szükséges.');
   const followup = followupOf == null ? null : await missedGoal(guild.id, actor, followupOf);
@@ -124,8 +125,13 @@ async function propose(guild, actor, { goal, consent, requestKey, followupOf }) 
       const { original_goal, ...observations } = followup;
       context.previousGoal = observations;
     }
+    if (trialBounds) {
+      context.allowedSettings = { [TRIAL_PATH]:valueAt(settings,TRIAL_PATH) };
+      context.authorizedTrialRange = trialBounds;
+    }
     const result = await intelligence.requestPlan({ prompt: goal, context, schema: SCHEMA, name: 'nexa_genesis_plan',
-      instructions: followup ? INSTRUCTIONS + ' ' + FOLLOWUP_INSTRUCTIONS : INSTRUCTIONS });
+      instructions: (followup ? INSTRUCTIONS + ' ' + FOLLOWUP_INSTRUCTIONS : INSTRUCTIONS) +
+        (trialBounds ? ' For this trial only propose tickets.maxOpenPerUser within authorizedTrialRange. Propose no change when evidence is insufficient or the setting cannot reasonably help.' : '') });
     const changes = preview(guild.id, settings, result);
     const plan = { goal, explanation: result.explanation, steps: result.steps, changes, baseline };
     if (followup) plan.followupOf = String(followupOf);
@@ -152,7 +158,7 @@ async function list(guild, actor) {
   return { rows, latest };
 }
 
-async function transition(guild, actor, id, revert = false) {
+async function transition(guild, actor, id, revert = false, automation = null) {
   if (revert) await core.manager(guild, actor);
   else await liveAccess(guild, actor);
   id = String(id || '');
@@ -164,6 +170,15 @@ async function transition(guild, actor, id, revert = false) {
   if (!row) core.fail(404, 'Plan unavailable / A terv nem érhető el.');
   if (row.status === to) return { saved: true };
   if (row.status !== from || !row.plan.changes.length) core.fail(409, 'Plan is not actionable / A terv nem hajtható végre.');
+  if (automation) {
+    if (require('./next-power').isPaused() || !enabled(guild.id)) core.fail(423,'Genesis automation is paused.');
+    if (actor !== guild.ownerId) core.fail(403,'Only the current server owner can authorize a trial.');
+    if (!revert && (String(row.plan.followupOf) !== String(automation.source) ||
+        row.plan.changes.length !== 1 || row.plan.changes[0].path !== TRIAL_PATH ||
+        row.plan.changes[0].after < automation.bounds.min || row.plan.changes[0].after > automation.bounds.max)) {
+      core.fail(409,'The revised plan exceeds the authorized trial settings.');
+    }
+  }
   const { raw, settings } = await current(guild.id);
   const expected = revert ? 'after' : 'before';
   const target = revert ? 'before' : 'after';
@@ -176,19 +191,38 @@ async function transition(guild, actor, id, revert = false) {
     expectedMissing: raw === undefined,
     actorId: actor,
     async afterSave(query) {
+      if (automation && require('./next-power').isPaused()) core.fail(423,'Genesis automation is paused.');
       const updated = await query(`UPDATE nexabot_genesis_plans SET status=$5,
         applied_at=CASE WHEN $5='applied' THEN NOW() ELSE applied_at END,
         reverted_at=CASE WHEN $5='reverted' THEN NOW() ELSE reverted_at END
         WHERE id=$1 AND guild_id=$2 AND actor_id=$3 AND status=$4
         AND ($5='reverted' OR created_at > NOW() - INTERVAL '24 hours') RETURNING id`, [id, guild.id, actor, from, to]);
       if (!updated.rowCount) core.fail(409, 'Plan expired or was already processed / A terv lejárt vagy már feldolgozták.');
-      if (revert) await query(`UPDATE nexabot_genesis_goals SET status='stopped',lease_until=NULL,lease_token=NULL
-        WHERE plan_id=$1 AND guild_id=$2 AND status='tracking'`,[row.id,guild.id]);
+      if (automation && !revert) {
+        const trial = await query(`WITH approved AS (
+          UPDATE nexabot_genesis_goals SET auto_state='trial_started',auto_plan_id=$4,lease_token=NULL,lease_until=NULL
+          WHERE plan_id=$1 AND lease_token=$2 AND guild_id=$3 AND actor_id=$5 AND auto_mode='trial'
+            AND auto_state='queued' AND status='missed' AND auto_bounds=$6::jsonb
+            AND NOW()<=deadline+INTERVAL '24 hours' RETURNING *
+        ) INSERT INTO nexabot_genesis_goals(plan_id,guild_id,actor_id,metric,target,hours,deadline,next_at,trial_of)
+          SELECT $4,guild_id,actor_id,metric,target,hours,NOW()+INTERVAL '7 days',NOW()+make_interval(hours=>hours),plan_id
+          FROM approved RETURNING plan_id`,[automation.source,automation.token,guild.id,id,actor,JSON.stringify(automation.bounds)]);
+        if (!trial.rowCount) core.fail(409,'Trial approval ended before applying.');
+      }
+      if (revert) {
+        const stopped = await query(`UPDATE nexabot_genesis_goals
+          SET status=CASE WHEN status='tracking' THEN 'stopped' ELSE status END,
+            auto_state=CASE WHEN trial_of IS NOT NULL THEN 'rolled_back'
+              WHEN auto_state='queued' THEN 'cancelled' ELSE auto_state END,lease_until=NULL,lease_token=NULL
+          WHERE plan_id=$1 AND guild_id=$2 AND ($3::uuid IS NULL OR (lease_token=$3 AND auto_state='rollback'))
+          RETURNING plan_id`,[id,guild.id,automation?.token ?? null]);
+        if (automation && !stopped.rowCount) core.fail(409,'Trial rollback is no longer queued.');
+      }
       await query('INSERT INTO nexabot_audit_logs(action,guild_id,actor_id,metadata) VALUES($1,$2,$3,$4)',
-        ['genesis_plan_' + to, guild.id, actor, { planId: id, paths: changes.map(change => change.path) }]);
+        ['genesis_plan_' + to, guild.id, actor, { planId: id, paths: changes.map(change => change.path), ...(automation ? {autonomous:true} : {}) }]);
     }
   });
   return { saved: true };
 }
 
-module.exports = { enabled, propose, list, transition, preview, metrics, rollout };
+module.exports = { TRIAL_PATH, enabled, propose, list, transition, preview, metrics, rollout };
