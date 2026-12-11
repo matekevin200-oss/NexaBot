@@ -1,6 +1,7 @@
 const crypto=require('node:crypto');
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, LabelBuilder, CheckboxBuilder, TextInputBuilder, TextInputStyle, MessageFlags, StringSelectMenuBuilder, SlashCommandBuilder, ChannelType } = require('discord.js');
-const { dbQuery, getGuildConfig, setGuildConfig, isBotOwner, moduleEnabled } = require('./config');
+const config = require('./config');
+const { getGuildConfig, setGuildConfig, isBotOwner, moduleEnabled } = config;
 const { baseEmbed, isStaff, safeChannelName } = require('./utils');
 const { saveTranscript } = require('./transcripts');
 const { recordAudit } = require('./telemetry');
@@ -9,7 +10,7 @@ const { ticketOptions, priorityValue } = require('./workflow-options');
 const { ticketManagement,ticketControls } = require('./panels');
 const PRIORITIES = new Set(['low', 'normal', 'high', 'urgent']);
 async function query(sql, values) {
-  const result = await dbQuery(sql, values);
+  const result = await config.dbQuery(sql, values);
   if (!result) throw new Error('A ticketadatbázis nem érhető el. Próbáld újra később.');
   return result;
 }
@@ -270,7 +271,7 @@ async function deleteGenericTicket(interaction,ticket){return withTicketLease('g
 async function captureTicketFirstResponse(message) {
   if (!message.guild || message.author.bot || !String(message.channel.topic||'').startsWith('nexabot-ticket|')) return;
   const ticket=(await query('SELECT category FROM nexabot_tickets WHERE guild_id=$1 AND channel_id=$2',[message.guild.id,message.channel.id])).rows[0];if(!ticket||!isTicketStaff(message.member,ticket.category))return;
-  await dbQuery("UPDATE nexabot_tickets SET first_response_at=COALESCE(first_response_at,NOW()) WHERE guild_id=$1 AND channel_id=$2 AND status IN('open','pending') AND owner_id<>$3",[message.guild.id,message.channel.id,message.author.id]);
+  await config.dbQuery("UPDATE nexabot_tickets SET first_response_at=COALESCE(first_response_at,NOW()) WHERE guild_id=$1 AND channel_id=$2 AND status IN('open','pending') AND owner_id<>$3",[message.guild.id,message.channel.id,message.author.id]);
 }
 
 module.exports = { ticketLanguage, isTicketStaff, handleTicketOperations, ticketExtraControls, captureTicketFirstResponse, ticketOpeningModal, ticketQuestionPrompt };
@@ -318,7 +319,7 @@ async function handleTicketCommand(interaction){
  return handleTicketOperations({customId,guild:interaction.guild,guildId:interaction.guildId,user:interaction.user,channel:interaction.channel,channelId:interaction.channelId,client:interaction.client,showModal:interaction.showModal?.bind(interaction),deferReply:interaction.deferReply.bind(interaction),editReply:interaction.editReply.bind(interaction),reply:interaction.reply.bind(interaction)});
 }
 async function syncAllTicketMessages(client,guildId=null){
- const tickets=(await query("SELECT * FROM nexabot_tickets WHERE status IN('open','pending','closed') AND channel_id IS NOT NULL AND control_message_id IS NOT NULL AND ($1::text IS NULL OR guild_id=$1) ORDER BY updated_at DESC LIMIT 500",[guildId])).rows;
+ const tickets=(await query("SELECT * FROM nexabot_tickets WHERE status IN('open','pending','closed') AND channel_id IS NOT NULL AND control_message_id IS NOT NULL AND ($1::text IS NULL OR guild_id=$1) ORDER BY id DESC LIMIT 500",[guildId])).rows;
  let checked=0,failed=0;
  for(const ticket of tickets){
   try{

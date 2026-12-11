@@ -212,6 +212,25 @@ test('Autopilot limits context, scopes draft access, and uses approved active kn
   assert.match(sent.at(-1).content,new RegExp(publicId));
   assert.doesNotMatch(sent.at(-1).content,new RegExp(privateId));
   assert.equal((await automatic.reviewState(guildId,1)).status,'active');
+
+  const gamingId='1461695326409719966';
+  let edited;
+  const bot={id:'223456789012345679'};
+  const gaming = {id:gamingId,name:'Gaming Community',preferredLocale:'hu',members:{cache:new Map()}};
+  const existingChannel={messages:{async fetch(id){
+    assert.equal(id,'old-card');
+    return {author:bot,async edit(payload){edited=payload;}};
+  }}};
+  gaming.channels={cache:new Map([['gaming-ticket',existingChannel]])};
+  await db.exec("ALTER TABLE nexabot_tickets ADD COLUMN control_message_id TEXT");
+  await db.query("INSERT INTO nexabot_tickets(id,guild_id,owner_id,category,status,channel_id,control_message_id,form_data) VALUES(92,$1,$2,'support','open','gaming-ticket','old-card',$3)",
+    [gamingId,outsider,{content:'Mit lehet a szerveren csinálni?'}]);
+  const sync = await require('../src/ticket-operations').syncAllTicketMessages({
+    user:bot,guilds:{cache:new Map([[gamingId,gaming]])}
+  });
+  assert.deepEqual(sync,{checked:1,failed:0});
+  assert.match(edited.components[0].toJSON().components[0].content,/NX-92/);
+  assert.match(edited.components[0].toJSON().components[0].content,/Mit lehet a szerveren csinálni/);
 });
 
 
