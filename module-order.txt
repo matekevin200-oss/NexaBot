@@ -108,6 +108,7 @@ src/gemini.js
 src/ticket-ai-provider.js
 src/next-autopilot.js
 src/next-ticket-autopilot.js
+src/ticket-announcements.js
 src/next-autopilot-web.js
 src/next-genesis.js
 src/next-godmode.js

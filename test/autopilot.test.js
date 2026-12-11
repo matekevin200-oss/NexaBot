@@ -72,12 +72,15 @@ test('Autopilot limits context, scopes draft access, and uses approved active kn
   let calls = 0;
   let automatedCalls = 0;
   const questions=[];
+  const automaticContexts=[];
   let autoResult={action:'article',language:'hu',articleId:'1',message:''};
   let providerError=null;
   const modelFetch=t.mock.method(globalThis, 'fetch', async (_url, request) => {
     if(JSON.parse(request.body).text.format.name==='nexa_ticket_auto') {
       automatedCalls++;
-      questions.push(JSON.parse(JSON.parse(request.body).input).context.question);
+      const context=JSON.parse(JSON.parse(request.body).input).context;
+      automaticContexts.push(context);
+      questions.push(context.question);
       if (providerError) return new Response(JSON.stringify({error:{code:providerError}}),{
         status:429,headers:{'retry-after':'35','content-type':'application/json'}
       });
@@ -126,7 +129,7 @@ test('Autopilot limits context, scopes draft access, and uses approved active kn
   assert.deepEqual(sent[0].allowedMentions,{parse:[],roles:[staff]});
   await automatic.handle({customId:'ticket-ai:allow',guildId,channelId,channel,user:{id:outsider},id:'823456789012345678',
     async deferReply(){},async editReply(){}});
-  assert.match(sent[1].content,/What can I help/);
+  assert.match(sent[1].content,/Miben segíthetek/);
   await db.query(`INSERT INTO nexabot_ticket_messages(guild_id,ticket_id,author_id,content,discord_message_id)
       VALUES($1,1,$2,'A beállítási segítség kell.','message-open')`,[guildId,outsider]);
   await automatic.enqueue(guildId,'message-open');
@@ -140,7 +143,7 @@ test('Autopilot limits context, scopes draft access, and uses approved active kn
       VALUES($1,1,$2,'Visszatérítés és fizetés','message-sensitive')`,[guildId,outsider]);
   await automatic.enqueue(guildId,'message-sensitive');
   await automatic.tick(client);
-  assert.match(sent[3].content,/human agent/);
+  assert.match(sent[3].content,/emberi ügyintéző/);
   assert.equal((await automatic.reviewState(guildId,1)).status,'human');
   assert.equal(automatedCalls,1);
 
@@ -209,6 +212,10 @@ test('Autopilot limits context, scopes draft access, and uses approved active kn
   autoResult={action:'clarify',language:'hu',articleId:'',message:'A böngészőben vagy az asztali alkalmazásban használod a Discordot?'};
   await sendQuestion('message-more','Még mindig nem hallom őket.');
   assert.match(sent.at(-1).content,/asztali alkalmazásban/);
+  assert.deepEqual(automaticContexts.at(-1).messages,[
+    {speaker:'requester',text:noKnowledgeQuestion},
+    {speaker:'assistant',text:'Ellenőrizd a kimeneti eszközt a Discord hangbeállításaiban.'}
+  ]);
   providerError='rate_limit_exceeded';
   const sentBeforeRetry=sent.length;
   await sendQuestion('message-provider-down','A böngészőt használom.');
@@ -227,7 +234,7 @@ test('Autopilot limits context, scopes draft access, and uses approved active kn
   assert.match(sent.at(-1).content,/asztali alkalmazásban/);
   providerError='insufficient_quota';
   await sendQuestion('message-quota-exhausted','A mikrofon beállításaiban merre menjek most?');
-  assert.match(sent.at(-1).content,/temporarily unavailable/);
+  assert.match(sent.at(-1).content,/átmenetileg nem elérhető/);
   assert.equal((await db.query("SELECT retry_at FROM nexabot_autopilot_sessions WHERE ticket_id=1")).rows[0].retry_at,null);
   assert.equal((await automatic.reviewState(guildId,1)).status,'active');
   assert.deepEqual(sent.at(-1).components[0].toJSON().components.map(button=>button.custom_id),['ticket-ai:stop']);
@@ -248,7 +255,7 @@ test('Autopilot limits context, scopes draft access, and uses approved active kn
 
   await db.query("UPDATE nexabot_autopilot_knowledge SET retired_at=NULL WHERE id=1");
   await sendQuestion('message-exact-article','Elfelejtett beállítási lépés?');
-  assert.match(sent.at(-1).content,/NEXA · Knowledge base/);
+  assert.match(sent.at(-1).content,/NEXA · Tudásbázis/);
   assert.match(sent.at(-1).content,/Nyisd meg a beállításlapot/);
 
   process.env.NEXA_TICKET_AI_PROBE='test-provider';

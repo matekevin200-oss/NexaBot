@@ -82,7 +82,7 @@ test('web support AI keeps the conversation private, replies to its question, an
   await ai.tick();
   assert.equal(calls.mock.callCount(),3);
   assert.equal((await db.query("SELECT ai_state FROM nexabot_web_support_tickets WHERE id=1")).rows[0].ai_state,'active');
-  assert.match((await db.query("SELECT content FROM nexabot_web_support_messages WHERE author_id='nexa-ai' ORDER BY id DESC LIMIT 1")).rows[0].content,/temporarily unavailable/);
+  assert.match((await db.query("SELECT content FROM nexabot_web_support_messages WHERE author_id='nexa-ai' ORDER BY id DESC LIMIT 1")).rows[0].content,/átmenetileg nem elérhető/);
   calls.mock.mockImplementation(async () => {
     entered();
     return new Promise(resolve => { resolveAnswer=resolve; });

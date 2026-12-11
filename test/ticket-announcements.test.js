@@ -1,0 +1,105 @@
+'use strict';
+
+const assert=require('node:assert/strict');
+const {test}=require('node:test');
+const {ChannelType,PermissionFlagsBits:P}=require('discord.js');
+const {PGlite}=require('@electric-sql/pglite');
+const config=require('../src/config');
+const announcements=require('../src/ticket-announcements');
+const autopilot=require('../src/next-ticket-autopilot');
+
+const requester='923456789012345678';
+
+function server(id) {
+  const member={id:requester};
+  return {id,ownerId:'923456789012345679',available:true,roles:{everyone:{id}},
+    members:{fetch:async ({user})=>user===requester?member:null},
+    channels:{cache:new Map()},client:{user:{id:'923456789012345680'}}};
+}
+
+function source(guild,id,name,{publicChannel=true,writable=false,type=ChannelType.GuildAnnouncement}={}) {
+  const messages=new Map();
+  const channel={id,name,guild,guildId:guild.id,type,nsfw:false,
+    permissionsFor:()=>({has:permission=>Array.isArray(permission)?publicChannel:permission===P.SendMessages?writable:publicChannel}),
+    messages:{async fetch(options){
+      if (options.message) {
+        const item=messages.get(options.message);
+        if (!item) throw Object.assign(new Error('Unknown Message'),{code:10008});
+        return item;
+      }
+      return new Map([...messages].sort((a,b)=>a[0]<b[0]?1:-1)
+        .filter(([id])=>!options.before||BigInt(id)<BigInt(options.before)).slice(0,options.limit));
+    }}};
+  guild.channels.cache.set(id,channel);
+  return {channel,messages};
+}
+
+function add(target,id,content,options={}) {
+  const message={id,channel:target.channel,channelId:target.channel.id,author:{id:requester},
+    content,createdTimestamp:Date.now(),...options};
+  target.messages.set(id,message);
+  return message;
+}
+
+test('ticket announcement memory indexes official text, verifies visibility and answers from the same server in Hungarian',async t=>{
+  const db=new PGlite();
+  t.after(()=>db.close());
+  t.mock.method(config,'dbQuery',async (sql,params)=>{
+    const result=await db.query(sql,params);
+    return {...result,rowCount:result.rows.length||result.affectedRows};
+  });
+  await db.exec("CREATE TABLE nexabot_schema_migrations(version INTEGER PRIMARY KEY,name TEXT); "+
+    "CREATE TABLE nexabot_public_releases(version TEXT PRIMARY KEY); CREATE TABLE nexabot_tickets(id BIGSERIAL PRIMARY KEY);");
+  await db.exec(require('../src/next-schema'));
+  process.env.OPENAI_API_KEY='fixture';
+  t.after(()=>delete process.env.OPENAI_API_KEY);
+
+  const first=server('423456789012345671'),other=server('423456789012345672');
+  const publicPosts=source(first,'523456789012345673','💎・vip-kiírások');
+  const publicOther=source(other,'523456789012345674','📣 annonces');
+  const privatePosts=source(first,'523456789012345675','belső-kiírások',{publicChannel:false});
+  const publicChat=source(first,'523456789012345676','hírek',{writable:true,type:ChannelType.GuildText});
+  const card=add(publicPosts,'623456789012345671','',{
+    embeds:[{title:'VIP rang',description:'Az itteni VIP rang közösségi programokhoz jár.'}],
+    components:[{type:17,components:[{type:10,content:'Kérd a jogosultság ellenőrzését a közösségi szervezőktől.'}]}]
+  });
+  await announcements.capture(add(publicOther,'623456789012345672','A Külső Világ VIP rangjához három meghívás kell.'));
+  await announcements.capture(add(privatePosts,'623456789012345673','VIP rang: ez a belső ügyintézői közlemény.'));
+  await announcements.capture(add(publicChat,'623456789012345674','VIP rang: ez egy nem jóváhagyott tagüzenet.'));
+  await announcements.tick({guilds:{cache:new Map([[first.id,first],[other.id,other]])}});
+  const persisted=(await db.query('SELECT guild_id,content FROM nexabot_ticket_announcements ORDER BY guild_id')).rows;
+  assert.equal(persisted.length,2);
+  assert.match(persisted[0].content,/közösségi szervezőktől/);
+  assert.match(persisted[1].content,/három meghívás/);
+
+  let modelResult={action:'article',language:'hu',articleId:'discord:'+card.id,
+    message:'Ezen a szerveren a VIP rang közösségi programokhoz jár. Az ellenőrzést a közösségi szervezőktől kérheted.'};
+  let latestContext;
+  t.mock.method(globalThis,'fetch',async (_url,request)=>{
+    const body=JSON.parse(request.body);
+    latestContext=JSON.parse(body.input).context;
+    assert.deepEqual(body.text.format.schema.properties.language.enum,['hu']);
+    return new Response(JSON.stringify({status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify(modelResult)}]}]}));
+  });
+  const conversation=[
+    {content:'Hogyan szerezhetek VIP rangot?'},
+    {assistant:true,content:'A Discord szerveren szeretnél VIP rangot?'},
+    {content:'Discor-on'}
+  ];
+  const answer=await autopilot.answerQuestion(first.id,'support',conversation,{guild:first,userId:requester});
+  assert.equal(answer.language,'hu');
+  assert.equal(answer.source,'announcement');
+  assert.match(answer.answer,/közösségi szervezőktől/);
+  assert.match(answer.answer,new RegExp(first.id+'/'+publicPosts.channel.id+'/'+card.id));
+  assert.deepEqual(latestContext.messages.map(item=>item.speaker),['requester','assistant']);
+  assert.equal(latestContext.question,'Discor-on');
+  assert.equal(latestContext.articles.length,1);
+  assert.doesNotMatch(JSON.stringify(latestContext),/három meghívás|belső ügyintézői|nem jóváhagyott/);
+
+  modelResult={action:'clarify',language:'en',articleId:'',message:'Could you clarify?'};
+  assert.match((await autopilot.answerQuestion(first.id,'support',conversation,{guild:first,userId:requester})).answer,/nem találtam biztos információt/);
+
+  publicPosts.messages.delete(card.id);
+  assert.deepEqual(await announcements.matching(first,requester,'VIP rang'),[]);
+  assert.equal((await db.query('SELECT COUNT(*)::int AS total FROM nexabot_ticket_announcements')).rows[0].total,1);
+});
