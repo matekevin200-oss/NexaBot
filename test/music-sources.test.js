@@ -1,0 +1,130 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const dns = require('node:dns/promises');
+const https = require('node:https');
+const { EventEmitter } = require('node:events');
+const { Readable } = require('node:stream');
+const { resolve, open, sanitizeSourceSettings, isPublicAddress } = require('../src/music-sources');
+
+const audioUrl = 'https://audio.example.net/channel.mp3';
+const trackId = '1234567890123456789012';
+const spotify = 'https://open.spotify.com/track/' + trackId;
+const YouTube = 'https://www.youtube.com/watch?v=u01aEH4QhbM';
+const defaultSettings = { sourceHosts: ['audio.example.net'] };
+
+function mockTransport(context, handler, lookup = () => [{ address: '1.1.1.1', family: 4 }]) {
+  const calls = [];
+  context.mock.method(dns, 'lookup', async (hostname, options) => {
+    assert.equal(options.all, true);
+    return lookup(hostname);
+  });
+  context.mock.method(https, 'request', (url, options, callback) => {
+    const req = new EventEmitter();
+    req.end = () => {
+      options.lookup(url.hostname, { all: false }, (error, address, family) => {
+        assert.ifError(error);
+        assert.equal(address, '1.1.1.1');
+        assert.equal(family, 4);
+      });
+      assert.equal(options.agent, false);
+      assert.equal(options.rejectUnauthorized, true);
+      assert.equal(options.servername, url.hostname);
+      assert.equal(options.headers['Accept-Encoding'], 'identity');
+      calls.push(url.href);
+      const data = handler(url);
+      const response = Readable.from([Buffer.from(data.body || 'audio')]);
+      response.statusCode = data.status || 200;
+      response.headers = data.headers || { 'content-type': 'audio/mpeg' };
+      response.setTimeout = () => {};
+      callback(response);
+    };
+    return req;
+  });
+  return calls;
+}
+
+test('music sources reject reserved IP ranges and normalize approved provider mappings', () => {
+  for (const address of ['127.0.0.1', '10.0.0.1', '172.20.1.1', '192.168.3.2',
+    '169.254.169.254', '100.64.1.1', '::1', '::ffff:10.0.0.1', 'fc00::1', 'fe80::2',
+    '192.0.2.1', '2001:db8::1', 'ff02::1']) {
+    assert.equal(isPublicAddress(address), false, address);
+  }
+  assert.equal(isPublicAddress('1.1.1.1'), true);
+  assert.equal(isPublicAddress('2606:4700:4700::1111'), true);
+  assert.deepEqual(sanitizeSourceSettings([' AUDIO.EXAMPLE.NET ', 'audio.example.net'],
+    { [spotify + '?si=example']: audioUrl }), { sourceHosts: ['audio.example.net'], sourceLinks: { [spotify]: audioUrl } });
+  assert.throws(() => sanitizeSourceSettings(['127.0.0.1'], {}), { status: 400 });
+  assert.throws(() => sanitizeSourceSettings(['*.example.net'], {}), { status: 400 });
+  assert.throws(() => sanitizeSourceSettings([], { [YouTube]: spotify }), { status: 400 });
+});
+
+test('direct audio connects to an explicitly vetted public address and streams only from approved hosts', async t => {
+  const calls = mockTransport(t, () => ({ body: 'mock audio bytes' }));
+  const track = await resolve(audioUrl, defaultSettings);
+  assert.equal(track.title, 'channel');
+  assert.equal(track.source, 'direct');
+  const media = await open({ ...track });
+  const result = await media.toArray();
+  assert.equal(Buffer.concat(result).toString(), 'mock audio bytes');
+  assert.deepEqual(calls, [audioUrl]);
+  await assert.rejects(() => open(track, { sourceHosts: ['unrelated.example.net'] }), { status: 403 });
+  await assert.rejects(() => resolve('http://audio.example.net/channel.mp3', defaultSettings), { status: 400 });
+  await assert.rejects(() => resolve('https://audio.example.net:8443/channel.mp3', defaultSettings), { status: 400 });
+  assert.deepEqual(calls, [audioUrl]);
+});
+
+test('blocked DNS prevents any media connection', async t => {
+  const calls = mockTransport(t, () => ({}), () => [
+    { address: '1.1.1.1', family: 4 }, { address: '10.20.30.40', family: 4 }
+  ]);
+  const track = await resolve(audioUrl, defaultSettings);
+  await assert.rejects(() => open(track), { status: 403 });
+  assert.deepEqual(calls, []);
+});
+
+test('redirects must pass the server host policy and fresh public DNS checks', async t => {
+  const redirect = 'https://radio.example.org/live';
+  const calls = mockTransport(t, url => url.href === audioUrl ? {
+    status: 302, headers: { location: redirect }
+  } : { body: 'redirect target audio' });
+  const first = await resolve(audioUrl, defaultSettings);
+  await assert.rejects(() => open(first), { status: 403 });
+  assert.deepEqual(calls, [audioUrl]);
+  const settings = { sourceHosts: ['audio.example.net', 'radio.example.org'] };
+  const playable = await resolve(audioUrl, settings);
+  const media = await open(playable);
+  assert.equal(Buffer.concat(await media.toArray()).toString(), 'redirect target audio');
+  assert.deepEqual(calls, [audioUrl, audioUrl, redirect]);
+});
+
+test('a provider link can expose official metadata but cannot provide playback without a licensed mapping', async t => {
+  const calls = mockTransport(t, url => {
+    if (url.pathname === '/oembed') return {
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ title: 'The title', author_name: 'The artist', thumbnail_url: 'https://i.scdn.co/image/sample' })
+    };
+    return { body: 'licensed media' };
+  });
+  await assert.rejects(() => resolve('https://youtu.be/u01aEH4QhbM', defaultSettings), error => {
+    assert.equal(error.status, 422);
+    assert.equal(error.metadata.title, 'The title');
+    assert.equal(error.metadata.artist, 'The artist');
+    assert.equal(error.metadata.artworkUrl, 'https://i.scdn.co/image/sample');
+    return true;
+  });
+  const settings = sanitizeSourceSettings(['audio.example.net'], { [spotify]: audioUrl });
+  const mapped = await resolve(spotify + '?si=ignored', settings);
+  assert.equal(mapped.source, 'spotify');
+  assert.equal(mapped.url, audioUrl);
+  const media = await open(mapped);
+  assert.equal(Buffer.concat(await media.toArray()).toString(), 'licensed media');
+  assert.deepEqual(calls.map(value => new URL(value).hostname), ['www.youtube.com', 'open.spotify.com', 'audio.example.net']);
+});
+
+test('HTML and indirect playlist responses never reach the decoder', async t => {
+  const types = ['text/html', 'audio/x-mpegurl'];
+  mockTransport(t, () => ({ headers: { 'content-type': types.shift() } }));
+  const track = await resolve(audioUrl, defaultSettings);
+  await assert.rejects(() => open(track), { status: 415 });
+  await assert.rejects(() => open(track), { status: 415 });
+});
