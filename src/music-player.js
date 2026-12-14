@@ -394,15 +394,29 @@ async function reconnectConfigured(state) {
   await connect(state, room);
 }
 
-function openDecoder(input, onFailure) {
+function decodedMetadata(header) {
+  const match = header.match(/^[ \t]+Duration:[ \t]+(\d{1,5}):([0-5]\d):([0-5]\d(?:\.\d{1,3})?),/m);
+  const durationMs = match
+    ? Math.round((Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3])) * 1000)
+    : null;
+  const tags = {};
+  for (const match of header.matchAll(/^[ \t]{3,}(title|artist)[ \t]*:[ \t]*([^\r\n]+)/gim)) {
+    const name = match[1].toLowerCase();
+    if (tags[name]) continue;
+    tags[name] = match[2].replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/gu, '').trim().slice(0, 160);
+  }
+  return { ...tags, durationMs };
+}
+
+function openDecoder(input, onFailure, onMetadata) {
   const args = [
-    '-nostdin', '-hide_banner', '-loglevel', 'error',
+    '-nostdin', '-hide_banner', '-nostats', '-loglevel', 'info',
     '-probesize', '2000000', '-analyzeduration', '5000000', '-threads', '1',
     '-protocol_whitelist', 'pipe', '-format_whitelist', 'mp3,ogg,wav,flac,aac,matroska,webm,mov,mp4,m4a,3gp,3g2,mj2',
     '-i', 'pipe:0', '-map', '0:a:0', '-vn', '-sn', '-dn',
     '-threads', '1', '-f', 's16le', '-ar', '48000', '-ac', '2', 'pipe:1'
   ];
-  const child = spawn(ffmpeg || 'ffmpeg', args, { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
+  const child = spawn(ffmpeg || 'ffmpeg', args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
   let disposed = false;
   let failed = false;
   const fail = () => {
@@ -414,6 +428,21 @@ function openDecoder(input, onFailure) {
   timer.unref?.();
   child.stdout.once('data', () => clearTimeout(timer));
   child.stdout.on('error', fail);
+  let header = '';
+  let headerDone = false;
+  const metadataLimit = 12_288;
+  child.stderr?.on('data', chunk => {
+    if (headerDone || disposed) return;
+    header += chunk.toString('utf8').slice(0, metadataLimit - header.length);
+    // Inspect only the input report before FFmpeg describes its PCM output.
+    const output = header.indexOf('\nOutput #');
+    if (output === -1 && header.length < metadataLimit) return;
+    headerDone = true;
+    const metadata = decodedMetadata(output === -1 ? header : header.slice(0, output));
+    header = '';
+    onMetadata(metadata);
+  });
+  child.stderr?.on('error', () => undefined);
   child.on('error', fail);
   child.on('close', code => {
     clearTimeout(timer);
@@ -434,6 +463,7 @@ function openDecoder(input, onFailure) {
       input.destroy();
       child.stdin.destroy();
       child.stdout.destroy();
+      child.stderr?.destroy();
       if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
     }
   };
@@ -461,7 +491,15 @@ async function startTrack(state, track) {
     if (shuttingDown) throw connectionError();
     decoder = openDecoder(stream, () => event(state, () => {
       if (resource && state.resource === resource) return trackFailed(state);
-    }));
+    }), metadata => {
+      if (!resource || state.resource !== resource || state.current !== track) return;
+      if (metadata.durationMs !== null && track.durationMs == null) track.durationMs = metadata.durationMs;
+      if (track.source === 'direct') {
+        if (metadata.title) track.title = metadata.title;
+        if (metadata.artist && !track.artist) track.artist = metadata.artist;
+      }
+      changed(state);
+    });
     resource = voice.createAudioResource(decoder.output, { inputType: voice.StreamType.Raw, inlineVolume: true });
     resource.volume.setVolume(state.settings.volume / 100);
     state.resource = resource;
