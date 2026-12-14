@@ -204,7 +204,19 @@ async function openResponse(initialUrl, hosts, headers, maxRedirects = MAX_REDIR
 }
 
 function cleanLabel(value) {
-  return typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f]/gu, ' ').trim().slice(0, 160) : '';
+  return typeof value === 'string'
+    ? value.replace(/[\u0000-\u001f\u007f\u2028\u2029]/gu, ' ').replace(/\p{Bidi_Control}/gu, '').trim().slice(0, 160)
+    : '';
+}
+
+const messagePunctuation = {
+  '*': '∗', '_': '＿', '~': '∼', '[': '［', ']': '］', '<': '‹', '>': '›',
+  '\\': '＼', '|': '｜', '@': '＠', '#': '＃', '`': 'ˋ'
+};
+
+function providerMessageLabel(value) {
+  return [...cleanLabel(value)].map(character => messagePunctuation[character] || character).join('')
+    .replace(/(?<=[a-z0-9])\.(?=[a-z0-9])/giu, '․').replace(/https?:/giu, scheme => scheme.slice(0, -1) + '꞉');
 }
 
 function artwork(value) {
@@ -258,8 +270,10 @@ async function resolve(input, settings = {}) {
     metadata = { title: details?.title || label + ' · ' + reference.id, artist: details?.artist || null,
       artworkUrl: details?.artworkUrl || null, durationMs: details?.durationMs ?? null };
     if (!mapping) {
-      const error = new MusicSourceError(422, label + ': this link provides metadata only. Configure a licensed audio source for it on this server.',
-        label + ': ez a link metaadatot ad. A lejátszáshoz rendelj hozzá jogtisztán használható hangforrást a szerveren.');
+      const detailsText = [details?.title, details?.artist].map(providerMessageLabel).filter(Boolean).join(' · ');
+      const detailLine = detailsText ? '\n' + detailsText : '';
+      const error = new MusicSourceError(422, label + ': this link provides metadata only. Configure a licensed audio source for it on this server.' + detailLine,
+        label + ': ez a link metaadatot ad. A lejátszáshoz rendelj hozzá jogtisztán használható hangforrást a szerveren.' + detailLine);
       error.metadata = metadata;
       throw error;
     }
