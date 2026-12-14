@@ -620,7 +620,9 @@ async function configureAlwaysOn(state, member, input) {
     return;
   }
   if (!next.stayWhenEmpty && !hasHumans(room)) {
-    if (state.voiceChannelId !== room.id || !state.current) destroyConnection(state);
+    haltTrack(state);
+    state.queue.length = 0;
+    destroyConnection(state);
     return;
   }
   try {
@@ -800,6 +802,21 @@ async function act(guild, actorId, action, input = {}) {
   }, true);
 }
 
+function stopWhenVacant(state, channelId) {
+  cancelTimer(state, 'idleTimer');
+  state.idleTimer = setTimeout(() => event(state, () => {
+    state.idleTimer = null;
+    const room = state.guild.channels.cache.get(channelId);
+    if (state.settings.alwaysOn || state.voiceChannelId !== channelId || hasHumans(room || {})) return;
+    haltTrack(state);
+    state.queue.length = 0;
+    destroyConnection(state);
+    changed(state);
+    discardIfQuiet(state);
+  }), IDLE_TIMEOUT);
+  state.idleTimer.unref?.();
+}
+
 function handleVoiceState(before, after) {
   const guildId = after.guild.id;
   const state = sessions.get(guildId);
@@ -809,7 +826,18 @@ function handleVoiceState(before, after) {
     event(state, () => loseConnection(state, connection));
     return;
   }
-  if (!state.settings.alwaysOn || state.settings.stayWhenEmpty || after.member?.user.bot) return;
+  if (after.member?.user.bot) return;
+  if (!state.settings.alwaysOn) {
+    const channelId = state.voiceChannelId;
+    if (channelId && (before.channelId === channelId || after.channelId === channelId)) event(state, () => {
+      if (state.settings.alwaysOn || state.voiceChannelId !== channelId) return;
+      const room = state.guild.channels.cache.get(channelId) || before.channel || after.channel;
+      if (hasHumans(room || {})) scheduleIdle(state);
+      else stopWhenVacant(state, channelId);
+    });
+    return;
+  }
+  if (state.settings.stayWhenEmpty) return;
   const configured = state.settings.channelId;
   if (before.channelId !== configured && after.channelId !== configured) return;
   event(state, async () => {
