@@ -202,6 +202,7 @@ function registerEvents(client) {
   listen(Events.VoiceStateUpdate, (oldState,newState)=>require('./lfg').handleVoiceState(oldState,newState));
   listen(Events.ChannelDelete, channel=>require('./lfg').handleChannelDelete(channel));
   listen(Events.VoiceStateUpdate, handleTempVoice);
+  listen(Events.VoiceStateUpdate, (oldState, newState) => require('./music-player').handleVoiceState(oldState, newState));
   listen(Events.VoiceStateUpdate, (oldState, newState) => require('./voice-rooms').handleVoiceState(oldState, newState));
   listen(Events.ChannelDelete, (channel) => require('./voice-rooms').handleChannelDelete(channel));
 
