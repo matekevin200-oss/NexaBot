@@ -895,7 +895,7 @@ function layout(title, content, session = null, branding = null, language = null
   }
   const currentGuild = activeGuildId ? sidebarGuilds.find((item) => item.id === activeGuildId) : null;
   const serverSwitcher = activeGuildId ? `<div class="server-context"><div class="server-context-label">${pageLanguage === 'en' ? 'Active server' : 'Aktív szerver'}</div><select class="server-select" data-server-switch aria-label="${pageLanguage === 'en' ? 'Switch server' : 'Szerverváltás'}"><option value="${guildBase}/control">${escapeHtml(currentGuild?.name || title.split('•').pop()?.trim() || activeGuildId)}</option>${sidebarGuilds.filter((item)=>item.id!==activeGuildId).map((item)=>`<option value="/dashboard/guild/${escapeHtml(item.id)}/control">${escapeHtml(item.name)}</option>`).join('')}<option value="/dashboard">— ${pageLanguage === 'en' ? 'All servers' : 'Összes szerver'} —</option></select><div class="server-context-id">${escapeHtml(activeGuildId)}</div></div>` : '';
-  const serverNav = activeGuildId ? `${serverSwitcher}<div class="side-label">${pageLanguage === 'en' ? 'Server settings' : 'Szerverbeállítások'}</div>${nav('control',`${guildBase}/control`,'◈','All settings','Összes beállítás')}${nav('announcements',`${guildBase}/control#announcements`,'📣','Announcements','Kiírások és bejelentések')}<a class="side-link" data-nav-label="${pageLanguage === 'en' ? 'subscription' : 'előfizetés'}" href="/billing?guild=${escapeHtml(activeGuildId)}"><span class="side-icon">◉</span><span>${pageLanguage === 'en' ? 'Subscription' : 'Előfizetés'}</span></a>` : '';
+  const serverNav = activeGuildId ? `${serverSwitcher}<div class="side-label">${pageLanguage === 'en' ? 'Server settings' : 'Szerverbeállítások'}</div>${nav('control',`${guildBase}/control`,'◈','All settings','Összes beállítás')}${nav('music',`${guildBase}/music`,'♫','Music','Zene')}${nav('announcements',`${guildBase}/control#announcements`,'📣','Announcements','Kiírások és bejelentések')}<a class="side-link" data-nav-label="${pageLanguage === 'en' ? 'subscription' : 'előfizetés'}" href="/billing?guild=${escapeHtml(activeGuildId)}"><span class="side-icon">◉</span><span>${pageLanguage === 'en' ? 'Subscription' : 'Előfizetés'}</span></a>` : '';
   const sidebarNavigation = ownerView
     ? `<div class="side-search"><span aria-hidden="true">⌕</span><input data-nav-search type="search" autocomplete="off" aria-label="${pageLanguage === 'en' ? 'Find owner tools' : 'Owner eszköz keresése'}" placeholder="${pageLanguage === 'en' ? 'Search menu…' : 'Menü keresése…'}"></div>
       <div class="side-label">Owner Center</div>
@@ -4236,6 +4236,7 @@ body.nexa-settings-page .guild-console .settings>section .switch>input:disabled{
       ${options.showBtk ? `<a class="guild-console-action" href="/dashboard/guild/${guildId}/btk">BTK</a>` : ''}
       <a class="guild-console-action" href="/dashboard/guild/${guildId}/network/mirror">NEXA MIRROR</a>
       <a class="guild-console-action" href="/dashboard/guild/${guildId}/emergency-hamburg">Emergency Hamburg</a>
+      <a class="guild-console-action" href="/dashboard/guild/${guildId}/music">${en ? 'Music' : 'Zene'}</a>
       ${session.user.id === guild.ownerId ? `<a class="guild-console-action" href="/dashboard/guild/${guildId}/rewind">NEXA REWIND</a>
         <a class="guild-console-action" href="/dashboard/guild/${guildId}/discover">NEXA Discover</a>
         <a class="guild-console-action" href="/dashboard/guild/${guildId}/network/events">${en ? 'Events' : 'Események'}</a>
@@ -4948,6 +4949,10 @@ async function handleRequest(client, request, response, healthProvider = null, o
     response.writeHead(200, baseHeaders({ 'Content-Type': 'image/webp', 'Cache-Control': 'public, max-age=86400' }));
     return response.end(artwork);
   }
+  if (request.method === 'GET' && url.pathname === '/assets/nexa-music.js') {
+    const script = await require('node:fs/promises').readFile(require('node:path').resolve('assets', 'nexa-music.js'));
+    return sendJavaScript(response, 200, script);
+  }
   if (request.method === 'GET' && url.pathname === '/assets/nexa-dashboard.js') {
     return sendJavaScript(response, 200, dashboardClientScript());
   }
@@ -4990,7 +4995,7 @@ async function handleRequest(client, request, response, healthProvider = null, o
     if(mdtFlow&&!/^[a-zA-Z0-9_-]{32}$/.test(mdtFlow))return sendJson(response,400,{error:'Érvénytelen MDT-belépési folyamat.'});
     for(const[key,value]of oauthStates)if((typeof value==='object'?value.expiresAt:value)<Date.now())oauthStates.delete(key);
     const returnTo=url.searchParams.get('returnTo')||'';
-    const safeReturnTo = returnTo===power.PATH ? power.PATH : hamburgReturnTo(returnTo) || (/^(?:\/helpdesk(?:\/\d{16,22}(?:\/\d{1,19})?)?|\/case\/\d{16,22}\/\d{1,19}|\/network\/events\/[a-f0-9]{16})$/.test(returnTo) ? returnTo : null);
+    const safeReturnTo = returnTo===power.PATH ? power.PATH : hamburgReturnTo(returnTo) || (/^(?:\/dashboard\/guild\/\d{16,22}\/music|\/helpdesk(?:\/\d{16,22}(?:\/\d{1,19})?)?|\/case\/\d{16,22}\/\d{1,19}|\/network\/events\/[a-f0-9]{16})$/.test(returnTo) ? returnTo : null);
     oauthStates.set(state, {expiresAt:Date.now() + 10 * 60 * 1000,mdtFlow:mdtFlow||null,returnTo:safeReturnTo});
     const authorize = new URL('https://discord.com/oauth2/authorize');
     authorize.search = new URLSearchParams({
@@ -5032,7 +5037,11 @@ async function handleRequest(client, request, response, healthProvider = null, o
     return redirect(response, '/', [sessionCookie('', 0),power.cookie('',rootUrl().startsWith('https://'))]);
   }
   if ((url.pathname.startsWith('/dashboard') || url.pathname.startsWith('/owner') || url.pathname.startsWith('/billing') || url.pathname.startsWith('/support') || url.pathname.startsWith('/notifications') || url.pathname.startsWith('/profile')) && !session) {
-    const destination = hamburgReturnTo(url.pathname + url.search);
+    if (/^\/dashboard\/guild\/\d{16,22}\/music\/state$/.test(url.pathname)) {
+      return sendJson(response, 401, { error: 'Sign in again / Jelentkezz be újra.' });
+    }
+    const destination = /^\/dashboard\/guild\/\d{16,22}\/music$/.test(url.pathname)
+      ? url.pathname : hamburgReturnTo(url.pathname + url.search);
     return redirect(response, destination ? `/login?returnTo=${encodeURIComponent(destination)}` : '/login');
   }
   const networkHelpers = {
@@ -5981,6 +5990,57 @@ async function handleRequest(client, request, response, healthProvider = null, o
   }
   if (request.method === 'GET' && url.pathname === '/dashboard') {
     return sendHtml(response, 200, await dashboardList(client, session, url.searchParams));
+  }
+
+
+  const musicMatch = url.pathname.match(/^\/dashboard\/guild\/(\d{16,22})\/music(\/state)?$/);
+  if (musicMatch) {
+    const json = Boolean(musicMatch[2]) || (request.method === 'POST' && String(request.headers.accept || '').includes('application/json'));
+    const guild = client.guilds.cache.get(musicMatch[1]);
+    const settings = guild ? getGuildConfig(guild.id) : null;
+    const en = settings?.language !== 'hu';
+    const title = en ? 'NEXA Music' : 'NEXA Zene';
+    const denied = en ? 'You do not have access to music for this server.' : 'Ehhez a szerverhez nincs zenei hozzáférésed.';
+    const respondError = (status, error) => json
+      ? sendJson(response, status, { error })
+      : sendHtml(response, status, errorPage(title, error, session));
+    if (!guild?.available || !session?.guilds.some(item => item.id === guild.id)) return respondError(404, denied);
+    try {
+      const member = await guild.members.fetch({ user: session.user.id, force: true }).catch(() => null);
+      if (!member || member.user.bot) return respondError(403, denied);
+      const managerRole = settings.roles.dashboard;
+      const managesDashboard = isOwnerUser(session.user.id) || member.id === guild.ownerId
+        || member.permissions.has(PermissionFlagsBits.ManageGuild)
+        || Boolean(managerRole && member.roles.cache.has(managerRole));
+      if (!managesDashboard) {
+        const musicPolicy = await require('./music-player').getSettings(guild.id);
+        if (!musicPolicy.djRoleIds.some(roleId => member.roles.cache.has(roleId))) return respondError(403, denied);
+      }
+
+      const music = require('./music-web');
+      if (request.method === 'GET') {
+        if (musicMatch[2]) return sendJson(response, 200, await music.state(guild, session.user.id));
+        const markup = await music.render(guild, { ...session, language: en ? 'en' : 'hu' });
+        return sendHtml(response, 200, layout(title, markup, session, settings.branding, en ? 'en' : 'hu', 'music', url.pathname));
+      }
+      if (request.method !== 'POST' || musicMatch[2]) {
+        return respondError(405, en ? 'Method not allowed.' : 'Ez a kérés itt nem használható.');
+      }
+      const form = new URLSearchParams((await readRawBody(request, 32_768)).toString('utf8'));
+      if (form.get('csrf') !== session.csrf) {
+        return respondError(403, en ? 'Refresh this page and try again.' : 'Frissítsd az oldalt, majd próbáld újra.');
+      }
+      const result = await music.mutate(guild, session.user.id, form);
+      if (json) return sendJson(response, 200, result);
+      return redirect(response, url.pathname, null, 303);
+    } catch (error) {
+      const code = error.status || error.statusCode;
+      if (Number.isInteger(code) && code >= 400 && code <= 499) {
+        return respondError(code, en ? error.message : (error.hungarian || error.message));
+      }
+      await recordError(error, { command: 'music_web', guildId: guild.id, userId: session.user.id });
+      return respondError(503, en ? 'Music is temporarily unavailable.' : 'A zenelejátszó átmenetileg nem elérhető.');
+    }
   }
 
   const commandsMatch = url.pathname.match(/^\/dashboard\/guild\/(\d{16,22})\/commands(\/delete)?$/);
