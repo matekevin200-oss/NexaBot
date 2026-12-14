@@ -1,0 +1,202 @@
+(function initializeMusicCenter() {
+'use strict';
+
+for (const root of document.querySelectorAll('[data-music-root]')) {
+  const endpoint = root.dataset.endpoint;
+  if (!/^\/dashboard\/guild\/\d{16,22}\/music$/.test(endpoint || '')) continue;
+  let labels;
+  try { labels = JSON.parse(root.dataset.labels); } catch { continue; }
+
+  const find = name => root.querySelector(`[data-music-${name}]`);
+  const playing = find('playing');
+  const picture = find('art');
+  const artPlaceholder = find('art-empty');
+  const queue = find('queue');
+  const volume = find('volume');
+  const loop = find('loop');
+  const feedback = find('feedback');
+  const syncStatus = find('sync');
+  let locked = false;
+  let revision = 0;
+  let timer = null;
+  let request = null;
+  let stopped = false;
+  let failures = 0;
+  let queueFingerprint = '';
+  let failedArtwork = null;
+
+  function setText(field, value) {
+    const element = find(field);
+    if (element && element.textContent !== value) element.textContent = value;
+  }
+
+  function displayLength(value) {
+    if (!Number.isFinite(value) || value <= 0) return '—';
+    const seconds = Math.floor(value / 1000);
+    return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+  }
+
+  function drawArtwork(value) {
+    // The server exposes thumbnails only from official artwork hosts.
+    if (!value || value === failedArtwork) {
+      picture.hidden = true;
+      if (picture.hasAttribute('src')) picture.removeAttribute('src');
+      artPlaceholder.hidden = false;
+      return;
+    }
+    if (picture.getAttribute('src') !== value) picture.setAttribute('src', value);
+    picture.hidden = false;
+    artPlaceholder.hidden = true;
+  }
+
+  picture.addEventListener('error', () => {
+    failedArtwork = picture.getAttribute('src');
+    drawArtwork(null);
+  });
+  if (picture.hasAttribute('src') && picture.complete && !picture.naturalWidth) {
+    failedArtwork = picture.getAttribute('src');
+    drawArtwork(null);
+  }
+
+  function apply(view, { editedVolume = false, editedLoop = false } = {}) {
+    playing.dataset.status = view.status;
+    setText('state', labels.states[view.status] || labels.states.idle);
+    setText('title', view.current?.title || labels.empty);
+    setText('artist', view.current?.artist || '');
+    setText('duration', displayLength(view.current?.durationMs));
+    setText('channel', view.channel || '—');
+    drawArtwork(view.current?.artworkUrl);
+    const paused = view.status === 'paused';
+    const toggle = find('toggle');
+    if (toggle) toggle.textContent = `⏯ ${paused ? labels.resume : labels.pause}`;
+    if (volume && (editedVolume || document.activeElement !== volume)) {
+      volume.value = String(view.volume);
+      setText('volume-label', `${volume.value}%`);
+    }
+    if (loop && (editedLoop || document.activeElement !== loop)) loop.value = view.loop;
+
+    const tracks = Array.isArray(view.queue) ? view.queue : [];
+    setText('count', String(view.queueLength ?? tracks.length));
+    find('queue-empty').hidden = tracks.length > 0;
+    const trackKey = JSON.stringify(tracks.map(track => [track.title, track.artist]));
+    if (queueFingerprint !== trackKey) {
+      queueFingerprint = trackKey;
+      const entries = document.createDocumentFragment();
+      for (const track of tracks) {
+        const item = document.createElement('li');
+        const title = document.createElement('strong');
+        title.textContent = track.title || '—';
+        item.append(title);
+        if (track.artist) {
+          const artist = document.createElement('small');
+          artist.textContent = track.artist;
+          item.append(artist);
+        }
+        entries.append(item);
+      }
+      queue.replaceChildren(entries);
+    }
+  }
+
+  function errorMessage(result) {
+    const problem = result?.error;
+    if (typeof problem === 'string') return problem;
+    if (typeof problem?.message === 'string') return problem.message;
+    return typeof result?.message === 'string' ? result.message : labels.failure;
+  }
+
+  function schedule(milliseconds = 8500) {
+    clearTimeout(timer);
+    if (!stopped) timer = setTimeout(refresh, milliseconds);
+  }
+
+  async function refresh() {
+    if (locked || request || document.hidden) {
+      schedule();
+      return;
+    }
+    const startRevision = revision;
+    const currentRequest = new AbortController();
+    request = currentRequest;
+    const timeout = setTimeout(() => currentRequest.abort(), 6500);
+    try {
+      const response = await fetch(`${endpoint}/state`, {
+        headers: { Accept: 'application/json' }, credentials: 'same-origin', cache: 'no-store', signal: currentRequest.signal
+      });
+      if (revision !== startRevision) return;
+      if ([401, 403, 404].includes(response.status) || response.redirected) {
+        stopped = true;
+        syncStatus.textContent = labels.forbidden;
+        return;
+      }
+      if (!response.ok) throw new Error(labels.disconnected);
+      const result = await response.json();
+      if (revision === startRevision && result?.player) {
+        apply(result.player);
+        failures = 0;
+        syncStatus.textContent = '';
+      }
+    } catch {
+      if (revision === startRevision && ++failures > 1) syncStatus.textContent = labels.disconnected;
+    } finally {
+      clearTimeout(timeout);
+      if (request === currentRequest) request = null;
+      schedule(failures > 1 ? 18000 : 8500);
+    }
+  }
+
+  if (volume) volume.addEventListener('input', () => setText('volume-label', `${volume.value}%`));
+  root.addEventListener('submit', async event => {
+    const form = event.target;
+    if (!form.matches('[data-music-form]')) return;
+    event.preventDefault();
+    if (locked) return;
+    locked = true;
+    revision += 1;
+    request?.abort();
+    feedback.textContent = '';
+    root.setAttribute('aria-busy', 'true');
+    const data = new FormData(form);
+    const pressed = event.submitter;
+    if (pressed?.name) data.set(pressed.name, pressed.value);
+    const action = data.get('action') || (form.querySelector('[data-music-input]') ? 'play' : '');
+    if (action) data.set('action', action);
+    const disabled = [...root.querySelectorAll('button[type=submit]')].filter(button => !button.disabled);
+    for (const button of disabled) button.disabled = true;
+    try {
+      const response = await fetch(endpoint, {
+        method: 'POST', credentials: 'same-origin',
+        headers: { Accept: 'application/json' }, body: new URLSearchParams(data)
+      });
+      if (response.redirected || response.status === 401) throw new Error(labels.forbidden);
+      const result = await response.json();
+      if (!response.ok || result?.ok === false || !result?.player) throw new Error(errorMessage(result));
+      apply(result.player, { editedVolume: action === 'volume', editedLoop: action === 'loop' });
+      if (action === 'play') find('input').value = '';
+      feedback.dataset.kind = 'success';
+      feedback.textContent = result.message || labels.saved;
+      failures = 0;
+      syncStatus.textContent = '';
+    } catch (error) {
+      feedback.dataset.kind = 'error';
+      feedback.textContent = error.message || labels.failure;
+    } finally {
+      for (const button of disabled) button.disabled = false;
+      root.removeAttribute('aria-busy');
+      locked = false;
+      schedule();
+    }
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) request?.abort();
+    else schedule(0);
+  });
+  window.addEventListener('pagehide', () => {
+    clearTimeout(timer);
+    request?.abort();
+  });
+  window.addEventListener('pageshow', event => { if (event.persisted) schedule(0); });
+  schedule();
+}
+})();
