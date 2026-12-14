@@ -72,6 +72,7 @@ function fixture() {
         const child = new EventEmitter();
         child.stdin = new PassThrough();
         child.stdout = new PassThrough();
+        child.stderr = new PassThrough();
         child.exitCode = null;
         child.signalCode = null;
         child.kill = signal => { child.signalCode = signal; child.emit('close', null); };
@@ -100,7 +101,7 @@ function fixture() {
     },
     './telemetry': { recordError: async () => {} },
     './music-sources': {
-      async resolve(input) { return { title: input, artist: 'Example', durationMs: 2000, url: 'https://radio.example/audio?private=1' }; },
+      async resolve(input) { return { title: input, artist: null, durationMs: null, source: 'direct', url: 'https://radio.example/audio?private=1' }; },
       async open() { return Readable.from([Buffer.alloc(64)]); },
       sanitizeSourceSettings: (sourceHosts, sourceLinks) => ({ sourceHosts, sourceLinks })
     }
@@ -235,4 +236,19 @@ test('24/7 restores the selected connection and reconnects without automatically
   assert.equal(player.snapshot(guild.id).connected, true);
   assert.equal(player.snapshot(guild.id).current, null);
   assert.equal(player.snapshot(guild.id).queue.length, 0);
+});
+
+test('direct audio gets duration and tags from the existing decoder without exposing its URL', async t => {
+  const { player, decoders } = fixture();
+  t.after(() => player.shutdown());
+  const { guild, owner } = guildFixture();
+  await player.act(guild, owner.id, 'play', { input: 'track.mp3' });
+  assert.equal(player.snapshot(guild.id).current.durationMs, null);
+  decoders[0].stderr.write('Input #0, mp3, from \'pipe:0\':\n  Metadata:\n    title : Signal\n    artist : Studio Mix\n  Duration: 00:01');
+  decoders[0].stderr.write(':03.50, start: 0.000000\nOutput #0, s16le, to \'pipe:1\':\n');
+  const current = player.snapshot(guild.id).current;
+  assert.equal(current.durationMs, 63_500);
+  assert.equal(current.title, 'Signal');
+  assert.equal(current.artist, 'Studio Mix');
+  assert.equal('url' in current, false);
 });
