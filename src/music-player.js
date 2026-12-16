@@ -5,6 +5,8 @@ const ffmpeg = require('ffmpeg-static');
 const { dbQuery } = require('./config');
 const { recordError } = require('./telemetry');
 const sources = require('./music-sources');
+const catalog = require('./music-search');
+const companion = require('./music-companion');
 
 const SCHEMA = `
   CREATE TABLE IF NOT EXISTS nexabot_music_settings (
@@ -60,6 +62,8 @@ function readConfig(config = {}) {
   const sourceLinks = values.sourceLinks && typeof values.sourceLinks === 'object' && !Array.isArray(values.sourceLinks) ? values.sourceLinks : {};
   return {
     volume,
+    secondaryVolume: Number.isInteger(values.secondaryVolume) && values.secondaryVolume >= 0 && values.secondaryVolume <= 200
+      ? values.secondaryVolume : DEFAULTS.volume,
     alwaysOn: values.alwaysOn === true,
     stayWhenEmpty: values.stayWhenEmpty === true,
     channelId: safeId(values.channelId),
@@ -89,7 +93,21 @@ async function saveSettings(guildId, settings) {
     'ON CONFLICT (guild_id) DO UPDATE SET config=EXCLUDED.config, updated_at=NOW()',
     [guildId, JSON.stringify(settings)]
   );
+  for (const state of guildSessions(guildId)) state.settings = sessionSettings(settings, state.secondary);
   return settings;
+}
+
+function sessionSettings(settings, secondary) {
+  // The persisted 24/7 reservation belongs to the primary account.
+  return secondary ? { ...settings, volume: settings.secondaryVolume, channelId: null, alwaysOn: false, stayWhenEmpty: false } : settings;
+}
+
+function guildSessions(guildId) {
+  return [sessions.get(guildId), sessions.get(guildId + ':second')].filter(Boolean);
+}
+
+function sessionChannel(state) {
+  return state.voiceChannelId || (state.settings.alwaysOn ? state.settings.channelId : null);
 }
 
 function serialize(guildId, callback, userRequest = false) {
@@ -128,8 +146,18 @@ function publicTrack(track) {
   };
 }
 
-function snapshot(guildId) {
-  const state = sessions.get(guildId);
+function snapshot(guildId, channelId) {
+  const states = guildSessions(guildId);
+  const state = channelId ? states.find(item => sessionChannel(item) === channelId)
+    : states.find(item => item.current) || states.find(item => item.connection) || states[0];
+  return describe(guildId, state);
+}
+
+function activeRooms(guildId) {
+  return guildSessions(guildId).filter(state => sessionChannel(state)).map(state => describe(guildId, state));
+}
+
+function describe(guildId, state) {
   const settings = state?.settings || DEFAULTS;
   const playerStatus = state?.player.state.status;
   const status = state?.error && !state.current ? 'error'
@@ -154,7 +182,7 @@ function onChange(listener) {
 
 function changed(state) {
   if (!listeners.size || shuttingDown) return;
-  const data = snapshot(state.guild.id);
+  const data = describe(state.guild.id, state);
   for (const listener of listeners) {
     Promise.resolve().then(() => listener(state.guild.id, data)).catch(() => undefined);
   }
@@ -167,21 +195,23 @@ function report(guildId, stage) {
 
 function event(state, action) {
   serialize(state.guild.id, () => {
-    if (sessions.get(state.guild.id) === state) return action();
+    if (sessions.get(state.key) === state) return action();
   }).catch(() => {
     if (!shuttingDown) void report(state.guild.id, 'event failed');
   });
 }
 
-function getSession(guild, settings) {
-  let state = sessions.get(guild.id);
+function getSession(guild, config, secondary = false) {
+  const key = secondary ? guild.id + ':second' : guild.id;
+  const settings = sessionSettings(config, secondary);
+  let state = sessions.get(key);
   if (state) {
     state.settings = settings;
     return state;
   }
   const player = voice.createAudioPlayer({ behaviors: { noSubscriber: voice.NoSubscriberBehavior.Pause } });
   state = {
-    guild, settings, player, connection: null, voiceChannelId: null, connecting: false,
+    key, secondary, guild, settings, player, connection: null, voiceChannelId: null, connecting: false,
     resource: null, disposeSource: null, current: null, queue: [], history: [], loop: 'off', error: null,
     idleTimer: null, retryTimer: null, retryCount: 0
   };
@@ -197,7 +227,7 @@ function getSession(guild, settings) {
   player.on('error', error => event(state, () => {
     if (state.resource && (!error.resource || state.resource === error.resource)) return trackFailed(state);
   }));
-  sessions.set(guild.id, state);
+  sessions.set(key, state);
   return state;
 }
 
@@ -242,7 +272,7 @@ function checkSameVoice(guild, member, settings, targetId) {
   }
 }
 
-async function voiceChannel(guild, channelId, member) {
+async function voiceChannel(guild, channelId, member, secondary = false) {
   if (!discordId(channelId)) {
     throw failure(400, 'Choose a voice channel first.', 'Előbb válassz hangcsatornát.');
   }
@@ -256,7 +286,9 @@ async function voiceChannel(guild, channelId, member) {
   if (member && !room.permissionsFor(member)?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.Connect])) {
     throw failure(403, 'You cannot access that voice channel.', 'Ehhez a hangcsatornához nincs hozzáférésed.');
   }
-  const bot = await guild.members.fetchMe({ force: true });
+  const identity = secondary ? companion.guildFor(guild) : guild;
+  if (!identity) throw secondUnavailable();
+  const bot = await identity.members.fetchMe({ force: true });
   if (!room.permissionsFor(bot)?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.Connect, PermissionFlagsBits.Speak])) {
     throw failure(403, 'NEXA needs View Channel, Connect and Speak in this voice channel.', 'A NEXA-nak Csatorna megtekintése, Csatlakozás és Beszéd jogosultság kell a hangcsatornában.');
   }
@@ -301,7 +333,7 @@ function haltTrack(state) {
 
 function discardIfQuiet(state) {
   if (!state.settings.alwaysOn && !state.connection && !state.current && !state.queue.length && !state.error) {
-    sessions.delete(state.guild.id);
+    sessions.delete(state.key);
   }
 }
 
@@ -347,6 +379,8 @@ function loseConnection(state, connection) {
 
 async function connect(state, room) {
   if (state.connection?.state.status === voice.VoiceConnectionStatus.Ready && state.voiceChannelId === room.id) return;
+  const identity = state.secondary ? companion.guildFor(state.guild) : state.guild;
+  if (!identity) throw secondUnavailable();
   cancelTimer(state, 'idleTimer');
   cancelTimer(state, 'retryTimer');
   destroyConnection(state);
@@ -357,10 +391,11 @@ async function connect(state, room) {
   let connection;
   try {
     connection = voice.joinVoiceChannel({
-      channelId: room.id, guildId: state.guild.id, adapterCreator: state.guild.voiceAdapterCreator,
-      selfMute: false, selfDeaf: true, group: 'nexa-music'
+      channelId: room.id, guildId: state.guild.id, adapterCreator: identity.voiceAdapterCreator,
+      selfMute: false, selfDeaf: true, group: state.secondary ? 'nexa-music-second' : 'nexa-music'
     });
     state.connection = connection;
+    state.voiceBotId = identity.client.user.id;
     connection.on(voice.VoiceConnectionStatus.Disconnected, () => event(state, () => {
       if (state.connection === connection && connection.state.status === voice.VoiceConnectionStatus.Disconnected) loseConnection(state, connection);
     }));
@@ -642,6 +677,9 @@ async function configureAlwaysOn(state, member, input) {
   const next = { ...settings, alwaysOn: enabled, stayWhenEmpty: settingBoolean(input.stayWhenEmpty, settings.stayWhenEmpty) };
   let room;
   if (enabled) {
+    if (sessions.get(guild.id + ':second')?.voiceChannelId === channelId) {
+      throw failure(409, 'Disconnect the second player first.', 'Előbb léptesd ki a második lejátszót ebből a csatornából.');
+    }
     room = await voiceChannel(guild, channelId, member);
     if (state.current && state.voiceChannelId !== room.id) {
       throw failure(409, 'Stop the current track before switching the 24/7 channel.', 'A 24/7 hangcsatorna váltása előtt állítsd le az aktuális zenét.');
@@ -678,7 +716,7 @@ async function playbackRoom(state, member, requestedId) {
   if ((settings.alwaysOn && settings.channelId !== chosen) || (state.current && state.voiceChannelId !== chosen)) {
     throw failure(409, 'Music is assigned to another voice channel.', 'A zenelejátszó egy másik hangcsatornához tartozik.');
   }
-  const room = await voiceChannel(guild, chosen, member);
+  const room = await voiceChannel(guild, chosen, member, state.secondary);
   if (settings.alwaysOn && !settings.stayWhenEmpty && !hasHumans(room)) {
     throw failure(409, 'Join the configured voice channel before starting music.', 'A zene indítása előtt csatlakozz a beállított hangcsatornához.');
   }
@@ -693,7 +731,7 @@ async function addTrack(state, member, input) {
   if (!state.current && runningDecoders >= MAX_DECODERS) {
     throw failure(503, 'The music service is at capacity. Try again shortly.', 'A zenelejátszó megtelt. Próbáld újra rövidesen.');
   }
-  const track = await sources.resolve(input.input, state.settings);
+  const track = input.track || await sources.resolve(input.input, state.settings);
   state.manualLeave = false;
   await connect(state, room);
   state.queue.push(track);
@@ -726,8 +764,8 @@ function shuffle(items) {
   }
 }
 
-async function runControl(state, action, input) {
-  const { guild, player, settings } = state;
+async function runControl(state, action, input, config) {
+  const { guild, player } = state;
   switch (action) {
     case 'pause':
       trackRequired(state);
@@ -770,7 +808,7 @@ async function runControl(state, action, input) {
       break;
     case 'volume': {
       const volume = validateVolume(input.value);
-      state.settings = await saveSettings(guild.id, { ...settings, volume });
+      await saveSettings(guild.id, { ...config, [state.secondary ? 'secondaryVolume' : 'volume']: volume });
       state.resource?.volume.setVolume(volume / 100);
       break;
     }
@@ -808,35 +846,85 @@ async function runControl(state, action, input) {
   }
 }
 
+function secondUnavailable() {
+  return failure(409, 'The first player is busy. Invite and configure the second NEXA bot for simultaneous voice channels.',
+    'Az első lejátszó foglalt. Két hangcsatornához állítsd be és hívd meg a második NEXA botot.');
+}
+
+function chooseSession(guild, member, settings, action, channelId) {
+  if (action === 'settings' || action === '247') return getSession(guild, settings);
+  const target = channelId || actorVoice(guild, member);
+  const primary = sessions.get(guild.id);
+  const secondary = sessions.get(guild.id + ':second');
+  if (target && secondary?.voiceChannelId === target) return getSession(guild, settings, true);
+  const reserved = primary?.voiceChannelId || (settings.alwaysOn ? settings.channelId : null);
+  if (action !== 'play' && action !== 'join') {
+    if (!target && !reserved && secondary?.connection) return getSession(guild, settings, true);
+    if (target && reserved && reserved !== target && (settings.requireSameVoice || channelId || secondary?.connection)) {
+      throw failure(409, 'No player in this channel. Use /play to start music.', 'Ebben a hangcsatornában nincs lejátszó. Indíts zenét a /play paranccsal.');
+    }
+    return getSession(guild, settings);
+  }
+  checkSameVoice(guild, member, settings, target);
+  if (!reserved || !target || reserved === target) return getSession(guild, settings);
+  if (!settings.alwaysOn && !primary.current && !primary.queue.length && !hasHumans(guild.channels.cache.get(reserved) || {})) {
+    return getSession(guild, settings);
+  }
+  if (secondary?.connection) {
+    throw failure(409, 'Both music players are busy.', 'Mindkét lejátszó foglalt. Lépj be az egyik aktív hangcsatornába.');
+  }
+  return getSession(guild, settings, true);
+}
+
+async function authorize(guild, actorId, action) {
+  const member = await freshMember(guild, actorId);
+  checkGlobalPolicy(guild, member);
+  await commandPolicy(guild, member, action);
+  const settings = await getSettings(guild.id);
+  canControl(guild, member, settings);
+  return { member, settings };
+}
+
+async function search(guild, actorId, query, { channelId, plainMessage = false } = {}) {
+  const { member, settings } = await authorize(guild, actorId, 'play');
+  const target = channelId || actorVoice(guild, member);
+  if (target || plainMessage) checkSameVoice(guild, member, settings, target);
+  const tracks = await catalog.find(guild.id, actorId, query, plainMessage);
+  return tracks && catalog.offer(guild.id, actorId, target, tracks);
+}
+
 async function act(guild, actorId, action, input = {}) {
   if (!guild || !discordId(guild.id)) {
     throw failure(403, 'Use music on a Discord server you belong to.', 'A zenét olyan Discord-szerveren használhatod, amelynek a tagja vagy.');
   }
+  // Keep Gemini and catalog latency out of the guild lock. Recheck access
+  // and the selected room before committing any change to playback.
+  if (action === 'play' && !input.choice && input.input && !catalog.isLink(input.input)) {
+    const results = await search(guild, actorId, input.input, { channelId: input.channelId });
+    input = { choice: results[0].id };
+  }
   return serialize(guild.id, async () => {
-    const member = await freshMember(guild, actorId);
-    checkGlobalPolicy(guild, member);
-    await commandPolicy(guild, member, action);
-    const settings = await getSettings(guild.id);
-    canControl(guild, member, settings);
-    const state = getSession(guild, settings);
+    const { member, settings } = await authorize(guild, actorId, action);
+    const selection = action === 'play' && input.choice ? catalog.claim(input.choice, guild.id, actorId) : null;
+    const channelId = selection?.channelId || input.channelId;
+    const state = chooseSession(guild, member, settings, action, channelId);
     try {
       if (action === 'settings') await editSettings(state, member, input);
       else if (action === '247') await configureAlwaysOn(state, member, input);
-      else if (action === 'play') await addTrack(state, member, input);
+      else if (action === 'play') await addTrack(state, member, { channelId, track: selection?.track, input: input.input });
       else if (action === 'join') {
         const room = await playbackRoom(state, member, input.channelId);
         state.manualLeave = false;
         await connect(state, room);
       } else if (!VIEW_ACTIONS.has(action)) {
-        checkSameVoice(guild, member, settings, state.voiceChannelId || (settings.alwaysOn ? settings.channelId : actorVoice(guild, member)));
-        await runControl(state, action, input);
+        checkSameVoice(guild, member, settings, sessionChannel(state) || actorVoice(guild, member));
+        await runControl(state, action, input, settings);
       }
     } finally {
       if (!VIEW_ACTIONS.has(action)) changed(state);
+      discardIfQuiet(state);
     }
-    const result = snapshot(guild.id);
-    discardIfQuiet(state);
-    return result;
+    return describe(guild.id, state);
   }, true);
 }
 
@@ -856,10 +944,12 @@ function stopWhenVacant(state, channelId) {
 }
 
 function handleVoiceState(before, after) {
-  const guildId = after.guild.id;
-  const state = sessions.get(guildId);
-  if (!state || before.channelId === after.channelId) return;
-  if (after.id === state.guild.client.user.id && before.channelId === state.voiceChannelId && after.channelId !== state.voiceChannelId && state.connection) {
+  if (before.channelId === after.channelId) return;
+  for (const state of guildSessions(after.guild.id)) handleRoomChange(state, before, after);
+}
+
+function handleRoomChange(state, before, after) {
+  if (after.id === state.voiceBotId && before.channelId === state.voiceChannelId && after.channelId !== state.voiceChannelId && state.connection) {
     const connection = state.connection;
     event(state, () => loseConnection(state, connection));
     return;
@@ -896,6 +986,7 @@ function handleVoiceState(before, after) {
 
 async function restore(client) {
   shuttingDown = false;
+  void companion.start(client).catch(() => console.warn('NEXA Music second client could not start.'));
   const data = await database("SELECT guild_id, config FROM nexabot_music_settings WHERE config->>'alwaysOn' = 'true'");
   for (const { guild_id: guildId, config } of data.rows) {
     const guild = client.guilds.cache.get(guildId);
@@ -918,6 +1009,7 @@ async function shutdown() {
   await Promise.allSettled([...operations.values()].map(item => item.tail));
   for (const state of sessions.values()) close(state);
   sessions.clear();
+  await companion.stop();
 }
 
-module.exports = { SCHEMA, snapshot, getSettings, act, restore, shutdown, onChange, canManage, handleVoiceState };
+module.exports = { SCHEMA, snapshot, activeRooms, getSettings, search, act, restore, shutdown, onChange, canManage, handleVoiceState };

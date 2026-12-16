@@ -6019,7 +6019,7 @@ async function handleRequest(client, request, response, healthProvider = null, o
 
       const music = require('./music-web');
       if (request.method === 'GET') {
-        if (musicMatch[2]) return sendJson(response, 200, await music.state(guild, session.user.id));
+        if (musicMatch[2]) return sendJson(response, 200, await music.state(guild, session.user.id, url.searchParams.get('channelId')));
         const markup = await music.render(guild, { ...session, language: en ? 'en' : 'hu' });
         return sendHtml(response, 200, layout(title, markup, session, settings.branding, en ? 'en' : 'hu', 'music', url.pathname));
       }
@@ -6035,7 +6035,7 @@ async function handleRequest(client, request, response, healthProvider = null, o
       return redirect(response, url.pathname, null, 303);
     } catch (error) {
       const code = error.status || error.statusCode;
-      if (Number.isInteger(code) && code >= 400 && code <= 499) {
+      if (Number.isInteger(code) && code >= 400 && (code <= 499 || error.userSafe)) {
         return respondError(code, en ? error.message : (error.hungarian || error.message));
       }
       await recordError(error, { command: 'music_web', guildId: guild.id, userId: session.user.id });

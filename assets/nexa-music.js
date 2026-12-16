@@ -16,6 +16,9 @@ for (const root of document.querySelectorAll('[data-music-root]')) {
   const loop = find('loop');
   const feedback = find('feedback');
   const syncStatus = find('sync');
+  const search = find('input');
+  const room = search?.form.querySelector('select[name=channelId]');
+  const results = find('results');
   let locked = false;
   let revision = 0;
   let timer = null;
@@ -105,6 +108,39 @@ for (const root of document.querySelectorAll('[data-music-root]')) {
     return typeof result?.message === 'string' ? result.message : labels.failure;
   }
 
+  function showResults(tracks = []) {
+    if (!results) return;
+    results.replaceChildren();
+    results.hidden = !tracks.length;
+    if (!tracks.length) return;
+    const heading = document.createElement('strong');
+    heading.textContent = labels.results;
+    results.append(heading);
+    for (const track of tracks) {
+      const button = document.createElement('button');
+      button.type = 'submit';
+      button.className = 'music-result';
+      button.name = 'choice';
+      button.value = track.id;
+      if (track.artworkUrl) {
+        const cover = document.createElement('img');
+        cover.alt = '';
+        cover.referrerPolicy = 'no-referrer';
+        cover.addEventListener('error', () => cover.remove(), { once: true });
+        cover.src = track.artworkUrl;
+        button.append(cover);
+      }
+      const title = document.createElement('strong');
+      title.textContent = track.title;
+      const byline = document.createElement('small');
+      byline.textContent = [track.artist, displayLength(track.durationMs)].filter(Boolean).join(' · ');
+      const play = document.createElement('span');
+      play.textContent = '▶ ' + labels.play;
+      button.append(title, byline, play);
+      results.append(button);
+    }
+  }
+
   function schedule(milliseconds = 8500) {
     clearTimeout(timer);
     if (!stopped) timer = setTimeout(refresh, milliseconds);
@@ -120,7 +156,8 @@ for (const root of document.querySelectorAll('[data-music-root]')) {
     request = currentRequest;
     const timeout = setTimeout(() => currentRequest.abort(), 6500);
     try {
-      const response = await fetch(`${endpoint}/state`, {
+      const query = room?.value ? '?channelId=' + encodeURIComponent(room.value) : '';
+      const response = await fetch(`${endpoint}/state` + query, {
         headers: { Accept: 'application/json' }, credentials: 'same-origin', cache: 'no-store', signal: currentRequest.signal
       });
       if (revision !== startRevision) return;
@@ -146,6 +183,13 @@ for (const root of document.querySelectorAll('[data-music-root]')) {
   }
 
   if (volume) volume.addEventListener('input', () => setText('volume-label', `${volume.value}%`));
+  search?.addEventListener('input', () => showResults());
+  room?.addEventListener('change', () => {
+    revision++;
+    request?.abort();
+    showResults();
+    schedule(0);
+  });
   root.addEventListener('submit', async event => {
     const form = event.target;
     if (!form.matches('[data-music-form]')) return;
@@ -161,6 +205,13 @@ for (const root of document.querySelectorAll('[data-music-root]')) {
     if (pressed?.name) data.set(pressed.name, pressed.value);
     const action = data.get('action') || (form.querySelector('[data-music-input]') ? 'play' : '');
     if (action) data.set('action', action);
+    if (room && !data.has('channelId')) data.set('channelId', room.value);
+    if (action === 'search') {
+      showResults();
+      feedback.textContent = labels.searching;
+    }
+    if (room) room.disabled = true;
+    if (search) search.readOnly = true;
     const disabled = [...root.querySelectorAll('button[type=submit]')].filter(button => !button.disabled);
     for (const button of disabled) button.disabled = true;
     try {
@@ -172,9 +223,13 @@ for (const root of document.querySelectorAll('[data-music-root]')) {
       const result = await response.json();
       if (!response.ok || result?.ok === false || !result?.player) throw new Error(errorMessage(result));
       apply(result.player, { editedVolume: action === 'volume', editedLoop: action === 'loop' });
-      if (action === 'play') find('input').value = '';
+      if (action === 'search') showResults(result.results);
+      if (action === 'play') {
+        search.value = '';
+        showResults();
+      }
       feedback.dataset.kind = 'success';
-      feedback.textContent = result.message || labels.saved;
+      feedback.textContent = action === 'search' ? '' : action === 'play' ? labels.added : result.message || labels.saved;
       failures = 0;
       syncStatus.textContent = '';
     } catch (error) {
@@ -182,6 +237,8 @@ for (const root of document.querySelectorAll('[data-music-root]')) {
       feedback.textContent = error.message || labels.failure;
     } finally {
       for (const button of disabled) button.disabled = false;
+      if (room) room.disabled = false;
+      if (search) search.readOnly = false;
       root.removeAttribute('aria-busy');
       locked = false;
       schedule();

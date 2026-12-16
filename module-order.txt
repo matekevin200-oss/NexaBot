@@ -65,6 +65,8 @@ src/security.js
 src/setup.js
 src/shifts.js
 src/music-sources.js
+src/music-search.js
+src/music-companion.js
 src/music-player.js
 src/music-web.js
 src/music.js

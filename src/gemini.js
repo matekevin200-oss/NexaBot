@@ -3,7 +3,7 @@ const { providerFailure } = require('./next-intelligence');
 
 const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 
-async function generateGemini({model=DEFAULT_GEMINI_MODEL,instructions,contents,maxOutputTokens,schema=null}) {
+async function generateGemini({model=DEFAULT_GEMINI_MODEL,instructions,contents,maxOutputTokens,schema=null,timeoutMs=45000}) {
   const key=process.env.GEMINI_API_KEY?.trim();
   if (!key) core.fail(503,'Gemini API provider is unavailable.');
   if (!/^gemini-[a-z0-9][a-z0-9.-]{1,79}$/i.test(model)) core.fail(503,'Gemini model name is invalid.');
@@ -16,7 +16,7 @@ async function generateGemini({model=DEFAULT_GEMINI_MODEL,instructions,contents,
     method:'POST',
     headers:{'x-goog-api-key':key,'Content-Type':'application/json'},
     body:JSON.stringify({systemInstruction:{parts:[{text:instructions}]},contents,generationConfig}),
-    signal:AbortSignal.timeout(45000)
+    signal:AbortSignal.timeout(timeoutMs)
   });
   if (!response.ok) throw await providerFailure(response,'gemini');
   const result=await response.json();
