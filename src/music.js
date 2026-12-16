@@ -3,7 +3,7 @@
 const {
   ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelType, EmbedBuilder,
   InteractionContextType, LabelBuilder, MessageFlags, ModalBuilder, PermissionFlagsBits,
-  SlashCommandBuilder, TextInputBuilder, TextInputStyle, escapeMarkdown
+  SlashCommandBuilder, StringSelectMenuBuilder, TextInputBuilder, TextInputStyle, escapeMarkdown
 } = require('discord.js');
 const { localeFor } = require('./i18n');
 const music = require('./music-player');
@@ -38,8 +38,8 @@ const COMMANDS = {
 };
 
 const LEGACY = {
-  hu: { panel: 'musicpanel', lejatszas: 'play', szunet: 'pause', folytatas: 'resume', kihagy: 'skip', lista: 'queue', kilepes: 'leave', hangeroszint: 'volume' },
-  en: { panel: 'musicpanel', play: 'play', pause: 'pause', resume: 'resume', skip: 'skip', queue: 'queue', leave: 'leave', volume: 'volume' }
+  hu: { panel: 'musicpanel', kereses: 'search', lejatszas: 'play', szunet: 'pause', folytatas: 'resume', kihagy: 'skip', lista: 'queue', kilepes: 'leave', hangeroszint: 'volume' },
+  en: { panel: 'musicpanel', search: 'search', play: 'play', pause: 'pause', resume: 'resume', skip: 'skip', queue: 'queue', leave: 'leave', volume: 'volume' }
 };
 
 function isMusicCommand(name) {
@@ -117,6 +117,11 @@ function legacyCommand(language) {
     .setContexts(InteractionContextType.Guild);
   for (const [name, action] of Object.entries(LEGACY[language])) {
     base.addSubcommand(item => {
+      if (action === 'search') {
+        return item.setName(name).setDescription(hu ? 'Találatok keresése cím vagy előadó alapján.' : 'Find tracks by title or artist.')
+          .addStringOption(option => option.setName(hu ? 'cim' : 'query').setRequired(true).setMinLength(2).setMaxLength(200)
+            .setDescription(hu ? 'A szám címe vagy az előadó neve.' : 'Song title or artist name.'));
+      }
       item.setName(name).setDescription(COMMANDS[action][hu ? 0 : 1]);
       switch (action) {
         case 'musicpanel': return panelOption(item, hu ? 'csatorna' : 'channel');
@@ -203,16 +208,18 @@ function queueEmbed(snapshot, t) {
     .setDescription(now + (lines.join('\n') || t('A várólista üres.', 'The queue is empty.')));
 }
 
-function musicPanel(_guild, language = 'hu', state = {}) {
+function musicPanel(guild, language = 'hu', state = {}) {
   const t = translate(language);
-  const paused = state.status === 'paused';
-  const current = Boolean(state.current);
-  const queued = Boolean(state.queue?.length);
+  const active = guild ? music.activeRooms(guild.id) : [];
+  const rooms = active.length ? active : [state];
+  const paused = rooms.every(room => room.status === 'paused');
+  const current = rooms.some(room => room.current);
+  const queued = rooms.some(room => room.queue?.length);
   const button = (action, label, emoji, style = ButtonStyle.Secondary, disabled = false) =>
     new ButtonBuilder().setCustomId(`${PREFIX}v2_${action}:${language}`).setLabel(label)
       .setEmoji(emoji).setStyle(style).setDisabled(disabled);
   const playback = new ActionRowBuilder().addComponents(
-    button('previous', t('Előző', 'Previous'), '⏮️', ButtonStyle.Secondary, !state.connected && !current),
+    button('previous', t('Előző', 'Previous'), '⏮️', ButtonStyle.Secondary, !rooms.some(room => room.connected) && !current),
     button('toggle', paused ? t('Folytatás', 'Resume') : t('Szünet / folytatás', 'Pause / resume'), '⏯️', ButtonStyle.Primary, !current),
     button('skip', t('Következő', 'Next'), '⏭️', ButtonStyle.Secondary, !current),
     button('stop', t('Leállítás', 'Stop'), '⏹️', ButtonStyle.Danger, !current && !queued)
@@ -220,9 +227,16 @@ function musicPanel(_guild, language = 'hu', state = {}) {
   const preferences = new ActionRowBuilder().addComponents(
     button('shuffle', t('Keverés', 'Shuffle'), '🔀', ButtonStyle.Secondary, !queued),
     button('loop', t('Ismétlés', 'Loop'), '🔁', state.loop && state.loop !== 'off' ? ButtonStyle.Primary : ButtonStyle.Secondary),
-    button('queue', t('Várólista', 'Queue'), '📜')
+    button('queue', t('Várólista', 'Queue'), '📜'),
+    button('search', t('Zenekeresés', 'Search music'), '🔎', ButtonStyle.Success)
   );
-  return { embeds: [playbackEmbed(state, t)], components: [playback, preferences], allowedMentions: { parse: [] } };
+  const embeds = rooms.map(room => playbackEmbed(room, t));
+  embeds[0].addFields({
+    name: t('Zenekeresés', 'Search music'),
+    value: t('Lépj be egy hangcsatornába, majd írd ide a címet vagy az előadót. A gombok a saját hangcsatornádat vezérlik.',
+      'Join voice, then type a title or artist here. The buttons control your own voice channel.')
+  });
+  return { embeds, components: [playback, preferences], allowedMentions: { parse: [] } };
 }
 
 function isPanelMessage(message, botId) {
@@ -231,7 +245,7 @@ function isPanelMessage(message, botId) {
 }
 
 function panelFingerprint(payload) {
-  return JSON.stringify([payload.embeds[0].toJSON(), ...payload.components.map(row => row.toJSON())]);
+  return JSON.stringify([...payload.embeds, ...payload.components].map(item => item.toJSON()));
 }
 
 function bindPanel(guild, message, language, payload) {
@@ -421,7 +435,7 @@ function inputFor(interaction, action, legacy, language) {
 function acknowledgement(action, state, t) {
   const messages = {
     play: state.status === 'error' ? t('A hangforrás nem indult el.', 'The audio source could not start.')
-      : t('A számot felvettem a lejátszásba.', 'Track added to playback.'),
+      : t('Hozzáadva a lejátszáshoz · ', 'Added to playback · ') + safeText(state.queue?.at(-1)?.title || state.current?.title),
     pause: t('A lejátszás szünetel.', 'Playback paused.'),
     resume: t('A lejátszás folytatódik.', 'Playback resumed.'),
     toggle: state.status === 'paused' ? t('A lejátszás szünetel.', 'Playback paused.') : t('A lejátszás folytatódik.', 'Playback resumed.'),
@@ -454,6 +468,42 @@ function actionReply(action, state, t) {
   return replyPayload(acknowledgement(action, state, t));
 }
 
+async function searchReply(guild, userId, query, language, options = {}) {
+  const tracks = await music.search(guild, userId, query, options);
+  if (!tracks) return null;
+  const t = translate(language);
+  const menu = new StringSelectMenuBuilder().setCustomId(PREFIX + 'pick:' + language)
+    .setPlaceholder(t('Válassz számot a lejátszáshoz', 'Pick a track to play'))
+    .addOptions(tracks.map((track, i) => ({
+      value: track.id,
+      label: (i + 1 + '. ' + track.title).slice(0, 100),
+      description: (formatDuration(track.durationMs) + ' · ' + (track.artist || 'Audius')).slice(0, 100)
+    })));
+  const lines = tracks.map((track, i) => (i + 1) + '. **' + safeText(track.title, 100) + '**\n' +
+    safeText(track.artist || 'Audius', 70) + ' · ' + formatDuration(track.durationMs));
+  const embed = new EmbedBuilder().setColor(0x8176ef).setTitle(t('Zenetalálatok · Audius', 'Music results · Audius'))
+    .setDescription(lines.join('\n\n')).setFooter({ text: t('Csak az választhat, aki a zenét kérte. A lista 3 percig érvényes.', 'Only the requester can select for 3 minutes.') });
+  if (tracks[0].artworkUrl) embed.setThumbnail(tracks[0].artworkUrl);
+  return { embeds: [embed], components: [new ActionRowBuilder().addComponents(menu)], allowedMentions: { parse: [] } };
+}
+
+async function handleMusicMessage(message) {
+  const { guild, author, member } = message;
+  if (!guild || !author || author.bot || message.webhookId || message.system || !member?.voice?.channelId) return;
+  const panel = panelBindings.get(guild.id);
+  if (!panel || panel.message.channelId !== message.channelId || /^nexabot-(?:ticket|web-support)\|/i.test(message.channel?.topic || '')) return;
+  const text = message.content?.trim();
+  if (!text || text.length < 2 || text.length > 200 || /^[!/.#?]/.test(text) || /[\r\n]|<@|@everyone|@here|https?:\/\//i.test(text)) return;
+  try {
+    const result = await searchReply(guild, author.id, text, panel.language, { plainMessage: true });
+    if (result) await message.reply({ ...result, allowedMentions: { parse: [], repliedUser: false } });
+  } catch (error) {
+    if (error.status === 404 || error.userSafe && error.status === 503) {
+      await message.reply({ ...replyPayload(errorMessage(error, translate(panel.language))), allowedMentions: { parse: [], repliedUser: false } });
+    }
+  }
+}
+
 async function handleMusicCommand(interaction) {
   const { commandName, guildId } = interaction;
   const legacy = commandName === 'zene' || commandName === 'music';
@@ -463,6 +513,10 @@ async function handleMusicCommand(interaction) {
   try {
     assertGuild(interaction, t);
     const action = legacy ? LEGACY[language][interaction.options.getSubcommand()] : commandName;
+    if (action === 'search') {
+      const query = interaction.options.getString(language === 'hu' ? 'cim' : 'query', true);
+      return interaction.editReply(await searchReply(interaction.guild, interaction.user.id, query, language));
+    }
     if (!Object.hasOwn(COMMANDS, action)) throw userError(t, 'Ismeretlen zeneparancs.', 'Unknown music command.');
     if (action === 'musicpanel') {
       const channelId = interaction.options.getChannel(commandName === 'zene' ? 'csatorna' : 'channel')?.id || interaction.channelId;
@@ -484,7 +538,7 @@ function legacyModal(action, language, t) {
     .setTitle(action === 'search' ? t('Zenekeresés', 'Find music') : t('Lejátszás linkről', 'Play from link'))
     .addLabelComponents(new LabelBuilder().setLabel(action === 'search' ? t('Szám vagy előadó', 'Track or artist') : t('Forráshivatkozás', 'Source link'))
       .setTextInputComponent(new TextInputBuilder().setCustomId('value').setStyle(TextInputStyle.Short)
-        .setMinLength(2).setMaxLength(500).setRequired(true)));
+        .setMinLength(2).setMaxLength(action === 'search' ? 200 : 500).setRequired(true)));
 }
 
 async function checkPolicy(interaction, action) {
@@ -526,16 +580,22 @@ async function handleMusicComponent(interaction) {
     await interaction.reply({ ...replyPayload(t('Használd a szerver NEXA MUSIC paneljét.', 'Use the server’s NEXA MUSIC panel.')), flags: EPHEMERAL });
     return true;
   }
-  if (interaction.isButton() && !modern && ['search', 'url'].includes(name)) {
-    await interaction.showModal(legacyModal(name, language, t));
+  if (interaction.isButton() && ['v2_search', 'search', 'url'].includes(name)) {
+    await interaction.showModal(legacyModal(modern ? 'search' : name, language, t));
     return true;
   }
   await interaction.deferReply({ flags: EPHEMERAL });
   try {
     let output;
-    if (interaction.isStringSelectMenu() && name === 'channel') {
+    if (interaction.isStringSelectMenu() && name === 'pick') {
+      const state = await music.act(interaction.guild, interaction.user.id, 'play', { choice: interaction.values[0] });
+      output = actionReply('play', state, t);
+    } else if (interaction.isStringSelectMenu() && name === 'channel') {
       output = await rememberLegacyVoice(interaction, t);
-    } else if (interaction.isModalSubmit() && ['submit_search', 'submit_url'].includes(name)) {
+    } else if (interaction.isModalSubmit() && name === 'submit_search') {
+      output = await searchReply(interaction.guild, interaction.user.id, interaction.fields.getTextInputValue('value'), language,
+        { channelId: selectedVoice(interaction) });
+    } else if (interaction.isModalSubmit() && name === 'submit_url') {
       await checkPolicy(interaction, 'play');
       const state = await music.act(interaction.guild, interaction.user.id, 'play', {
         input: interaction.fields.getTextInputValue('value').trim(), channelId: selectedVoice(interaction)
@@ -556,9 +616,10 @@ async function handleMusicComponent(interaction) {
         throw userError(t, 'Ismeretlen zenei művelet.', 'Unknown music action.');
       }
       const command = volumeChange ? 'volume' : action === 'previous' ? 'skip' : action;
-      if (command === 'toggle') await checkPolicy(interaction, (await music.snapshot(interaction.guildId)).status === 'paused' ? 'resume' : 'pause');
+      const view = music.snapshot(interaction.guildId, interaction.member?.voice?.channelId);
+      if (command === 'toggle') await checkPolicy(interaction, view.status === 'paused' ? 'resume' : 'pause');
       else await checkPolicy(interaction, command);
-      const input = volumeChange ? { value: Math.max(0, Math.min(200, (await music.snapshot(interaction.guildId)).volume + volumeChange)) } : {};
+      const input = volumeChange ? { value: Math.max(0, Math.min(200, view.volume + volumeChange)) } : {};
       const state = await music.act(interaction.guild, interaction.user.id, volumeChange ? 'volume' : action, input);
       output = actionReply(volumeChange ? 'volume' : action, state, t);
     } else {
@@ -571,4 +632,4 @@ async function handleMusicComponent(interaction) {
   return true;
 }
 
-module.exports = { buildMusicCommands, isMusicCommand, handleMusicCommand, handleMusicComponent, musicPanel, ensureMusicPanel };
+module.exports = { buildMusicCommands, isMusicCommand, handleMusicCommand, handleMusicComponent, handleMusicMessage, musicPanel, ensureMusicPanel };

@@ -3,6 +3,9 @@ const https = require('node:https');
 const { isIP } = require('node:net');
 
 const permitHosts = Symbol('musicAllowedHosts');
+const audiusStream = Symbol('audiusStream');
+const AUDIUS_API = 'https://api.audius.co/v1/tracks/';
+const AUDIUS_MEDIA_HOST = /(?:^|\.)(?:audius\.co|open-audio-validator\.com|figment\.io|theblueprint\.xyz|monophonic\.digital|audius\.rickyrombo\.com)$/;
 const REQUEST_TIMEOUT_MS = 15_000;
 const STREAM_IDLE_MS = 30_000;
 const MAX_REDIRECTS = 4;
@@ -175,14 +178,14 @@ function request(url, pinned, headers, signal) {
   });
 }
 
-async function openResponse(initialUrl, hosts, headers, maxRedirects = MAX_REDIRECTS) {
+async function openResponse(initialUrl, approved, headers, maxRedirects = MAX_REDIRECTS) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   timer.unref();
   let url = initialUrl;
   try {
     for (let redirects = 0; redirects <= maxRedirects; redirects++) {
-      if (!hosts.has(url.hostname)) throw forbiddenHost();
+      if (!approved(url)) throw forbiddenHost();
       const pinned = await pinnedAddress(url.hostname, controller.signal);
       const response = await request(url, pinned, headers, controller.signal);
       if (REDIRECT_STATUS.has(response.statusCode)) {
@@ -226,11 +229,8 @@ function artwork(value) {
   } catch { return null; }
 }
 
-async function providerMetadata(reference) {
-  const endpoint = new URL(reference.provider === 'youtube' ? 'https://www.youtube.com/oembed' : 'https://open.spotify.com/oembed');
-  endpoint.searchParams.set('url', reference.canonical);
-  if (reference.provider === 'youtube') endpoint.searchParams.set('format', 'json');
-  const { response } = await openResponse(endpoint, new Set([endpoint.hostname]), { Accept: 'application/json' }, 0);
+async function metadataJson(endpoint, maxBytes = MAX_METADATA_BYTES) {
+  const { response } = await openResponse(endpoint, url => url.hostname === endpoint.hostname, { Accept: 'application/json' }, 0);
   response.setTimeout(5_000, () => response.destroy(timedOut()));
   const deadline = setTimeout(() => response.destroy(timedOut()), 8_000);
   deadline.unref();
@@ -239,15 +239,64 @@ async function providerMetadata(reference) {
     let size = 0;
     for await (const chunk of response) {
       size += chunk.length;
-      if (size > MAX_METADATA_BYTES) throw unavailable();
+      if (size > maxBytes) throw unavailable();
       parts.push(chunk);
     }
-    const data = JSON.parse(Buffer.concat(parts).toString('utf8'));
-    return { title: cleanLabel(data.title), artist: cleanLabel(data.author_name) || null, artworkUrl: artwork(data.thumbnail_url), durationMs: null };
+    return JSON.parse(Buffer.concat(parts).toString('utf8'));
   } finally {
     clearTimeout(deadline);
     response.destroy();
   }
+}
+
+async function providerMetadata(reference) {
+  const endpoint = new URL(reference.provider === 'youtube' ? 'https://www.youtube.com/oembed' : 'https://open.spotify.com/oembed');
+  endpoint.searchParams.set('url', reference.canonical);
+  if (reference.provider === 'youtube') endpoint.searchParams.set('format', 'json');
+  const data = await metadataJson(endpoint);
+  return { title: cleanLabel(data.title), artist: cleanLabel(data.author_name) || null, artworkUrl: artwork(data.thumbnail_url), durationMs: null };
+}
+
+async function searchAudius(query) {
+  const endpoint = new URL('search', AUDIUS_API);
+  endpoint.search = new URLSearchParams({ query, limit: '12', app_name: 'NexaBot' });
+  const { data } = await metadataJson(endpoint, 512 * 1024);
+  if (!Array.isArray(data)) throw unavailable();
+  const tracks = [];
+  for (const item of data) {
+    if (!item || item.is_streamable !== true || item.is_stream_gated || item.is_unlisted || item.is_delete ||
+        item.is_available === false || item.access?.stream === false || item.is_scheduled_release ||
+        !/^[a-zA-Z0-9]{3,24}$/.test(item.id || '') || !/^[a-zA-Z0-9]{32,100}$/.test(item.track_cid || '')) continue;
+    const title = cleanLabel(item.title);
+    if (!title) continue;
+    tracks.push({
+      source: 'audius', title, artist: cleanLabel(item.user?.name), artworkUrl: audiusArt(item.artwork?.['150x150']),
+      durationMs: Number.isFinite(item.duration) && item.duration > 0 ? item.duration * 1000 : null,
+      [audiusStream]: { id: item.id, cid: item.track_cid }
+    });
+  }
+  return tracks;
+}
+
+function audiusArt(value) {
+  if (!value) return null;
+  try {
+    const url = safeUrl(value);
+    if (AUDIUS_MEDIA_HOST.test(url.hostname) && /^\/content\/[\w-]+\/150x150\.jpg$/.test(url.pathname)) {
+      return url.origin + url.pathname;
+    }
+  } catch {}
+  return null;
+}
+
+// Only the trusted stream endpoint may authorize a media redirect. Each hop
+// must carry the selected content ID and pass the public-address checks.
+function audiusTarget(url, endpoint, cid) {
+  if (url.href === endpoint.href) return true;
+  if (url.pathname === '/tracks/cidstream/' + cid) {
+    return AUDIUS_MEDIA_HOST.test(url.hostname);
+  }
+  return url.hostname.endsWith('.r2.cloudflarestorage.com') && url.pathname.endsWith('/' + cid);
 }
 
 function fallbackTitle(url) {
@@ -291,11 +340,13 @@ function validAudioType(header, url) {
 }
 
 async function open(track, settings) {
-  const target = safeUrl(track?.url);
+  const stream = track?.[audiusStream];
+  const target = stream ? new URL(stream.id + '/stream?app_name=NexaBot', AUDIUS_API) : safeUrl(track?.url);
   const hosts = settings === undefined ? track?.[permitHosts] : allowedDomains(settings);
-  if (!hosts?.has(target.hostname)) throw forbiddenHost();
-  const mediaHosts = new Set([...hosts].filter(host => !YOUTUBE_HOSTS.has(host) && !SPOTIFY_HOSTS.has(host)));
-  const { response, url } = await openResponse(target, mediaHosts, { Accept: 'audio/*, application/ogg, application/octet-stream' });
+  const approved = stream
+    ? url => audiusTarget(url, target, stream.cid)
+    : url => hosts?.has(url.hostname) && !YOUTUBE_HOSTS.has(url.hostname) && !SPOTIFY_HOSTS.has(url.hostname);
+  const { response, url } = await openResponse(target, approved, { Accept: 'audio/*, application/ogg, application/octet-stream' });
   if (!validAudioType(response.headers['content-type'], url)) {
     response.destroy();
     throw new MusicSourceError(415, 'Use a direct, approved audio file or radio stream. HTML and playlists cannot be played.',
@@ -307,4 +358,4 @@ async function open(track, settings) {
   return response;
 }
 
-module.exports = { resolve, open, sanitizeSourceSettings, normalizeSettings, isPublicAddress, MusicSourceError };
+module.exports = { resolve, open, searchAudius, audiusArt, sanitizeSourceSettings, normalizeSettings, isPublicAddress, MusicSourceError };

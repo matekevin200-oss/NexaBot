@@ -308,7 +308,7 @@ const musicMessage = musicModule.musicPanel(null, 'hu', {
 });
 const musicControls = musicMessage.components.flatMap(row => row.components).map(component => component.toJSON());
 assert.deepEqual(musicControls.map(component => component.custom_id), [
-  'previous', 'toggle', 'skip', 'stop', 'shuffle', 'loop', 'queue'
+  'previous', 'toggle', 'skip', 'stop', 'shuffle', 'loop', 'queue', 'search'
 ].map(action => 'nexa_music:v2_' + action + ':hu'));
 const musicEmbed = musicMessage.embeds[0].toJSON();
 assert.match(musicEmbed.description, /Ellenőrző minta/);

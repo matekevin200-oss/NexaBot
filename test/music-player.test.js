@@ -18,6 +18,7 @@ function fixture() {
   const playerStatus = { Idle: 'idle', Playing: 'playing', Paused: 'paused', AutoPaused: 'autopaused' };
   const voiceStatus = { Ready: 'ready', Destroyed: 'destroyed', Disconnected: 'disconnected' };
   const blocked = new Set();
+  const secondGuilds = new Map();
   const mockVoice = {
     VoiceConnectionStatus: voiceStatus,
     AudioPlayerStatus: playerStatus,
@@ -100,6 +101,14 @@ function fixture() {
       }
     },
     './telemetry': { recordError: async () => {} },
+    './music-companion': {
+      guildFor: guild => secondGuilds.get(guild.id),
+      start: async () => {}, stop: async () => {}
+    },
+    './music-search': {
+      ...require('../src/music-search'),
+      find: async (_guild, _user, text) => [{ title: text, source: 'audius' }]
+    },
     './music-sources': {
       async resolve(input) { return { title: input, artist: null, durationMs: null, source: 'direct', url: 'https://radio.example/audio?private=1' }; },
       async open() { return Readable.from([Buffer.alloc(64)]); },
@@ -114,7 +123,7 @@ function fixture() {
   sourceModule._compile(readFileSync(filename, 'utf8'), filename);
   const player = sourceModule.exports;
   player.onChange((guildId, snapshot) => events.push({ guildId, snapshot }));
-  return { player, blocked, values, connections, resources, decoders, events };
+  return { player, blocked, values, connections, resources, decoders, events, secondGuilds };
 }
 
 function guildFixture() {
@@ -242,7 +251,7 @@ test('direct audio gets duration and tags from the existing decoder without expo
   const { player, decoders } = fixture();
   t.after(() => player.shutdown());
   const { guild, owner } = guildFixture();
-  await player.act(guild, owner.id, 'play', { input: 'track.mp3' });
+  await player.act(guild, owner.id, 'play', { input: 'https://radio.example/track.mp3' });
   assert.equal(player.snapshot(guild.id).current.durationMs, null);
   decoders[0].stderr.write('Input #0, mp3, from \'pipe:0\':\n  Metadata:\n    title : Signal\n    artist : Studio Mix\n  Duration: 00:01');
   decoders[0].stderr.write(':03.50, start: 0.000000\nOutput #0, s16le, to \'pipe:1\':\n');
@@ -251,4 +260,61 @@ test('direct audio gets duration and tags from the existing decoder without expo
   assert.equal(current.title, 'Signal');
   assert.equal(current.artist, 'Studio Mix');
   assert.equal('url' in current, false);
+});
+
+test('one guild plays two rooms through separate bot adapters, queues, voice events and volume', async t => {
+  const { player, connections, secondGuilds } = fixture();
+  t.after(() => player.shutdown());
+  const { guild, owner, guest, room } = guildFixture();
+  const secondRoom = { ...room, id: id(), members: [guest] };
+  guild.channels.cache.set(secondRoom.id, secondRoom);
+  guest.voice.channelId = secondRoom.id;
+  const secondId = id();
+  guild.voiceAdapterCreator = () => 'main';
+  const second = {
+    client: { user: { id: secondId } }, voiceAdapterCreator: () => 'second',
+    members: { fetchMe: async () => ({ id: secondId }) }
+  };
+  await player.act(guild, owner.id, 'play', { input: 'First' });
+  await assert.rejects(player.act(guild, guest.id, 'join'), { status: 409 });
+  assert.equal(connections.length, 1);
+  secondGuilds.set(guild.id, second);
+  await Promise.all([
+    player.act(guild, guest.id, 'play', { input: 'Second' }),
+    player.act(guild, owner.id, 'play', { input: 'Next song' })
+  ]);
+  assert.equal(connections.length, 2);
+  assert.notEqual(connections[0].options.group, connections[1].options.group);
+  assert.equal(connections[1].options.adapterCreator, second.voiceAdapterCreator);
+  assert.equal(player.activeRooms(guild.id).length, 2);
+  assert.equal((await player.act(guild, guest.id, 'queue')).queue.length, 0);
+  assert.equal((await player.act(guild, guest.id, 'pause')).status, 'paused');
+  await player.act(guild, guest.id, 'volume', { value: 34 });
+  await player.act(guild, owner.id, 'volume', { value: 77 });
+  assert.equal(connections[0].player.state.resource.volume.value, 0.77);
+  assert.equal(connections[1].player.state.resource.volume.value, 0.34);
+  assert.equal((await player.act(guild, owner.id, 'skip')).current.title, 'Next song');
+  assert.equal(player.snapshot(guild.id, secondRoom.id).current.title, 'Second');
+  assert.equal(player.snapshot(guild.id, secondRoom.id).status, 'paused');
+  guest.voice.channelId = id();
+  await assert.rejects(player.act(guild, guest.id, 'join'), { status: 409 });
+  player.handleVoiceState({ channelId: secondRoom.id }, { id: secondId, channelId: null, guild });
+  await waitFor(connections, items => items[1].state.status === 'destroyed');
+  assert.equal(player.snapshot(guild.id, room.id).status, 'playing');
+  assert.equal(player.activeRooms(guild.id).length, 1);
+});
+
+test('search selections belong to one user and original voice room, with fresh permission checks', async t => {
+  const { player, connections, blocked } = fixture();
+  t.after(() => player.shutdown());
+  const { guild, owner, guest } = guildFixture();
+  const [result] = await player.search(guild, owner.id, 'A title');
+  const selection = { choice: result.id };
+  await assert.rejects(player.act(guild, guest.id, 'play', selection), { status: 403 });
+  blocked.add(guild.id + ':play');
+  await assert.rejects(player.act(guild, owner.id, 'play', selection), { status: 403 });
+  blocked.clear();
+  owner.voice.channelId = id();
+  await assert.rejects(player.act(guild, owner.id, 'play', selection), { status: 403 });
+  assert.equal(connections.length, 0);
 });

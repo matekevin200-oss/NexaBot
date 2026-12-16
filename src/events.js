@@ -188,6 +188,7 @@ function registerEvents(client) {
   listen(Events.MessageCreate, handleAfkMessage);
   listen(Events.MessageCreate, handleAutoResponse);
   listen(Events.MessageCreate, handleAiMessage);
+  listen(Events.MessageCreate, message => require('./music').handleMusicMessage(message));
   listen(Events.MessageCreate, handleCustomCommand);
   listen(Events.MessageCreate, (message) => captureDiscordSupportReply(message).catch(() => null));
   listen(Events.MessageCreate, (message) => captureTicketFirstResponse(message).catch(() => null));

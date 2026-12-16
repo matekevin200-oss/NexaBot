@@ -16,8 +16,16 @@ BELV dokumentum-jóváhagyásnál add meg a szerveren a `BELV_APPROVAL_ROLE_ID` 
 
 ## NEXA Music Center
 
-A Discordon a `/zene` és a `/music` parancscsoporttal vagy a `/play` paranccsal indíthatsz lejátszást. A `/zene panel` és a `/musicpanel` a kiválasztott szöveges csatornába teszi ki a vezérlőpanelt. A szerver webes irányítópultjának **Zene** menüje ugyanezt a lejátszót és várólistát kezeli.
+Lépj be egy hangcsatornába. A `/play` parancsnál írd a szám címét vagy az előadó nevét a `query` mezőbe az első találat lejátszásához. A `/zene kereses` és a `/music search` legfeljebb öt lejátszható Audius-találatot mutat. A listából a keresést indító tag három percig választhat.
 
-A lejátszáshoz engedélyezett, nyilvános HTTPS hangforrás kell. A forrás tartományát a **Zene** menü szerverbeállításaiban vagy a `NEXA_MUSIC_ALLOWED_HOSTS` környezeti változóban engedélyezheted. A YouTube- és Spotify-linkekről a NEXA lekéri a szám adatait. Lejátszáshoz rendelj a linkhez külön, jogtisztán használható hangforrást a **Zene** menüben.
+A `/zene panel` vagy a `/musicpanel` paranccsal helyezd ki a panelt a zenekérések szövegcsatornájába. A hangcsatornában lévő tagok itt közvetlenül is beírhatják a címet, vagy használhatják a **Zenekeresés** gombot. A rövid zenekérések értelmezéséhez a bot a ticketek Gemini-beállításait használja (`GEMINI_API_KEY`, `NEXA_TICKET_GEMINI_MODEL`). A Gemini kiesésekor az eredeti szöveg alapján keres. A webes irányítópult **Zene** menüjében is kereshetsz és vezérelheted a kiválasztott csatornát.
+
+Az Audius nyilvánosan streamelhető zenéihez nincs szükség külön forrásbeállításra. A közvetlen HTTPS hangfájlok tartományát a **Zene** menüben vagy a `NEXA_MUSIC_ALLOWED_HOSTS` környezeti változóban engedélyezheted. A YouTube- és Spotify-linkekhez továbbra is a **Zene** menüben rendelhetsz jogtisztán használható hangforrást.
+
+### Két hangcsatorna egy szerveren
+
+A Discord botfiókonként egy hangkapcsolatot enged szerverenként. Hozz létre egy második botot a [Discord Developer Portalon](https://discord.com/developers/applications), majd mentsd a külön tokenjét a Renderen a `nexabot` szolgáltatás `NEXA_MUSIC_SECOND_BOT_TOKEN` környezeti változójába. Az újraindítás után a szerverkezelők a **Zene → Második NEXA bot meghívása** gombbal adhatják hozzá a segédbotot. Mindkét fióknak legyen Csatorna megtekintése, Csatlakozás és Beszéd joga.
+
+Indíts lejátszást mindkét hangcsatornából a fő bot parancsaival. A második lejátszó automatikusan csatlakozik, külön várólistával, hangerővel és ismétlési móddal. A 24/7 beállítás a fő botot foglalja le a megadott csatornára.
 
 A bot indítása: `npm start`. Az élesítést a Render automatikus telepítése végzi a `main` frissítése után.

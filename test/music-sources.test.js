@@ -4,7 +4,7 @@ const dns = require('node:dns/promises');
 const https = require('node:https');
 const { EventEmitter } = require('node:events');
 const { Readable } = require('node:stream');
-const { resolve, open, sanitizeSourceSettings, isPublicAddress } = require('../src/music-sources');
+const { resolve, open, searchAudius, sanitizeSourceSettings, isPublicAddress } = require('../src/music-sources');
 
 const audioUrl = 'https://audio.example.net/channel.mp3';
 const trackId = '1234567890123456789012';
@@ -127,4 +127,35 @@ test('HTML and indirect playlist responses never reach the decoder', async t => 
   const track = await resolve(audioUrl, defaultSettings);
   await assert.rejects(() => open(track), { status: 415 });
   await assert.rejects(() => open(track), { status: 415 });
+});
+
+test('Audius search only exposes public streams and limits signed redirects to the chosen recording', async t => {
+  const cid = 'QmUL8Di8DjjffsfZF5NEv8PQhNqzBJww5Lc1GNCPrBhALL';
+  const item = { id: 'xzVAx', title: 'Track', user: { name: 'Artist' }, duration: 150,
+    is_streamable: true, is_stream_gated: false, track_cid: cid };
+  let destination = 'https://creatornode.audius.co/tracks/cidstream/' + cid + '?signature=temporary';
+  const calls = mockTransport(t, url => {
+    if (url.pathname === '/v1/tracks/search') {
+      assert.equal(url.searchParams.get('query'), 'Track & artist');
+      return { body: JSON.stringify({ data: [item, { ...item, is_stream_gated: true }, { ...item, is_unlisted: true },
+        { ...item, access: { stream: false } }, { ...item, id: '../malformed' }] }) };
+    }
+    if (url.pathname.endsWith('/stream')) return { status: 302, headers: { location: destination } };
+    if (url.hostname === 'creatornode.audius.co') {
+      return { status: 307, headers: { location: 'https://validator.example.r2.cloudflarestorage.com/ALL/' + cid } };
+    }
+    return { body: 'playable' };
+  });
+  const tracks = await searchAudius('Track & artist');
+  assert.equal(tracks.length, 1);
+  assert.equal(tracks[0].durationMs, 150000);
+  const audio = await open(tracks[0], {});
+  assert.equal(Buffer.concat(await audio.toArray()).toString(), 'playable');
+  assert.equal(calls.length, 4);
+  destination = 'https://creatornode.audius.co/tracks/cidstream/wrong-id';
+  await assert.rejects(open(tracks[0], {}), { status: 403 });
+  destination = 'https://audio.example.net/tracks/cidstream/' + cid;
+  await assert.rejects(open(tracks[0], defaultSettings), { status: 403 });
+  await assert.rejects(open({ source: 'audius', url: destination }, {}), { status: 403 });
+  assert.equal(calls.length, 6);
 });
