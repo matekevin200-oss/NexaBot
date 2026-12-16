@@ -225,6 +225,7 @@ client.once(Events.ClientReady, async (readyClient) => {
   hamburgReports = require('./emergency-hamburg-reports').startReports(readyClient);
   require('./voice-rooms').restore(readyClient).catch((error) => console.error('Hangszobák visszaállítása sikertelen:', error));
   require('./music-player').restore(readyClient).catch(error => recordError(error, { command: 'music_restore' }));
+  require('./music').ensureMusicPanel(readyClient).catch(error => recordError(error, { command: 'music_panel_restore' }));
   require('./game-voice').startCleanup(readyClient);
   require('./lfg').startCleanup(readyClient);
   require('./rp-server-provision').runConfiguredRpProvision(readyClient).catch(error => {
@@ -273,9 +274,6 @@ client.once(Events.ClientReady, async (readyClient) => {
       }
     }
     console.log(`NexaBot elindult: ${readyClient.user.tag}`);
-    await require('./music').ensureMusicPanel(readyClient).catch((error) => {
-      console.error('A zenei panel automatikus közzététele nem sikerült:', error.message);
-    });
     await require('./btk').seedCanonicalDataset().then((count) => {
       console.log(`BTK-2026 betöltve: ${count} új paragrafus, 150 ellenőrzött forrástétel.`);
     }).catch((error) => recordError(error, { command: 'btk_seed' }));

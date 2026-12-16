@@ -300,6 +300,31 @@ async function configuredMessage(guild, settings) {
   }
 }
 
+async function restoreGuildPanel(guild, clicked) {
+  if (panelBindings.has(guild.id) || panelPublications.has(guild.id)) return;
+  const settings = await music.getSettings(guild.id);
+  const saved = clicked && settings.panelChannelId === clicked.channelId && settings.panelMessageId === clicked.id;
+  let message = saved ? clicked : await configuredMessage(guild, settings);
+  if (!message) {
+    const candidates = [...guild.channels.cache.values()].filter(channel =>
+      channel.type === ChannelType.GuildText &&
+      (settings.panelChannelId ? channel.id === settings.panelChannelId : channel.name === 'zene-parancs'));
+    if (candidates.length !== 1) return;
+    const [channel] = candidates;
+    const recent = await channel.messages.fetch({ limit: 100 });
+    message = recent.find(item => isPanelMessage(item, guild.client.user.id));
+    if (!message && clicked?.channelId === channel.id && isPanelMessage(clicked, guild.client.user.id)) {
+      message = clicked;
+    }
+  }
+  if (!message || panelBindings.has(guild.id) || panelPublications.has(guild.id)) return;
+  const language = localeFor(guild.id);
+  const payload = musicPanel(guild, language, music.snapshot(guild.id));
+  await message.edit(payload);
+  // A concurrent /musicpanel publication always wins over recovery.
+  if (!panelBindings.has(guild.id) && !panelPublications.has(guild.id)) bindPanel(guild, message, language, payload);
+}
+
 async function ensureMusicPanel(client) {
   if (!subscribedClients.has(client)) {
     music.onChange((guildId, snapshot) => {
@@ -307,27 +332,16 @@ async function ensureMusicPanel(client) {
     });
     subscribedClients.add(client);
   }
-  const guilds = [...client.guilds.cache.values()];
-  const legacyChannels = guilds.flatMap(guild => [...guild.channels.cache.values()]
-    .filter(channel => channel.type === ChannelType.GuildText && channel.name === 'zene-parancs'));
-  for (const guild of guilds) {
+  let restored = 0;
+  for (const guild of client.guilds.cache.values()) {
     try {
-      const settings = await music.getSettings(guild.id);
-      let message = await configuredMessage(guild, settings);
-      const legacy = legacyChannels.length === 1 && legacyChannels[0].guildId === guild.id ? legacyChannels[0] : null;
-      if (!message && !settings?.panelMessageId && legacy) {
-        const recent = await legacy.messages.fetch({ limit: 30 });
-        message = recent.find(item => isPanelMessage(item, client.user.id));
-      }
-      if (!message) continue;
-      const language = localeFor(guild.id);
-      const payload = musicPanel(guild, language, await music.snapshot(guild.id));
-      await message.edit(payload);
-      bindPanel(guild, message, language, payload);
+      await restoreGuildPanel(guild);
+      if (panelBindings.has(guild.id)) restored++;
     } catch (error) {
       console.warn('NEXA MUSIC panel restore failed:', error.message);
     }
   }
+  console.log(`NEXA MUSIC active panels: ${restored}`);
 }
 
 function replyPayload(content) {
@@ -569,6 +583,19 @@ function validComponentMessage(interaction) {
   return message?.author?.id === client.user.id && message.guildId === guildId && message.channelId === channelId;
 }
 
+function addPanelShortcut(interaction, output, t) {
+  const { guild, message, member } = interaction;
+  const active = panelBindings.get(guild.id)?.message;
+  if (!active || active.id === message.id) return;
+  const channel = guild.channels.cache.get(active.channelId);
+  if (active.channelId !== message.channelId &&
+      !channel?.permissionsFor(member)?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory])) return;
+  const link = new ButtonBuilder().setStyle(ButtonStyle.Link)
+    .setLabel(t('Aktuális zenepanel megnyitása', 'Open current music panel'))
+    .setURL(`https://discord.com/channels/${guild.id}/${active.channelId}/${active.id}`);
+  output.components = [new ActionRowBuilder().addComponents(link)];
+}
+
 async function handleMusicComponent(interaction) {
   const id = String(interaction.customId || '');
   if (!id.startsWith(PREFIX)) return false;
@@ -576,8 +603,9 @@ async function handleMusicComponent(interaction) {
   const language = ['hu', 'en'].includes(suppliedLanguage) ? suppliedLanguage : localeFor(interaction.guildId);
   const t = translate(language);
   const modern = name.startsWith('v2_');
-  if (!interaction.guild || interaction.guild.id !== interaction.guildId || !validComponentMessage(interaction)) {
-    await interaction.reply({ ...replyPayload(t('Használd a szerver NEXA MUSIC paneljét.', 'Use the server’s NEXA MUSIC panel.')), flags: EPHEMERAL });
+  if (!interaction.guild || interaction.guild.id !== interaction.guildId || !validComponentMessage(interaction)
+      || (modern && !isPanelMessage(interaction.message, interaction.client.user.id))) {
+    await interaction.reply({ ...replyPayload(t('A NEXA zenepanelje a /zene panel paranccsal helyezhető ki.', 'Use /music panel to publish a NEXA music panel.')), flags: EPHEMERAL });
     return true;
   }
   if (interaction.isButton() && ['v2_search', 'search', 'url'].includes(name)) {
@@ -585,8 +613,8 @@ async function handleMusicComponent(interaction) {
     return true;
   }
   await interaction.deferReply({ flags: EPHEMERAL });
+  let output;
   try {
-    let output;
     if (interaction.isStringSelectMenu() && name === 'pick') {
       const state = await music.act(interaction.guild, interaction.user.id, 'play', { choice: interaction.values[0] });
       output = actionReply('play', state, t);
@@ -602,14 +630,7 @@ async function handleMusicComponent(interaction) {
       });
       output = actionReply('play', state, t);
     } else if (interaction.isButton()) {
-      if (modern) {
-        const active = panelBindings.get(interaction.guildId)?.message;
-        const settings = active ? null : await music.getSettings(interaction.guildId);
-        if (active ? active.id !== interaction.message.id
-          : settings?.panelChannelId !== interaction.channelId || settings?.panelMessageId !== interaction.message.id) {
-          throw userError(t, 'Használd az aktuális NEXA MUSIC panelt.', 'Use the current NEXA MUSIC panel.', 403);
-        }
-      }
+      // Older bot-authored panels use the same permission and voice checks as slash commands.
       const action = modern ? name.slice(3) : name;
       const volumeChange = action === 'volume_down' ? -10 : action === 'volume_up' ? 10 : 0;
       if (!volumeChange && !['previous', 'toggle', 'pause', 'resume', 'skip', 'stop', 'shuffle', 'loop', 'queue', 'leave'].includes(action)) {
@@ -622,13 +643,18 @@ async function handleMusicComponent(interaction) {
       const input = volumeChange ? { value: Math.max(0, Math.min(200, view.volume + volumeChange)) } : {};
       const state = await music.act(interaction.guild, interaction.user.id, volumeChange ? 'volume' : action, input);
       output = actionReply(volumeChange ? 'volume' : action, state, t);
+      if (modern) {
+        await restoreGuildPanel(interaction.guild, interaction.message)
+          .catch(error => console.warn('NEXA MUSIC panel restore failed:', error.message));
+      }
     } else {
       throw userError(t, 'Ismeretlen zenei művelet.', 'Unknown music action.');
     }
-    await interaction.editReply(output);
   } catch (error) {
-    await interaction.editReply(replyPayload(errorMessage(error, t)));
+    output = replyPayload(errorMessage(error, t));
   }
+  if (modern && interaction.isButton()) addPanelShortcut(interaction, output, t);
+  await interaction.editReply(output);
   return true;
 }
 

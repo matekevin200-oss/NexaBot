@@ -106,3 +106,105 @@ test('Discord panel, raw title, slash search and dropdown work through the music
   assert.deepEqual(act.mock.calls[0].arguments.slice(1), [user.id, 'play', { choice: 'bound-choice' }]);
   assert.match(output.content, /Track one/);
 });
+
+test('a previous NEXA panel controls the player without moving the active panel or skipping permissions', async t => {
+  const bot = { id: '110000000000000000' };
+  const guildId = '110000000000000001';
+  const channelId = '110000000000000002';
+  const active = {
+    author: bot, id: '110000000000000003', channelId, guildId, embeds: [{ title: 'NEXA MUSIC' }],
+    edit: async () => {}
+  };
+  const channel = { id: channelId, guildId, type: 0, messages: { fetch: async () => active } };
+  const client = { user: bot, guilds: { cache: new Map() } };
+  const guild = { id: guildId, client, channels: { cache: new Map([[channelId, channel]]), fetch: async () => channel } };
+  client.guilds.cache.set(guildId, guild);
+  const settings = { panelChannelId: channelId, panelMessageId: active.id };
+  t.mock.method(player, 'getSettings', async () => settings);
+  t.mock.method(player, 'onChange', () => {});
+  const access = t.mock.method(require('../src/platform-moderation'), 'commandAccess', async () => {});
+  const act = t.mock.method(player, 'act', async () => ({ status: 'paused', queue: [] }));
+  await music.ensureMusicPanel(client);
+  const user = { id: '110000000000000004' };
+  const old = { ...active, id: '110000000000000005' };
+  let output;
+  const interaction = {
+    client, guild, guildId, channelId, user, message: old, customId: 'nexa_music:v2_toggle:hu',
+    isButton: () => true, isStringSelectMenu: () => false, isModalSubmit: () => false,
+    deferReply: async () => {}, editReply: async payload => { output = payload; },
+    reply: async payload => { output = payload; }
+  };
+  await music.handleMusicComponent(interaction);
+  assert.equal(access.mock.callCount(), 1);
+  assert.deepEqual(act.mock.calls[0].arguments, [guild, user.id, 'toggle', {}]);
+  assert.match(output.content, /szünetel/);
+  assert.equal(output.components[0].toJSON().components[0].url, 'https://discord.com/channels/' + guildId + '/' + channelId + '/' + active.id);
+  await music.handleMusicComponent({ ...interaction, message: active });
+  assert.equal(act.mock.callCount(), 2);
+  assert.equal(output.components, undefined);
+  await music.handleMusicComponent({ ...interaction, message: { ...old, author: user } });
+  await music.handleMusicComponent({ ...interaction, message: { ...old, guildId: 'another' } });
+  await music.handleMusicComponent({ ...interaction, message: { ...old, embeds: [{ title: 'Other panel' }] } });
+  assert.equal(act.mock.callCount(), 2);
+  const otherChannel = '110000000000000006';
+  channel.permissionsFor = () => ({ has: () => false });
+  await music.handleMusicComponent({
+    ...interaction, member: { id: user.id }, channelId: otherChannel, message: { ...old, channelId: otherChannel }
+  });
+  assert.equal(act.mock.callCount(), 3);
+  assert.equal(output.components, undefined, 'the shortcut must not reveal a hidden channel');
+  access.mock.mockImplementation(async () => { throw Object.assign(new Error('Disabled'), { status: 403 }); });
+  await music.handleMusicComponent(interaction);
+  assert.equal(act.mock.callCount(), 3);
+  assert.equal(output.content, 'Disabled');
+});
+
+test('each guild restores its own zene-parancs panel even if the same channel name exists elsewhere', async t => {
+  const client = { user: { id: '120000000000000000' }, guilds: { cache: new Map() } };
+  const edited = [];
+  for (const id of ['120000000000000001', '120000000000000002']) {
+    const channel = { id: id + '1', guildId: id, type: 0, name: 'zene-parancs' };
+    const old = {
+      id: id + '2', author: client.user, guildId: id, channelId: channel.id,
+      embeds: [{ title: '🎵 NEXA zenevezérlő' }], edit: async () => edited.push(id)
+    };
+    channel.messages = { fetch: async () => [old] };
+    client.guilds.cache.set(id, { id, client, channels: { cache: new Map([[channel.id, channel]]) } });
+  }
+  t.mock.method(player, 'getSettings', async () => ({}));
+  t.mock.method(player, 'onChange', () => {});
+  await music.ensureMusicPanel(client);
+  assert.deepEqual(edited, [...client.guilds.cache.keys()]);
+});
+
+test('a panel outside the history window recovers on click after its saved message was deleted', async t => {
+  const guildId = '130000000000000001';
+  const channelId = '130000000000000002';
+  const client = { user: { id: '130000000000000003' }, guilds: { cache: new Map() } };
+  const user = { id: '130000000000000004' };
+  const message = {
+    author: client.user, id: '130000000000000005', channelId, guildId,
+    embeds: [{ title: 'NEXA MUSIC' }], edit: t.mock.fn(async () => {})
+  };
+  const channel = { id: channelId, type: 0, guildId, name: 'music', messages: {
+    fetch: async options => {
+      if (options.message) throw Object.assign(new Error('Unknown Message'), { code: 10008 });
+      return [];
+    }
+  } };
+  const guild = { id: guildId, client, channels: { cache: new Map([[channelId, channel]]), fetch: async () => channel } };
+  client.guilds.cache.set(guildId, guild);
+  t.mock.method(player, 'getSettings', async () => ({ panelChannelId: channelId, panelMessageId: '130000000000000006' }));
+  t.mock.method(require('../src/platform-moderation'), 'commandAccess', async () => {});
+  const act = t.mock.method(player, 'act', async () => ({ queue: [] }));
+  const interaction = {
+    client, guild, guildId, channelId, user, message, customId: 'nexa_music:v2_queue:hu',
+    isButton: () => true, isStringSelectMenu: () => false, isModalSubmit: () => false,
+    deferReply: async () => {}, editReply: t.mock.fn(async () => {})
+  };
+  await music.handleMusicComponent(interaction);
+  await music.handleMusicComponent(interaction);
+  assert.equal(act.mock.callCount(), 2);
+  assert.equal(message.edit.mock.callCount(), 1);
+  assert.equal(interaction.editReply.mock.calls[0].arguments[0].embeds[0].toJSON().title, 'NEXA MUSIC · Várólista');
+});
