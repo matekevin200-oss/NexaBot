@@ -224,6 +224,7 @@ client.once(Events.ClientReady, async (readyClient) => {
   networkReminders = require('./network-events').startReminders(readyClient);
   hamburgReports = require('./emergency-hamburg-reports').startReports(readyClient);
   require('./voice-rooms').restore(readyClient).catch((error) => console.error('Hangszobák visszaállítása sikertelen:', error));
+  require('./music-player').restore(readyClient).catch(error => recordError(error, { command: 'music_restore' }));
   require('./game-voice').startCleanup(readyClient);
   require('./lfg').startCleanup(readyClient);
   require('./rp-server-provision').runConfiguredRpProvision(readyClient).catch(error => {
@@ -387,9 +388,10 @@ async function terminate(code, reason) {
   networkReminders?.stop();
   hamburgReports?.stop();
   runtimeSupervisor?.stop();
-  client.destroy();
   const forcedExit = setTimeout(() => process.exit(code), 5_000);
   forcedExit.unref();
+  await require('./music-player').shutdown().catch(error => console.error('NEXA Music shutdown:', error.message));
+  client.destroy();
   await Promise.allSettled([closeHttpServer(), closeConfigStore()]);
   clearTimeout(forcedExit);
   process.exit(code);

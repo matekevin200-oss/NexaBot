@@ -287,7 +287,7 @@ async function handleCommand(interaction) {
   }
   if (interaction.commandName === require('./lfg').COMMAND) return require('./lfg').handleCommand(interaction);
   if(interaction.commandName==='moderacio')return require('./platform-moderation').panel(interaction);
-  if (['zene', 'music'].includes(interaction.commandName)) return require('./music').handleMusicCommand(interaction);
+  if (require('./music').isMusicCommand(interaction.commandName)) return require('./music').handleMusicCommand(interaction);
   if (interaction.commandName === 'help') return handleHelpCommand(interaction);
   if (interaction.commandName === 'chronoguard') return handleChronoGuardCommand(interaction);
   if (interaction.commandName === 'aegis') return handleAegisCommand(interaction);

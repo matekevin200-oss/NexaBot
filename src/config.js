@@ -1395,6 +1395,7 @@ async function initializeConfigStore() {
     await pool.query(require('./emergency-hamburg-reports').SCHEMA);
     await pool.query(require('./emergency-hamburg-observations').SCHEMA);
     await pool.query(require('./game-voice').SCHEMA);
+    await pool.query(require('./music-player').SCHEMA);
     await pool.query(require('./rp-server-provision').SCHEMA);
 
     const result = await pool.query('SELECT guild_id, config FROM nexabot_guild_configs');

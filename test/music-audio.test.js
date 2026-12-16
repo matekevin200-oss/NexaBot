@@ -1,0 +1,67 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { spawnSync } = require('node:child_process');
+const { Readable } = require('node:stream');
+const { createAudioResource, StreamType } = require('@discordjs/voice');
+const OpusScript = require('opusscript');
+const ffmpeg = require('ffmpeg-static');
+
+function sineWave() {
+  const rate = 48_000;
+  const samples = 14_400;
+  const size = samples * 2;
+  const wave = Buffer.alloc(44 + size);
+  wave.write('RIFF', 0);
+  wave.writeUInt32LE(36 + size, 4);
+  wave.write('WAVEfmt ', 8);
+  wave.writeUInt32LE(16, 16);
+  wave.writeUInt16LE(1, 20);
+  wave.writeUInt16LE(1, 22);
+  wave.writeUInt32LE(rate, 24);
+  wave.writeUInt32LE(rate * 2, 28);
+  wave.writeUInt16LE(2, 32);
+  wave.writeUInt16LE(16, 34);
+  wave.write('data', 36);
+  wave.writeUInt32LE(size, 40);
+  for (let i = 0; i < samples; i++) {
+    wave.writeInt16LE(Math.round(12_000 * Math.sin(2 * Math.PI * 440 * i / rate)), 44 + i * 2);
+  }
+  return wave;
+}
+
+async function rmsAtVolume(pcm, level) {
+  const resource = createAudioResource(Readable.from([pcm]), { inputType: StreamType.Raw, inlineVolume: true });
+  assert.ok(resource.volume, 'The voice codec exposes inline volume.');
+  resource.volume.setVolume(level);
+  const decoder = new OpusScript(48_000, 2, OpusScript.Application.AUDIO);
+  let sampleCount = 0;
+  let squareSum = 0;
+  try {
+    for await (const packet of resource.playStream) {
+      const samples = decoder.decode(packet);
+      for (let offset = 0; offset < samples.length; offset += 2) {
+        const sample = samples.readInt16LE(offset);
+        squareSum += sample * sample;
+        sampleCount++;
+      }
+    }
+  } finally {
+    decoder.delete();
+  }
+  assert.ok(sampleCount > 10_000, 'The encoder emitted audio packets.');
+  return Math.sqrt(squareSum / sampleCount);
+}
+
+test('the installed FFmpeg and Discord Opus pipeline process actual waveforms and apply independent volume', async () => {
+  assert.ok(ffmpeg, 'FFmpeg binary was installed by npm ci.');
+  const result = spawnSync(ffmpeg, [
+    '-nostdin', '-hide_banner', '-loglevel', 'error', '-protocol_whitelist', 'pipe', '-format_whitelist', 'wav',
+    '-i', 'pipe:0', '-map', '0:a:0', '-f', 's16le', '-ar', '48000', '-ac', '2', 'pipe:1'
+  ], { input: sineWave(), timeout: 10_000 });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, String(result.stderr));
+  assert.equal(result.stdout.length, 14_400 * 4);
+  const [full, quiet] = await Promise.all([rmsAtVolume(result.stdout, 1), rmsAtVolume(result.stdout, 0.5)]);
+  assert.ok(full > 1_000);
+  assert.ok(quiet / full > 0.35 && quiet / full < 0.65, 'Half gain substantially lowers decoded audio amplitude.');
+});

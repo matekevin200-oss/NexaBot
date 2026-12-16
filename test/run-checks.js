@@ -297,15 +297,22 @@ assert.equal(legalModule.CATEGORIES.reduce((sum, category) => sum + category.cha
 
 const musicModule = require('../src/music.js');
 const musicCommands = musicModule.buildMusicCommands().map(command => command.toJSON());
-assert.deepEqual(musicCommands.map(command => command.name), ['zene', 'music']);
-assert.ok(musicCommands.every(command => command.options.some(option => option.name === 'panel')), 'music panel publishing is available in both command languages');
-const musicMessage = musicModule.musicPanel({ channels: { cache: new Map([
-  ['voice-1', { id: 'voice-1', name: 'Zene voice', type: 2, position: 1 }]
-]) } }, 'hu');
+const requiredMusic = ['zene', 'music', 'play', 'pause', 'resume', 'skip', 'stop', 'queue', 'nowplaying', 'volume', 'loop', 'shuffle', 'remove', 'clearqueue', 'join', 'leave', '247', 'musicpanel'];
+assert.deepEqual(musicCommands.map(command => command.name).sort(), requiredMusic.sort());
+for (const name of ['zene', 'music']) {
+  assert.ok(musicCommands.find(command => command.name === name).options.some(option => option.name === 'panel'), 'legacy music panel publishing remains available');
+}
+const musicMessage = musicModule.musicPanel(null, 'hu', {
+  status: 'playing', current: { title: 'Ellenőrző minta', artist: 'Nexa', durationMs: 65_000 },
+  queue: [{ title: 'Következő minta' }], volume: 65, connected: true
+});
 const musicControls = musicMessage.components.flatMap(row => row.components).map(component => component.toJSON());
-assert.ok(musicControls.some(component => component.custom_id === 'nexa_music:channel:hu' && component.options[0].value === 'voice-1'), 'music panel offers the guild voice channels');
-assert.ok(musicControls.some(component => component.custom_id === 'nexa_music:search:hu'), 'music panel opens YouTube search');
-assert.ok(musicControls.some(component => component.custom_id === 'nexa_music:url:hu'), 'music panel accepts a pasted link');
-assert.ok(musicControls.some(component => component.custom_id === 'nexa_music:volume_down:hu') && musicControls.some(component => component.custom_id === 'nexa_music:volume_up:hu'), 'music panel can adjust volume');
+assert.deepEqual(musicControls.map(component => component.custom_id), [
+  'previous', 'toggle', 'skip', 'stop', 'shuffle', 'loop', 'queue'
+].map(action => 'nexa_music:v2_' + action + ':hu'));
+const musicEmbed = musicMessage.embeds[0].toJSON();
+assert.match(musicEmbed.description, /Ellenőrző minta/);
+assert.ok(musicEmbed.fields.some(field => field.value === 'Következő minta'));
+assert.ok(musicEmbed.fields.some(field => field.value === '1:05'));
 
 console.log('NEXA checks passed: ' + order.length + ' source modules, reproducible bundle, BELV permissions, mentions, shifts, and music panel controls.');

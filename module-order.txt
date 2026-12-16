@@ -64,6 +64,9 @@ src/runtime.js
 src/security.js
 src/setup.js
 src/shifts.js
+src/music-sources.js
+src/music-player.js
+src/music-web.js
 src/music.js
 src/voice-rooms.js
 src/game-voice.js
