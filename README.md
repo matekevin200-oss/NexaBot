@@ -14,6 +14,10 @@ A hiteles forrás a `src/` könyvtár; a `module-order.txt` határozza meg a cso
 
 BELV dokumentum-jóváhagyásnál add meg a szerveren a `BELV_APPROVAL_ROLE_ID` környezeti változót (vagy az Owner Center dokumentumbeállításában a jóváhagyó rangazonosítót). Rangnév alapján jóváhagyást a BELV nem fogad el.
 
-Zeneparancsok: `/zene` és `/music` (lejátszás, YouTube-keresés, szünet, folytatás, kihagyás, várólista, hangerő, kilépés és interaktív panel). A panelt a kívánt szöveges csatornában a `/zene panel` paranccsal lehet közzétenni; ezután a panelen kiválasztható a voice-csatorna, kereshető YouTube, beilleszthető link, és vezérelhető a lejátszás. A közvetlen HTTPS hangfolyam forrásdomainjét engedélyezni kell a `NEXA_MUSIC_ALLOWED_HOSTS` környezeti változóban. YouTube-videólinkekhez a build `youtube-dl-exec` csomagja telepíti a `yt-dlp` futtatható állományt. Ha a YouTube a Render szerver kérését blokkolja, a tulajdonos a `YOUTUBE_COOKIES_BASE64` környezeti változóba állíthat be Base64 kódolt, Netscape-formátumú YouTube-cookie-fájlt.
+## NEXA Music Center
+
+A Discordon a `/zene` és a `/music` parancscsoporttal vagy a `/play` paranccsal indíthatsz lejátszást. A `/zene panel` és a `/musicpanel` a kiválasztott szöveges csatornába teszi ki a vezérlőpanelt. A szerver webes irányítópultjának **Zene** menüje ugyanezt a lejátszót és várólistát kezeli.
+
+A lejátszáshoz engedélyezett, nyilvános HTTPS hangforrás kell. A forrás tartományát a **Zene** menü szerverbeállításaiban vagy a `NEXA_MUSIC_ALLOWED_HOSTS` környezeti változóban engedélyezheted. A YouTube- és Spotify-linkekről a NEXA lekéri a szám adatait. Lejátszáshoz rendelj a linkhez külön, jogtisztán használható hangforrást a **Zene** menüben.
 
 A bot indítása: `npm start`. Az élesítést a Render automatikus telepítése végzi a `main` frissítése után.
