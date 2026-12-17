@@ -88,6 +88,7 @@ src/web-support.js
 src/web-support-ai-schema.js
 src/web-support-ai.js
 src/owner-diagnostics.js
+src/owner-access.js
 src/mdt-member-directory.js
 src/ticket-recovery.js
 src/platform-client.js
