@@ -528,6 +528,9 @@ async function handleCommand(interaction) {
 
     const config = getGuildConfig(interaction.guildId);
     const subcommand = interaction.options.getSubcommand();
+    if (subcommand === 'szintek' || subcommand === 'szint-rang') {
+      return require('./level-rewards').handleLevelSettings(interaction);
+    }
     if (subcommand === 'attekintes') {
       const activeModules = MODULE_KEYS.filter((key) => key !== 'bvi' && config.modules?.[key]);
       const inactiveModules = MODULE_KEYS.filter((key) => key !== 'bvi' && !config.modules?.[key]);
@@ -546,6 +549,9 @@ async function handleCommand(interaction) {
       const key = interaction.options.getString('modul', true);
       const enabled = interaction.options.getBoolean('aktiv', true);
       if (!MODULE_KEYS.includes(key) || key === 'bvi') return ephemeralError(interaction, 'Ez a modul itt nem állítható.');
+      if (key === 'levels' && enabled && !getModuleState(interaction.guildId, key).planAllowed) {
+        return ephemeralError(interaction, 'A szintrendszerhez PRO vagy ULTIMATE csomag szükséges.');
+      }
       await setGuildConfig(interaction.guildId, { ...config, modules: { ...config.modules, [key]: enabled } }, { actorId: interaction.user.id });
       return interaction.reply({ content: `${enabled ? '✅ Bekapcsoltam' : '⏸️ Kikapcsoltam'} a **${key}** modult ezen a szerveren.`, flags: EPHEMERAL });
     }

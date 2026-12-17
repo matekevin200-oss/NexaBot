@@ -18,6 +18,7 @@ const {
 } = require('./config');
 const { COLORS } = require('./constants');
 const { baseEmbed, isStaff, safeChannelName } = require('./utils');
+const { safeSelfRole, grantLevelRewards, rewardRoleIssue } = require('./level-rewards');
 
 const EPHEMERAL = MessageFlags.Ephemeral;
 const xpCooldowns = new Map();
@@ -261,25 +262,23 @@ async function handleMessageXp(message) {
   if ((xpCooldowns.get(key) || 0) > now) return;
   xpCooldowns.set(key, now + config.community.xpCooldownSeconds * 1000);
   const amount = crypto.randomInt(config.community.xpMin, config.community.xpMax + 1);
-  const before = await userXp(message.guild.id, message.author.id);
   const after = await addXp(message.guild.id, message.author.id, amount);
-  const previousLevel = levelForXp(before);
+  const previousLevel = levelForXp(after - amount);
   const currentLevel = levelForXp(after);
-  if (currentLevel <= previousLevel) return;
-  const member = message.member;
-  if (member) {
-    const rewards = config.community.rewardRoles.filter((item) => item.level <= currentLevel && !member.roles.cache.has(item.roleId));
-    for (const reward of rewards) {
-      const role = message.guild.roles.cache.get(reward.roleId);
-      if (role?.editable) await member.roles.add(role, `NEXA Bot szintjutalom: ${reward.level}`).catch(() => null);
-    }
-  }
+  // Catch up after a new reward or a failed Discord request, even without another level-up.
+  const granted = await grantLevelRewards(message.member, currentLevel, config);
+  if (currentLevel <= previousLevel || !config.community.announceLevelUps) return;
   const channel = configuredChannel(message.guild, 'levels') || message.channel;
-  const text = config.messages.levelUp
-    .replaceAll('{tag}', `${message.author}`)
-    .replaceAll('{level}', String(currentLevel))
-    .replaceAll('{server}', message.guild.name);
-  await channel?.send({ embeds: [baseEmbed('🎉 Szintlépés!', text, COLORS.success)] }).catch(() => null);
+  const values = {
+    tag: String(message.author), username: message.author.username, level: currentLevel,
+    server: message.guild.name, xp: after, role: granted.join(', ') || '—'
+  };
+  const text = config.messages.levelUp.replace(/\{(tag|username|level|server|xp|role)\}/g, (_, key) => values[key]);
+  const embed = baseEmbed('🎉 Szintlépés!', text, COLORS.success);
+  if (granted.length && !config.messages.levelUp.includes('{role}')) {
+    embed.addFields({ name: config.language === 'hu' ? 'Új rang' : 'New role', value: values.role });
+  }
+  await channel?.send({ embeds: [embed], allowedMentions: { parse: [] } }).catch(() => null);
 }
 
 function assertStaff(interaction) {
@@ -514,11 +513,20 @@ async function handleCommunityCommand(interaction) {
       const previous = level ** 2 * 100;
       const next = xpForNextLevel(level);
       const progress = Math.max(0, xp - previous);
-      return interaction.reply({ embeds: [baseEmbed('⭐ Közösségi szint', `${target}`, COLORS.primary).addFields(
+      const embed = baseEmbed('⭐ Közösségi szint', `${target}`, COLORS.primary).addFields(
         { name: 'Szint', value: String(level), inline: true },
         { name: 'XP', value: `${xp}`, inline: true },
         { name: 'Következő szint', value: `${progress} / ${next - previous} XP` }
-      )] });
+      );
+      const config = getGuildConfig(interaction.guildId);
+      const upcoming = config.community.rewardRoles.filter((reward) =>
+        reward.level > level && !rewardRoleIssue(interaction.guild, interaction.guild.roles.cache.get(reward.roleId), config));
+      if (upcoming.length) {
+        const threshold = upcoming[0].level;
+        const roles = upcoming.filter((r) => r.level === threshold).map((r) => `<@&${r.roleId}>`);
+        embed.addFields({ name: `Következő jutalom • ${threshold}. szint`, value: `${roles.join(', ')} • még ${threshold ** 2 * 100 - xp} XP` });
+      }
+      return interaction.reply({ embeds: [embed], allowedMentions: { parse: [] } });
     }
     const rows = await xpLeaderboard(interaction.guildId);
     const text = rows.map((row, index) => `**${index + 1}.** <@${row.userId}> — ${row.xp} XP • ${levelForXp(row.xp)}. szint`).join('\n');
@@ -777,7 +785,6 @@ async function handleAfkMessage(message) {
   } catch {}
 }
 
-function safeSelfRole(role){if(!role||role.managed)return false;const {PermissionsBitField}=require('discord.js');const p=new PermissionsBitField(role.permissions?.bitfield??role.permissions??0);return !p.any([PermissionFlagsBits.Administrator,PermissionFlagsBits.ManageGuild,PermissionFlagsBits.ManageRoles,PermissionFlagsBits.ManageChannels,PermissionFlagsBits.ManageWebhooks,PermissionFlagsBits.BanMembers,PermissionFlagsBits.KickMembers,PermissionFlagsBits.ModerateMembers,PermissionFlagsBits.ManageMessages,PermissionFlagsBits.ViewAuditLog]);}
 
 async function handleSelfRoleSelect(interaction) {
   await interaction.deferUpdate();

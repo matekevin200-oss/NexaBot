@@ -24,6 +24,7 @@ src/ai-discord-context.js
 src/applications.js
 src/chronoguard.js
 src/command-localizations.js
+src/level-rewards.js
 src/community.js
 src/config.js
 src/constants.js

@@ -43,8 +43,8 @@ const CATEGORIES = Object.freeze({
   levels: {
     emoji: '⭐',
     title: 'Levels',
-    text: '`/szint` – saját vagy más tag szintje\n`/szint-ranglista` – szerver ranglista\n⭐ Starboard – automatikus kiemelés a beállított reakciószámnál',
-    en: '`/szint` – your or another member\'s level\n`/szint-ranglista` – server leaderboard\n⭐ Starboard – automatic highlights at the configured reaction threshold'
+    text: '`/szint` – XP, szint és következő jutalom\n`/szint-ranglista` – szerver ranglista\n`/beallitas szintek` – bekapcsolás, XP, értesítések és jutalomlista\n`/beallitas szint-rang` – válassz szintet és rangot. A NEXA rangja legyen a jutalomrang felett.\n⭐ Starboard – automatikus kiemelés a beállított reakciószámnál',
+    en: '`/szint` – XP, level and next reward\n`/szint-ranglista` – server leaderboard\n`/settings levels` – enable XP, set announcements and view rewards\n`/settings level-role` – choose a level and a role below NEXA in the hierarchy.\n⭐ Starboard – automatic highlights at the configured reaction threshold'
   },
   lfg: {emoji:'🎮',title:'Csapatkereső / LFG',text:'`/csapatkereso` – közös játék vagy program, létszámkorlát, hangcsatorna, kép, saját játékrang értesítése és gombos jelentkezés.',en:'`/csapatkereso` – find teammates for a game or activity, with capacity, voice channel, image, own game role notification and join/leave/close buttons.'},
   giveaway: {

@@ -14,7 +14,7 @@ const {
 const { handleInteraction } = require('./interactions');
 const { registerEvents } = require('./events');
 const { buildSecurityCommand, registerSecurity } = require('./security');
-const { buildSettingsCommand, buildRpCommands, startDashboardServer } = require('./dashboard');
+const { buildSettingsCommand, buildRpCommands, startDashboardServer, forceCommandLocale } = require('./dashboard');
 const {
   initConfigStore,
   getBotOwnerId,
@@ -178,6 +178,14 @@ async function registerCommands(readyClient) {
         await rest.post(route, { body: rolePanelCommand });
       }
       console.log(`A /rangpanel azonnali guild-regisztrációja kész: ${guild.id}`);
+      // Older guild-specific settings commands shadow the updated global command.
+      for (const command of Array.isArray(registered) ? registered : []) {
+        if (!['settings', 'beallitas'].includes(command.name) || !command.options?.some((o) => o.name === 'attekintes')) continue;
+        if (command.options.some((o) => o.name === 'szint-rang')) continue;
+        const body = forceCommandLocale(localizeCommandJson(buildSettingsCommand().toJSON()), command.name === 'settings' ? 'en' : 'hu');
+        await rest.patch(Routes.applicationGuildCommand(process.env.CLIENT_ID, guild.id, command.id), { body })
+          .catch((error) => recordError(error, { command: 'level_settings_registration', guildId: guild.id }));
+      }
     } catch (error) {
       console.error(`A /rangpanel guild-regisztrációja sikertelen (${guild.id}):`, error);
       await recordError(error, { command: 'rangpanel_guild_registration', guildId: guild.id });

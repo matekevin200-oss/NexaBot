@@ -6,6 +6,7 @@ const { NAMES, SUPPORT_GUILD_ID } = require('./constants');
 const { dashboardTheme } = require('./dashboard-theme');
 const { ticketOptionsFromForm,ticketAdvancedFields,BASE_TICKET_TYPES } = require('./workflow-ui');
 const { ticketOptions } = require('./workflow-options');
+const { rewardRoleIssue, canManageRewards, canAssignReward, rewardSettingsIssue } = require('./level-rewards');
 const {
   getGuildConfig,
   setGuildConfig,
@@ -300,6 +301,54 @@ function wireBtkSearch(){
   const debounced=()=>{clearTimeout(timer);timer=setTimeout(run,180);};
   input?.addEventListener('input',debounced);category?.addEventListener('change',run);qsa('input[type="number"]',form).forEach(field=>field.addEventListener('input',debounced));
 }
+function wireLevelRewards(form){
+  const root=qs('[data-level-rewards]',form);
+  if(!root)return;
+  const hu=document.documentElement.lang==='hu';
+  const min=form.elements.community_xpMin, max=form.elements.community_xpMax;
+  const list=qs('[data-rewards-list]',root), add=qs('[data-reward-add]',root);
+  const saved=form.elements.community_rewardRoles, template=qs('template',root);
+  const rows=()=>qsa('[data-reward-row]',list);
+  const refresh=()=>{
+    const items=rows(),used=new Set();
+    max.setCustomValidity(min.valueAsNumber>max.valueAsNumber?(hu?'A maximum legalább a minimum XP legyen.':'Maximum XP must be at least the minimum.'):'');
+    saved.value=items.map((row)=>{
+      const input=qs('input',row),select=qs('select',row),level=input.valueAsNumber;
+      const duplicate=select.value&&used.has(select.value);
+      select.setCustomValidity(duplicate?(hu?'Ezt a rangot már kiválasztottad.':'This role is already selected.'):'');
+      used.add(select.value);
+      qs('output',row).textContent=input.validity.valid&&level>0?(level*level*100).toLocaleString(hu?'hu-HU':'en-GB')+' XP':'—';
+      return input.value+':'+select.value;
+    }).join('\n');
+    qs('[data-rewards-count]',root).textContent=items.length+' / 25';
+    qs('[data-rewards-empty]',root).hidden=items.length>0;
+    add.disabled=items.length>=25||add.dataset.locked==='1';
+  };
+  function append(level,roleId){
+    const row=template.content.firstElementChild.cloneNode(true);
+    const input=qs('input',row),select=qs('select',row);
+    input.value=level;
+    if(roleId&&!Array.from(select.options).some(o=>o.value===roleId)){
+      const missing=new Option(hu?'⚠ Törölt vagy nem kiosztható rang':'⚠ Deleted or unavailable role',roleId);
+      missing.disabled=true;select.add(missing);
+    }
+    select.value=roleId;
+    qs('button',row).addEventListener('click',()=>{
+      row.remove();refresh();saved.dispatchEvent(new Event('input',{bubbles:true}));add.focus();
+    });
+    list.append(row);
+    return input;
+  }
+  for(const line of saved.value.split(/\r?\n/).filter(Boolean)){
+    const [level,roleId]=line.split(':');append(level,roleId);
+  }
+  add.addEventListener('click',()=>{
+    const input=append('','');refresh();saved.dispatchEvent(new Event('input',{bubbles:true}));input.focus();
+  });
+  for(const field of [min,max,list])field.addEventListener('input',refresh);
+  list.addEventListener('change',refresh);
+  refresh();
+}
 function wireTicketPanelTypes(){
   const list=qs('[data-ticket-panel-list]'),add=qs('[data-ticket-panel-add]'),template=qs('#ticket-panel-row-template');
   if(!list||!add||!template)return;
@@ -384,7 +433,7 @@ function validateSettings(form){
     if(emptyRow){const first=qs('[data-ticket-panel-type]',emptyRow);if(first){first.classList.add('field-invalid');first.scrollIntoView({behavior:'smooth',block:'center'});first.focus({preventScroll:true});}validationBanner(form,hu?'Minden ticketpanelnél jelölj be legalább egy ügytípust.':'Select at least one ticket type for every panel.');toast(hu?'Ticketközpont: panelenként pipálj be legalább egy ügytípust.':'Ticket Center: select at least one ticket type for every panel.','warn',5200);return false;}
   }return true;
 }
-function draftKey(form){return 'nexa:draft:'+new URL(form.action,location.origin).pathname;}
+function draftKey(form){return 'nexa:draft:'+new URL(form.action,location.origin).pathname+':'+(form.elements.levelVersion?.value||'');}
 function serializeDraft(form){const values={};for(const el of form.elements){if(!el.name||el.name==='csrf'||el.disabled)continue;if((el.type==='checkbox'||el.type==='radio')){values[el.name]=el.checked;}else if(el.multiple){values[el.name]=Array.from(el.selectedOptions).map(o=>o.value);}else{values[el.name]=el.value;}}return {at:Date.now(),values};}
 function restoreDraft(form){if(new URLSearchParams(location.search).get('saved')==='1'){sessionStorage.removeItem(draftKey(form));return;}let draft=null;try{draft=JSON.parse(sessionStorage.getItem(draftKey(form))||'null');}catch(_e){}if(!draft||Date.now()-Number(draft.at||0)>7200000)return;for(const el of form.elements){if(!el.name||!(el.name in draft.values)||el.name==='csrf'||el.disabled)continue;const value=draft.values[el.name];if(el.type==='checkbox'||el.type==='radio')el.checked=Boolean(value);else if(el.multiple){const wanted=new Set(Array.isArray(value)?value:[]);Array.from(el.options).forEach(o=>o.selected=wanted.has(o.value));}else el.value=String(value??'');}const state=qs('[data-draft-state]',form);if(state){state.textContent=document.documentElement.lang==='hu'?'Nem mentett piszkozat visszaállítva':'Unsaved draft restored';state.classList.add('unsaved');}toast(document.documentElement.lang==='hu'?'A nem mentett beállításaidat visszaállítottam.':'Your unsaved settings draft was restored.','warn',4200);}
 function wireDraft(form){restoreDraft(form);let timer=null;const save=()=>{clearTimeout(timer);timer=setTimeout(()=>{try{sessionStorage.setItem(draftKey(form),JSON.stringify(serializeDraft(form)));const state=qs('[data-draft-state]',form);if(state){state.textContent=document.documentElement.lang==='hu'?'Nem mentett módosítások':'Unsaved changes';state.classList.add('unsaved');}}catch(_e){}},180);};form.addEventListener('input',save);form.addEventListener('change',save);}
@@ -513,7 +562,7 @@ function wireHomeDemo(){
     });
   }
 }
-document.addEventListener('DOMContentLoaded',()=>{markNavigation();focusRequestedField();wireSidebar();wireHomeDemo();wireServerCarousel();wireModuleStates();wireBtkSearch();qsa('form[data-smart-settings]').forEach((form)=>{wireDraft(form);form.addEventListener('submit',(event)=>{if(!validateSettings(form)){event.preventDefault();return;}const state=qs('[data-draft-state]',form);if(state){state.textContent=document.documentElement.lang==='hu'?'Mentés…':'Saving…';state.classList.remove('unsaved');}});});wireTicketPanelTypes();wireTicketDefaults();qsa('form[data-billing-form]').forEach((form)=>form.addEventListener('submit',(event)=>submitBillingForm(form,event)));if(new URLSearchParams(location.search).get('saved')==='1')toast(document.documentElement.lang==='hu'?'A beállítások sikeresen mentve.':'Settings saved successfully.','success');qsa('[data-live-support]').forEach((root)=>{refreshSupport(root);setInterval(()=>refreshSupport(root),1800);});});
+document.addEventListener('DOMContentLoaded',()=>{markNavigation();focusRequestedField();wireSidebar();wireHomeDemo();wireServerCarousel();wireModuleStates();wireBtkSearch();qsa('form[data-smart-settings]').forEach((form)=>{wireDraft(form);wireLevelRewards(form);form.addEventListener('submit',(event)=>{if(!validateSettings(form)){event.preventDefault();return;}const state=qs('[data-draft-state]',form);if(state){state.textContent=document.documentElement.lang==='hu'?'Mentés…':'Saving…';state.classList.remove('unsaved');}});});wireTicketPanelTypes();wireTicketDefaults();qsa('form[data-billing-form]').forEach((form)=>form.addEventListener('submit',(event)=>submitBillingForm(form,event)));if(new URLSearchParams(location.search).get('saved')==='1')toast(document.documentElement.lang==='hu'?'A beállítások sikeresen mentve.':'Settings saved successfully.','success');qsa('[data-live-support]').forEach((root)=>{refreshSupport(root);setInterval(()=>refreshSupport(root),1800);});});
 window.addEventListener('hashchange',markNavigation);
 })();`;
 }
@@ -1235,7 +1284,7 @@ html body.nexa-v153 .home-feature:nth-child(3n){border-top:2px solid #54aecf}
 <a href="/terms?lang=${pageLanguage}">${pageLanguage === 'en' ? 'Terms' : 'Feltételek'}</a>
 <a href="https://discord.gg/6fjQFAVqNz" target="_blank" rel="noopener noreferrer">NEXA Support</a>
 <a href="${PARTNER_DISCORD_URL}" target="_blank" rel="noopener noreferrer">${pageLanguage === 'en' ? 'Partner server: Gaming Community' : 'Társszerver: Gaming Community'}</a>
-</nav></footer>` : ''}`}<dialog id="n5-palette"><div class="n5-tools"><h2>${pageLanguage==='en'?'Find anything':'Keresés'}</h2><button type="button" class="btn secondary" data-n5-search-close>×</button></div><input type="search" aria-label="Search"><div class="n5-search-results" data-search-results></div></dialog><script src="/assets/nexa-dashboard.js?v=workspace-design" defer></script><script src="/assets/nexa-next.js" defer></script><style id="nexa-final-design">
+</nav></footer>` : ''}`}<dialog id="n5-palette"><div class="n5-tools"><h2>${pageLanguage==='en'?'Find anything':'Keresés'}</h2><button type="button" class="btn secondary" data-n5-search-close>×</button></div><input type="search" aria-label="Search"><div class="n5-search-results" data-search-results></div></dialog><script src="/assets/nexa-dashboard.js?v=level-rewards" defer></script><script src="/assets/nexa-next.js" defer></script><style id="nexa-final-design">
 /* NEXA NIGHTSHIFT — full product redesign */
 :root{--bg:#080b18;--panel:#0d1325;--card:#111a30;--card2:#17223b;--line:#293754;--text:#f4f6ff;--muted:#a3afca;--primary:#927cff;--accent:#70d5e8;--shadow:0 24px 70px #02040db3;color-scheme:dark}
 html{scroll-behavior:smooth;scrollbar-color:#58648a #090d1b}
@@ -3995,7 +4044,6 @@ const CONTROL_CENTER_ENGLISH = Object.freeze([
   ["Starboard küszöb", "Starboard threshold"],
   ["Ennyi ⭐ reakció után kerül ki az üzenet.", "The message is featured after this many ⭐ reactions."],
   ["Szintjutalom rangok", "Level reward roles"],
-  ["Soronként: szint:rangkód. Legfeljebb 25 jutalom.", "One per line: level:role-id. Up to 25 rewards."],
   ["Állománykezelés", "Shift management"],
   ["Szünetek követése", "Track breaks"],
   ["Havi szolgálati ranglista", "Monthly shift leaderboard"],
@@ -4069,6 +4117,69 @@ function localizeControlCenterHtml(html, language = 'en') {
   return output.replace(/__NEXA_PROTECTED_(\d+)__/g, (_match, index) => protectedParts[Number(index)] || '');
 }
 
+function levelVersion(config) {
+  const { rewardRoles, xpMin, xpMax, xpCooldownSeconds, announceLevelUps } = config.community;
+  return crypto.createHash('sha256').update(JSON.stringify([
+    rewardRoles, xpMin, xpMax, xpCooldownSeconds, announceLevelUps,
+    config.modules.levels, config.channels.levels, config.messages.levelUp
+  ])).digest('hex').slice(0, 20);
+}
+
+function levelSettingsSection(guild, config, actor, en) {
+  const t = (hu, english) => en ? english : hu;
+  const { rewardRoles, xpMin, xpMax, xpCooldownSeconds, announceLevelUps, starboardThreshold } = config.community;
+  const allowed = canManageRewards(guild, actor);
+  const available = [...guild.roles.cache.values()]
+    .filter((role) => !rewardRoleIssue(guild, role, config) && canAssignReward(guild, actor, role))
+    .sort((a, b) => b.position - a.position);
+  const selectedIds = new Set(available.map((role) => role.id));
+  const unavailable = rewardRoles.filter((r) => !selectedIds.has(r.roleId));
+  const disabled = allowed ? '' : ' disabled';
+  const hint = !allowed ? t('A jutalmak szerkesztéséhez Szerver kezelése és Rangok kezelése jog szükséges.', 'Editing rewards requires Manage Server and Manage Roles.') :
+    t('A NEXA rangját tedd a jutalomrangok fölé, és engedélyezd a Rangok kezelése jogot. Csak a saját rangod alatti, kiemelt jogok nélküli rangokat választhatod.',
+      'Give NEXA Manage Roles and place its role above the rewards. Choose roles below your own without elevated permissions.');
+  return `<section id="community" class="card section">
+    <div class="section-kicker">${t('Aktivitás','Activity')}</div>
+    <h2 class="section-title">${t('Szintek és jutalmak','Levels & rewards')}</h2>
+    <input type="hidden" name="levelVersion" value="${levelVersion(getGuildConfig(guild.id))}">
+    <div class="module-grid">
+      ${moduleCheck(guild.id,'levels','module_levels','XP és szintrendszer',config.modules.levels)}
+      ${check('community_announceLevelUps', t('Szintlépések bejelentése','Announce level-ups'), announceLevelUps)}
+    </div>
+    <div class="field-grid">
+      <div><label for="community_xpMin">Minimum XP üzenetenként</label><input id="community_xpMin" name="community_xpMin" type="number" min="1" max="50" required value="${escapeHtml(xpMin)}"></div>
+      <div><label for="community_xpMax">Maximum XP üzenetenként</label><input id="community_xpMax" name="community_xpMax" type="number" min="1" max="100" required value="${escapeHtml(xpMax)}"></div>
+      <div><label for="community_xpCooldownSeconds">XP-időkorlát másodpercben</label><input id="community_xpCooldownSeconds" name="community_xpCooldownSeconds" type="number" min="15" max="300" required value="${escapeHtml(xpCooldownSeconds)}"></div>
+      ${selectField('channel_levels','Szintlépési értesítések',channelOptions(guild,config.channels.levels),'Ha nincs kiválasztva, az aktuális csatornába ír.')}
+      <div><label for="message_levelUp">Szintlépési szöveg</label><textarea id="message_levelUp" name="message_levelUp" maxlength="500">${escapeHtml(config.messages.levelUp)}</textarea><div class="help">{tag} · {username} · {level} · {server} · {xp} · {role}</div></div>
+      <div><label for="community_starboardThreshold">Starboard küszöb</label><input id="community_starboardThreshold" name="community_starboardThreshold" type="number" min="2" max="25" value="${escapeHtml(starboardThreshold)}"><div class="help">Ennyi ⭐ reakció után kerül ki az üzenet.</div></div>
+    </div>
+    <div data-level-rewards>
+      <h3>${t('Automatikus rangjutalmak','Automatic role rewards')} <small data-rewards-count aria-live="polite"></small></h3>
+      <p class="help">${t('A tag az első jogosult üzenetnél megkap minden elért jutalmat. Egy szinthez több rang is járhat. A szabály törlésekor a megszerzett rangok megmaradnak.',
+        'Each eligible message awards all missing roles up to the current level. Multiple roles can share a level. Deleting a rule keeps earned roles.')}</p>
+      <p class="help">${hint}</p>
+      <textarea name="community_rewardRoles" hidden style="display:none">${escapeHtml(rewardRoles.map((item) => item.level+':'+item.roleId).join('\n'))}</textarea>
+      <template>
+        <div data-reward-row>
+          <label>${t('Szint','Level')}<input type="number" min="1" max="1000" required placeholder="5"${disabled}></label>
+          <label>${t('Jutalomrang','Reward role')}<select required${disabled}>
+            <option value="">${t('Válassz rangot…','Choose a role…')}</option>
+            ${available.map((role) => option(role.id, role.name, null)).join('')}
+            ${unavailable.map(({ roleId }) => `<option value="${escapeHtml(roleId)}" disabled>${allowed ? '⚠ ' : ''}${escapeHtml(guild.roles.cache.get(roleId)?.name || t('Törölt rang','Deleted role'))}</option>`).join('')}
+          </select></label>
+          <output></output>
+          <button type="button" class="btn secondary small"${disabled}>${t('Törlés','Remove')}</button>
+        </div>
+      </template>
+      <p data-rewards-empty class="help">${t('Még nincs beállított jutalom.','No rewards configured yet.')}</p>
+      <div data-rewards-list></div>
+      ${!available.length && allowed ? `<p class="help">${t('Nincs választható rang. Ellenőrizd a jogosultságokat és a rangsorrendet.','No available roles. Check permissions and hierarchy.')}</p>` : ''}
+      <button class="btn secondary" type="button" data-reward-add data-locked="${available.length ? '0' : '1'}" disabled>${t('+ Jutalom hozzáadása','+ Add reward')}</button>
+    </div>
+  </section>`;
+}
+
 function settingsPage(guild, config, session, saved = false, options = {}) {
   const language = (session?.language || 'en') === 'hu' ? 'hu' : 'en';
   const en = language === 'en';
@@ -4119,7 +4230,7 @@ function settingsPage(guild, config, session, saved = false, options = {}) {
     ['channels', en ? 'Channels' : 'Csatornák'],
     ['roles', en ? 'Roles' : 'Rangok'],
     ['messages', en ? 'Messages' : 'Üzenetek'],
-    ['community', en ? 'Community' : 'Közösség'],
+    ['community', en ? 'Levels & rewards' : 'Szintek és jutalmak'],
     ['shift', en ? 'Shifts' : 'Szolgálat'],
     ['ai', 'NEXA AI'],
     ['branding', en ? 'Appearance' : 'Megjelenés'],
@@ -4170,6 +4281,17 @@ body.nexa-v153.nexa-settings-page .workspace-content .guild-console .settings>se
 body.nexa-v153.nexa-settings-page .workspace-content .guild-console .settings>section:is(#roles,#ai,#protection){--section-accent:#92a8ff}
 body.nexa-v153.nexa-settings-page .workspace-content .guild-console .settings>section:is(#messages,#branding,#shift){--section-accent:#c9a9e1}
 body.nexa-v153.nexa-settings-page .workspace-content .guild-console .settings>section#community{--section-accent:#e8c2aa}
+.guild-console #community::before{display:none}
+.guild-console #community .field-grid{margin-top:14px}
+@media(min-width:1000px){.guild-console #community .field-grid>div:has(#message_levelUp){grid-column:1/-2}}
+.guild-console #community [data-reward-add]{scroll-margin-block:90px}
+.guild-console #community [data-level-rewards]{margin-top:16px;border-top:1px solid #304369;padding-top:12px}
+.guild-console #community [data-rewards-count]{font-size:13px;color:#acbddc;margin-left:6px}
+.guild-console #community [data-reward-row]{display:grid;grid-template-columns:90px minmax(0,1fr) auto auto;gap:12px;align-items:end;margin:12px 0;padding:12px;background:#101b31;border:1px solid #304369;border-radius:8px}
+.guild-console #community [data-reward-row] label{min-width:0;margin:0}
+.guild-console #community [data-reward-row] output{align-self:end;color:#edcca9;line-height:42px;font-variant-numeric:tabular-nums}
+.guild-console #community [data-reward-row] button{min-height:42px}
+@media(max-width:780px){.guild-console #community [data-reward-row]{grid-template-columns:80px minmax(0,1fr);gap:8px}.guild-console #community [data-reward-row] output{font-size:12px;line-height:1.4;align-self:center}.guild-console #community [data-reward-row] button{justify-self:end}}
 .guild-console .settings>section:target{outline:2px solid #6f9be1;outline-offset:2px}
 .guild-console .settings>section .section-kicker{color:var(--section-accent);font-size:11px}
 .guild-console .settings>section .section-title{font-size:clamp(19px,1.7vw,23px)!important;line-height:1.2;overflow-wrap:anywhere}
@@ -4194,7 +4316,7 @@ body.nexa-settings-page .guild-console .settings>section .switch>input:disabled{
   body.nexa-v153.nexa-settings-page .workspace-content .guild-console .settings>section{grid-column:1/-1}
   body.nexa-v153.nexa-settings-page .workspace-content .guild-console .settings>section:is(#modules,#channels){grid-column:span 8}
   body.nexa-v153.nexa-settings-page .workspace-content .guild-console .settings>section:is(#logs,#roles){grid-column:span 4}
-  body.nexa-v153.nexa-settings-page .workspace-content .guild-console .settings>section:is(#messages,#community,#shift,#ai){grid-column:span 6}
+  body.nexa-v153.nexa-settings-page .workspace-content .guild-console .settings>section:is(#shift,#ai){grid-column:span 6}
   .guild-console .settings>#modules .module-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .guild-console .settings>section:is(#logs,#roles) :is(.module-grid,.field-grid){grid-template-columns:minmax(0,1fr)!important}
 }
@@ -4250,17 +4372,17 @@ body.nexa-settings-page .guild-console .settings>section .switch>input:disabled{
 </nav>
 ${saved ? '<div class="notice">✓ A NEXA beállításai mentve. A panelek szinkronizálása lefutott.</div>' : ''}${ticketSyncError ? '<div class="notice error">A beállítások mentve, de egy vagy több panel frissítése nem sikerült. Ellenőrizd a bot csatornajogosultságait.</div>' : ''}${validationError ? `<div class="notice error"><strong>⚠️ The settings were not saved.</strong><br>${escapeHtml(validationError)}${validationField ? `<br><span class="muted">The page kept your changes and highlighted the field that needs attention.</span>` : ''}</div>` : ''}${!isPersistentStore() ? '<div class="notice warn">⚠️ Az adatbázis még nincs beállítva, ezért az AI-memória, XP, emlékeztetők és szolgálati statisztika újraindításkor elveszhet.</div>' : ''}${rpEnabled ? '<div class="notice">🎭 <strong>Owner RP aktív ezen a szerveren.</strong> Discordon a /telepites paranccsal a teljes alap RP-rendszer, a /dokumentum-panelek paranccsal pedig kizárólag a meglévő csatornák dokumentumpaneljei telepíthetők.</div>' : ''}
 <form method="post" action="/dashboard/guild/${escapeHtml(guild.id)}" data-smart-settings data-persist-draft data-focus-field="${escapeHtml(validationField)}"><input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}"><input type="hidden" name="dashboard_view" value="${escapeHtml(view)}"><div class="settings">
-<section id="modules" class="card section"><div class="section-kicker">Alaprendszer • ${planName(plan)}</div><h2 class="section-title">${en ? 'Modules' : 'Modulok'}</h2><div class="field-grid"><div><label for="language">Bot nyelve ezen a szerveren</label><select id="language" name="language">${option('en','English (default)',config.language)}${option('hu','Magyar',config.language)}</select><div class="help">A panelek és a Discord-válaszok a kiválasztott nyelven jelennek meg.</div></div><div><label for="commandLanguage">/ parancsok nyelve</label><select id="commandLanguage" name="commandLanguage">${option("auto","Automatikus • a Discord nyelve alapján",config.commandLanguage)}${option("hu","Mindig magyar",config.commandLanguage)}${option("en","Always English",config.commandLanguage)}</select><div class="help">Mentés után az adott szerveren frissülnek a slash parancsnevek.</div></div></div><div class="module-grid">${moduleCheck(guild.id,'protection','module_protection','Automod és védelem',config.modules.protection,'Spam-, link- és tartalomvédelem. Anti-Nuke és raid csak Ultimate csomagban.')}${moduleCheck(guild.id,'moderation','module_moderation','Moderáció',config.modules.moderation,'Case ID és tagválasztós moderációs panel.')}${moduleCheck(guild.id,'logging','module_logging','Részletes naplózás',config.modules.logging)}${moduleCheck(guild.id,'welcome','module_welcome','Welcome és Auto Role',config.modules.welcome)}${moduleCheck(guild.id,'levels','module_levels','XP és szintrendszer',config.modules.levels)}${moduleCheck(guild.id,'reactionRoles','module_reactionRoles','Button / Reaction Role',config.modules.reactionRoles)}${moduleCheck(guild.id,'customCommands','module_customCommands','Custom Commands',config.modules.customCommands)}${moduleCheck(guild.id,'giveaways','module_giveaways','Giveaway',config.modules.giveaways)}${moduleCheck(guild.id,'suggestions','module_suggestions','Közösségi extrák',config.modules.suggestions,'Ötletek, szavazás és bejelentés.')}${moduleCheck(guild.id,'shift','module_shift','Shift Management',config.modules.shift,'Szolgálat, szünet, statisztika és napló.')}${moduleCheck(guild.id,'ai','module_ai','Nexa AI és memória',config.modules.ai,'Csak Owner által engedélyezett felhasználók használhatják.')}${moduleCheck(guild.id,'tempVoice','module_tempVoice','Ideiglenes hangcsatornák',config.modules.tempVoice)}${moduleCheck(guild.id,'verification','module_verification','Gombos tagellenőrzés',config.modules.verification,'Egy kattintással adja az ellenőrzött tag rangot.')}${moduleCheck(guild.id,'starboard','module_starboard','Starboard',config.modules.starboard,'A legtöbb csillagot kapott üzenetek automatikus kiemelése.')}${moduleCheck(guild.id,'automations','module_automations','Automatizálás / Automations',config.modules.automations)}${moduleCheck(guild.id,'reminders','module_reminders','Emlékeztetők',config.modules.reminders,'Adatbázisos személyes emlékeztetők.')}</div><div class="actions"><a class="btn secondary" href="/dashboard/guild/${escapeHtml(guild.id)}/commands">Custom Command kezelő →</a></div></section>
+<section id="modules" class="card section"><div class="section-kicker">Alaprendszer • ${planName(plan)}</div><h2 class="section-title">${en ? 'Modules' : 'Modulok'}</h2><div class="field-grid"><div><label for="language">Bot nyelve ezen a szerveren</label><select id="language" name="language">${option('en','English (default)',config.language)}${option('hu','Magyar',config.language)}</select><div class="help">A panelek és a Discord-válaszok a kiválasztott nyelven jelennek meg.</div></div><div><label for="commandLanguage">/ parancsok nyelve</label><select id="commandLanguage" name="commandLanguage">${option("auto","Automatikus • a Discord nyelve alapján",config.commandLanguage)}${option("hu","Mindig magyar",config.commandLanguage)}${option("en","Always English",config.commandLanguage)}</select><div class="help">Mentés után az adott szerveren frissülnek a slash parancsnevek.</div></div></div><div class="module-grid">${moduleCheck(guild.id,'protection','module_protection','Automod és védelem',config.modules.protection,'Spam-, link- és tartalomvédelem. Anti-Nuke és raid csak Ultimate csomagban.')}${moduleCheck(guild.id,'moderation','module_moderation','Moderáció',config.modules.moderation,'Case ID és tagválasztós moderációs panel.')}${moduleCheck(guild.id,'logging','module_logging','Részletes naplózás',config.modules.logging)}${moduleCheck(guild.id,'welcome','module_welcome','Welcome és Auto Role',config.modules.welcome)}<a href="#community" class="guild-console-action">${en ? 'Levels & rewards' : 'Szintek és jutalmak'} ↗</a>${moduleCheck(guild.id,'reactionRoles','module_reactionRoles','Button / Reaction Role',config.modules.reactionRoles)}${moduleCheck(guild.id,'customCommands','module_customCommands','Custom Commands',config.modules.customCommands)}${moduleCheck(guild.id,'giveaways','module_giveaways','Giveaway',config.modules.giveaways)}${moduleCheck(guild.id,'suggestions','module_suggestions','Közösségi extrák',config.modules.suggestions,'Ötletek, szavazás és bejelentés.')}${moduleCheck(guild.id,'shift','module_shift','Shift Management',config.modules.shift,'Szolgálat, szünet, statisztika és napló.')}${moduleCheck(guild.id,'ai','module_ai','Nexa AI és memória',config.modules.ai,'Csak Owner által engedélyezett felhasználók használhatják.')}${moduleCheck(guild.id,'tempVoice','module_tempVoice','Ideiglenes hangcsatornák',config.modules.tempVoice)}${moduleCheck(guild.id,'verification','module_verification','Gombos tagellenőrzés',config.modules.verification,'Egy kattintással adja az ellenőrzött tag rangot.')}${moduleCheck(guild.id,'starboard','module_starboard','Starboard',config.modules.starboard,'A legtöbb csillagot kapott üzenetek automatikus kiemelése.')}${moduleCheck(guild.id,'automations','module_automations','Automatizálás / Automations',config.modules.automations)}${moduleCheck(guild.id,'reminders','module_reminders','Emlékeztetők',config.modules.reminders,'Adatbázisos személyes emlékeztetők.')}</div><div class="actions"><a class="btn secondary" href="/dashboard/guild/${escapeHtml(guild.id)}/commands">Custom Command kezelő →</a></div></section>
 
 <section id="logs" class="card section"><div class="section-kicker">Eseményfigyelés</div><h2 class="section-title">${en ? 'Event logs' : 'Eseménynapló'}</h2><div class="module-grid">${check('log_messageDelete','Üzenettörlés',config.logging.messageDelete)}${check('log_messageEdit','Üzenetszerkesztés',config.logging.messageEdit)}${check('log_memberJoin','Belépés',config.logging.memberJoin)}${check('log_memberLeave','Kilépés',config.logging.memberLeave)}${check('log_ban','Ban / unban',config.logging.ban)}${check('log_timeout','Timeout',config.logging.timeout)}${check('log_roleUpdate','Rangváltozás',config.logging.roleUpdate)}${check('log_channelUpdate','Csatornaváltozás',config.logging.channelUpdate)}${check('log_voiceJoin','Voice belépés',config.logging.voiceJoin)}${check('log_voiceLeave','Voice kilépés',config.logging.voiceLeave)}${check('log_nicknameChange','Becenév',config.logging.nicknameChange)}${check('log_invite','Meghívók',config.logging.invite)}${check('log_moderation','Moderáció',config.logging.moderation)}${check('log_automod','Automod',config.logging.automod)}${check('log_security','Security',config.logging.security)}</div></section>
 
-${ticketSection}<section id="ticket-opening" class="card section"><div class="section-kicker">TICKET CENTER · ÜGYFÉLFOGADÁS</div><h2 class="section-title">🎫 Ticket nyitóüzenet és ügyfélprofil</h2><p class="help">A privát ticketcsatornában megjelenő első, automatikus ügyintézési üzenet. Minden ticketkategóriára érvényes.</p><input type="hidden" name="ticket_opening_present" value="1"><div class="field-grid"><div><label for="ticket_opening_title">Üzenet címe</label><input id="ticket_opening_title" name="ticket_opening_title" maxlength="120" placeholder="GAMING COMMUNITY | TICKET CENTER" value="${escapeHtml(config.tickets.openingTitle||'')}"><div class="help">Üresen a rendszer alapértelmezett címet használ.</div></div><div><label class="switch"><input type="checkbox" name="ticket_opening_profile"${config.tickets.openingProfile!==false?' checked':''}><span>Discord-profilkép és felhasználói adatok megjelenítése</span></label><p class="help">A nyitó tag megjelenített neve, felhasználóneve és Discord-azonosítója a privát ticketben.</p></div><div style="grid-column:1/-1"><label for="ticket_opening_text">Üdvözlő és ügyintézési szöveg</label><textarea id="ticket_opening_text" name="ticket_opening_text" rows="7" maxlength="1200" placeholder="Üdvözlünk, {tag}! Köszönjük, hogy felkerested ügyfélszolgálatunkat. Kérjük, várj türelemmel az ügyintéző válaszára.">${escapeHtml(config.tickets.openingText||'')}</textarea><div class="help">Változók: {tag}, {username}, {server}, {ticketId}, {category}, {subject}. A banner a Saját arculat részben beállított ticketkép. Üres szövegnél professzionális alapüzenet jelenik meg.</div></div></div><div class="notice"><strong>Automatikus ügyadatok</strong><br>Jegyazonosító · Kategória · Állapot · Prioritás · Megnyitás ideje · Ügyintéző · Beküldött kérés. A mentés a meglévő ticketvezérlőket is frissíti.</div></section><section id="channels" class="card section"><div class="section-kicker">Útvonalak</div><h2 class="section-title"># Csatornák és kategóriák</h2><div class="field-grid">${selectField('channel_controlCenter','NexaBot fő vezérlőpanel',textChannels(config.channels.controlCenter),'Ide kerül a teljes gombos Discord-panel.')}${selectField('channel_ai','Nexa AI beszélgetőcsatorna',textChannels(config.channels.ai),'Itt minden nem-bot üzenetre válaszol a Nexa AI.')}${selectField('channel_logs','Moderációs napló',textChannels(config.channels.logs))}${selectField('channel_warnings','Figyelmeztetések',textChannels(config.channels.warnings))}${selectField('channel_moderationPanel','Moderációs panel',textChannels(config.channels.moderationPanel))}${selectField('channel_welcome','Üdvözlőcsatorna',textChannels(config.channels.welcome))}${selectField('channel_goodbye','Búcsúzócsatorna',textChannels(config.channels.goodbye))}${selectField('channel_levels','Szintlépési értesítések',textChannels(config.channels.levels),'Ha nincs kiválasztva, az aktuális csatornába ír.')}${selectField('channel_suggestions','Ötletek csatornája',textChannels(config.channels.suggestions))}${selectField('channel_shiftLogs','Szolgálati napló',textChannels(config.channels.shiftLogs))}${selectField('channel_announcements','Bejelentések csatornája',textChannels(config.channels.announcements))}${selectField('channel_verification','Tagellenőrző panel',textChannels(config.channels.verification),'Ide kerül az egykattintásos ellenőrzőpanel.')}${selectField('channel_starboard','Starboard csatorna',textChannels(config.channels.starboard),'A legtöbb csillagot kapott üzenetek kiemelt csatornája.')}${selectField('channel_tempVoiceLobby','Ideiglenes hangszoba belépő',voiceChannels(config.channels.tempVoiceLobby))}${selectField('channel_tempVoiceCategory','Ideiglenes hangszobák kategóriája',categories(config.channels.tempVoiceCategory))}</div></section>
+${ticketSection}<section id="ticket-opening" class="card section"><div class="section-kicker">TICKET CENTER · ÜGYFÉLFOGADÁS</div><h2 class="section-title">🎫 Ticket nyitóüzenet és ügyfélprofil</h2><p class="help">A privát ticketcsatornában megjelenő első, automatikus ügyintézési üzenet. Minden ticketkategóriára érvényes.</p><input type="hidden" name="ticket_opening_present" value="1"><div class="field-grid"><div><label for="ticket_opening_title">Üzenet címe</label><input id="ticket_opening_title" name="ticket_opening_title" maxlength="120" placeholder="GAMING COMMUNITY | TICKET CENTER" value="${escapeHtml(config.tickets.openingTitle||'')}"><div class="help">Üresen a rendszer alapértelmezett címet használ.</div></div><div><label class="switch"><input type="checkbox" name="ticket_opening_profile"${config.tickets.openingProfile!==false?' checked':''}><span>Discord-profilkép és felhasználói adatok megjelenítése</span></label><p class="help">A nyitó tag megjelenített neve, felhasználóneve és Discord-azonosítója a privát ticketben.</p></div><div style="grid-column:1/-1"><label for="ticket_opening_text">Üdvözlő és ügyintézési szöveg</label><textarea id="ticket_opening_text" name="ticket_opening_text" rows="7" maxlength="1200" placeholder="Üdvözlünk, {tag}! Köszönjük, hogy felkerested ügyfélszolgálatunkat. Kérjük, várj türelemmel az ügyintéző válaszára.">${escapeHtml(config.tickets.openingText||'')}</textarea><div class="help">Változók: {tag}, {username}, {server}, {ticketId}, {category}, {subject}. A banner a Saját arculat részben beállított ticketkép. Üres szövegnél professzionális alapüzenet jelenik meg.</div></div></div><div class="notice"><strong>Automatikus ügyadatok</strong><br>Jegyazonosító · Kategória · Állapot · Prioritás · Megnyitás ideje · Ügyintéző · Beküldött kérés. A mentés a meglévő ticketvezérlőket is frissíti.</div></section><section id="channels" class="card section"><div class="section-kicker">Útvonalak</div><h2 class="section-title"># Csatornák és kategóriák</h2><div class="field-grid">${selectField('channel_controlCenter','NexaBot fő vezérlőpanel',textChannels(config.channels.controlCenter),'Ide kerül a teljes gombos Discord-panel.')}${selectField('channel_ai','Nexa AI beszélgetőcsatorna',textChannels(config.channels.ai),'Itt minden nem-bot üzenetre válaszol a Nexa AI.')}${selectField('channel_logs','Moderációs napló',textChannels(config.channels.logs))}${selectField('channel_warnings','Figyelmeztetések',textChannels(config.channels.warnings))}${selectField('channel_moderationPanel','Moderációs panel',textChannels(config.channels.moderationPanel))}${selectField('channel_welcome','Üdvözlőcsatorna',textChannels(config.channels.welcome))}${selectField('channel_goodbye','Búcsúzócsatorna',textChannels(config.channels.goodbye))}${selectField('channel_suggestions','Ötletek csatornája',textChannels(config.channels.suggestions))}${selectField('channel_shiftLogs','Szolgálati napló',textChannels(config.channels.shiftLogs))}${selectField('channel_announcements','Bejelentések csatornája',textChannels(config.channels.announcements))}${selectField('channel_verification','Tagellenőrző panel',textChannels(config.channels.verification),'Ide kerül az egykattintásos ellenőrzőpanel.')}${selectField('channel_starboard','Starboard csatorna',textChannels(config.channels.starboard),'A legtöbb csillagot kapott üzenetek kiemelt csatornája.')}${selectField('channel_tempVoiceLobby','Ideiglenes hangszoba belépő',voiceChannels(config.channels.tempVoiceLobby))}${selectField('channel_tempVoiceCategory','Ideiglenes hangszobák kategóriája',categories(config.channels.tempVoiceCategory))}</div></section>
 
 <section id="roles" class="card section"><div class="section-kicker">Jogosultságok</div><h2 class="section-title">◇ Rangok és hozzáférés</h2><div class="field-grid">${selectField('role_human','Automatikus ember rang',roles(config.roles.human || config.roles.auto))}${selectField('role_bot','Automatikus bot rang',roles(config.roles.bot))}${selectField('role_dashboard','Webes kezelői rang',roles(config.roles.dashboard),'A tulajdonos és adminok mellett ez az egy rang léphet be.')}${selectField('role_shift','Szolgálati rang',roles(config.roles.shift),'Ez a rang használhatja a Shift Management panelt.')}${selectField('role_verified','Ellenőrzött tag rang',roles(config.roles.verified),'A tag ezt kapja az ellenőrzőgomb megnyomásakor.')}<div><label for="role_selfRoles">Önkiszolgáló rangok</label><select id="role_selfRoles" name="role_selfRoles" multiple size="7">${roleOptionsMulti(guild, config.community.selfRoles)}</select><div class="help">Legfeljebb 10 rang. Telefonon tartsd nyomva a több kijelöléshez.</div></div></div></section>
 
-<section id="messages" class="card section"><div class="section-kicker">Kommunikáció</div><h2 class="section-title">💬 Botüzenetek</h2><div class="field-grid"><div><label for="message_welcome">Üdvözlőszöveg</label><textarea id="message_welcome" name="message_welcome">${escapeHtml(config.messages.welcome)}</textarea><div class="help">Használható: {tag}, {username}, {server}, {memberCount}</div></div><div><label for="branding_welcomeImageUrl">Belépési köszöntő képe (HTTPS)</label><input id="branding_welcomeImageUrl" name="branding_welcomeImageUrl" type="url" maxlength="500" placeholder="Közvetlen képlink, pl. Discord CDN" value="${escapeHtml(config.branding.welcomeImageUrl)}"><div class="help">A belépési embed nagy képén jelenik meg. Hagyd üresen, ha nem kérsz képet.</div></div><div><label for="message_goodbye">Búcsúzó szöveg</label><textarea id="message_goodbye" name="message_goodbye">${escapeHtml(config.messages.goodbye)}</textarea></div><div><label for="branding_goodbyeImageUrl">Távozási üzenet képe (HTTPS)</label><input id="branding_goodbyeImageUrl" name="branding_goodbyeImageUrl" type="url" maxlength="500" placeholder="Közvetlen képlink" value="${escapeHtml(config.branding.goodbyeImageUrl)}"></div><div><label for="message_levelUp">Szintlépési szöveg</label><textarea id="message_levelUp" name="message_levelUp">${escapeHtml(config.messages.levelUp)}</textarea><div class="help">Használható: {tag}, {level}, {server}</div></div></div></section>
+<section id="messages" class="card section"><div class="section-kicker">Kommunikáció</div><h2 class="section-title">💬 Botüzenetek</h2><div class="field-grid"><div><label for="message_welcome">Üdvözlőszöveg</label><textarea id="message_welcome" name="message_welcome">${escapeHtml(config.messages.welcome)}</textarea><div class="help">Használható: {tag}, {username}, {server}, {memberCount}</div></div><div><label for="branding_welcomeImageUrl">Belépési köszöntő képe (HTTPS)</label><input id="branding_welcomeImageUrl" name="branding_welcomeImageUrl" type="url" maxlength="500" placeholder="Közvetlen képlink, pl. Discord CDN" value="${escapeHtml(config.branding.welcomeImageUrl)}"><div class="help">A belépési embed nagy képén jelenik meg. Hagyd üresen, ha nem kérsz képet.</div></div><div><label for="message_goodbye">Búcsúzó szöveg</label><textarea id="message_goodbye" name="message_goodbye">${escapeHtml(config.messages.goodbye)}</textarea></div><div><label for="branding_goodbyeImageUrl">Távozási üzenet képe (HTTPS)</label><input id="branding_goodbyeImageUrl" name="branding_goodbyeImageUrl" type="url" maxlength="500" placeholder="Közvetlen képlink" value="${escapeHtml(config.branding.goodbyeImageUrl)}"></div></div></section>
 
-<section id="community" class="card section"><div class="section-kicker">Aktivitás</div><h2 class="section-title">★ Közösségi rendszer</h2><div class="field-grid"><div><label for="community_xpCooldownSeconds">XP-időkorlát másodpercben</label><input id="community_xpCooldownSeconds" name="community_xpCooldownSeconds" type="number" min="15" max="300" value="${config.community.xpCooldownSeconds}"></div><div><label for="community_xpMin">Minimum XP üzenetenként</label><input id="community_xpMin" name="community_xpMin" type="number" min="1" max="50" value="${config.community.xpMin}"></div><div><label for="community_xpMax">Maximum XP üzenetenként</label><input id="community_xpMax" name="community_xpMax" type="number" min="1" max="100" value="${config.community.xpMax}"></div><div><label for="community_starboardThreshold">Starboard küszöb</label><input id="community_starboardThreshold" name="community_starboardThreshold" type="number" min="2" max="25" value="${config.community.starboardThreshold}"><div class="help">Ennyi ⭐ reakció után kerül ki az üzenet.</div></div><div><label>Szintjutalom rangok</label><textarea name="community_rewardRoles" placeholder="5:123456789012345678">${escapeHtml(config.community.rewardRoles.map((item) => `${item.level}:${item.roleId}`).join('\n'))}</textarea><div class="help">Soronként: szint:rangkód. Legfeljebb 25 jutalom.</div></div></div></section>
+${levelSettingsSection(guild, config, guild.members.cache.get(session.user.id) || (session.user.id === guild.ownerId ? session.user : null), en)}
 
 <section id="shift" class="card section"><div class="section-kicker">Állománykezelés</div><h2 class="section-title">◷ Shift Management</h2><div class="module-grid">${check('shift_trackBreaks','Szünetek követése',config.shift.trackBreaks,'A szünet nem számít bele az aktív szolgálatba.')}${check('shift_showLeaderboard','Havi szolgálati ranglista',config.shift.showLeaderboard,'A saját profilban és a szolgálati rendszerben látható.')}</div><div class="help">A szolgálat a Discord fő vezérlőpaneljéről, gombokkal kezelhető.</div></section>
 
@@ -4379,8 +4501,23 @@ function validRoleIds(guild, values, limit = 20) {
     .filter(Boolean))].slice(0, limit);
 }
 
-function configFromForm(guild, form) {
+function configFromForm(guild, form, actor = null) {
   const current = getGuildConfig(guild.id);
+  if (form.has('levelVersion') && form.get('levelVersion') !== levelVersion(current)) {
+    throw validationFailure('A szintbeállítások időközben változtak. Frissítsd az oldalt mentés előtt.', 'community');
+  }
+  const rewardRoles = form.has('community_rewardRoles') ?
+    form.get('community_rewardRoles').split(/\r?\n/).filter((line) => line.trim()).map((line) => {
+      const match = /^(\d+)\s*:\s*(\d{16,22})$/.exec(line.trim());
+      if (!match) throw validationFailure('Minden jutalomhoz válassz szintet és rangot.', 'community');
+      return { level: Number(match[1]), roleId: match[2] };
+    }) : current.community.rewardRoles;
+  const xpSetting = (key, min, max) => {
+    const field = 'community_' + key;
+    const value = Number(form.get(field) ?? current.community[key]);
+    if (!Number.isInteger(value) || value < min || value > max) throw validationFailure(`A megadott érték ${min} és ${max} közötti egész szám legyen.`, field);
+    return value;
+  };
   const advancedTickets=ticketOptionsFromForm(form,current.tickets,id=>validRoleId(guild,id));
   const panelChannelIds=[...new Set((form.getAll('channel_ticketPanels')||[]).map(id=>validChannelId(guild,id)).filter(Boolean))];
   const validPanelTypes=new Set([...BASE_TICKET_TYPES,...advancedTickets.customTypes.map(item=>item.key)]);
@@ -4390,7 +4527,7 @@ function configFromForm(guild, form) {
   const panelDescriptions=Object.fromEntries(panelChannelIds.map(channelId=>[channelId,String(form.get('ticket_panel_description_'+channelId)||'').trim().slice(0,1000)]).filter(([,description])=>description));
   const selectedPanelTypes=new Set(panelTypeEntries.flatMap(([,types])=>types));
   const enabledTicketTypes = panelChannelIds.length ? [...selectedPanelTypes] : getGuildConfig(guild.id).tickets.enabledTypes;
-  return {
+  const config = {
     language: form.get('language') === 'en' ? 'en' : 'hu',
     commandLanguage: ['auto', 'hu', 'en'].includes(form.get('commandLanguage')) ? form.get('commandLanguage') : 'en',
     modules: {
@@ -4398,7 +4535,7 @@ function configFromForm(guild, form) {
       moderation: form.has('module_moderation'),
       tickets: form.has('module_tickets'),
       welcome: form.has('module_welcome'),
-      levels: form.has('module_levels'),
+      levels: form.has('module_levels') || (!form.has('levelVersion') && !form.has('community_xpMin') && current.modules.levels),
       suggestions: form.has('module_suggestions'),
       customCommands: form.has('module_customCommands'),
       reactionRoles: form.has('module_reactionRoles'),
@@ -4424,7 +4561,7 @@ function configFromForm(guild, form) {
       welcome: validChannelId(guild, form.get('channel_welcome')),
       goodbye: validChannelId(guild, form.get('channel_goodbye')),
       warnings: validChannelId(guild, form.get('channel_warnings')),
-      levels: validChannelId(guild, form.get('channel_levels')),
+      levels: form.has('channel_levels') ? validChannelId(guild, form.get('channel_levels')) : current.channels.levels,
       suggestions: validChannelId(guild, form.get('channel_suggestions')),
       shiftLogs: validChannelId(guild, form.get('channel_shiftLogs')),
       announcements: validChannelId(guild, form.get('channel_announcements')),
@@ -4445,7 +4582,7 @@ function configFromForm(guild, form) {
     messages: {
       welcome: form.get('message_welcome'),
       goodbye: form.get('message_goodbye'),
-      levelUp: form.get('message_levelUp'),
+      levelUp: form.get('message_levelUp') ?? current.messages.levelUp,
       ticket: form.has('message_ticket') ? form.get('message_ticket') : current.messages.ticket
     },
     tickets: {
@@ -4497,15 +4634,13 @@ function configFromForm(guild, form) {
       trustedBots: String(form.get('protection_trustedBots') || '').split(/\s+/).filter((id) => /^\d{16,22}$/.test(id))
     },
     community: {
-      xpCooldownSeconds: form.get('community_xpCooldownSeconds'),
-      xpMin: form.get('community_xpMin'),
-      xpMax: form.get('community_xpMax'),
+      xpCooldownSeconds: xpSetting('xpCooldownSeconds', 15, 300),
+      xpMin: xpSetting('xpMin', 1, 50),
+      xpMax: xpSetting('xpMax', 1, 100),
+      announceLevelUps: form.has('levelVersion') ? form.has('community_announceLevelUps') : current.community.announceLevelUps,
       starboardThreshold: form.get('community_starboardThreshold'),
       selfRoles: form.getAll('role_selfRoles').map((id) => validRoleId(guild, id)).filter(Boolean),
-      rewardRoles: String(form.get('community_rewardRoles') || '').split(/\r?\n/).map((line) => {
-        const [level, roleId] = line.split(':').map((item) => item.trim());
-        return { level, roleId: validRoleId(guild, roleId) };
-      }).filter((item) => item.roleId)
+      rewardRoles
     },
     shift: {
       trackBreaks: form.has('shift_trackBreaks'),
@@ -4554,6 +4689,12 @@ function configFromForm(guild, form) {
       security: form.has('log_security')
     }
   };
+  if (config.community.xpMin > config.community.xpMax) {
+    throw validationFailure('A minimum XP nem lehet nagyobb a maximumnál.', 'community_xpMax');
+  }
+  const issue = rewardSettingsIssue(guild, actor, config, current.community.rewardRoles);
+  if (issue) throw validationFailure(issue, 'community');
+  return config;
 }
 
 function dashboardViewForField(field, fallback = 'settings') {
@@ -6103,7 +6244,10 @@ async function handleRequest(client, request, response, healthProvider = null, o
         if (form.get('csrf') !== session.csrf) {
           return sendHtml(response, 403, errorPage('Session expired', 'Refresh the page, then try again.', session));
         }
-        requestedConfig = configFromForm(guild, form);
+        const actor = session.user.id === guild.ownerId ? session.user :
+          isOwnerUser(session.user.id) ? await guild.members.fetch({ user: session.user.id, force: true }).catch(() => null) :
+            guild.members.cache.get(session.user.id);
+        requestedConfig = configFromForm(guild, form, actor);
         validateConfiguration(requestedConfig, guild.id);
         const previousCommandLanguage = getGuildConfig(guild.id).commandLanguage;
         const config = await setGuildConfig(guild.id, requestedConfig, { actorId: session.user.id });
@@ -6171,6 +6315,20 @@ function buildSettingsCommand() {
   return new SlashCommandBuilder()
     .setName('beallitas')
     .setDescription('A NEXA szerverenkénti beállítása Discordból.')
+    .addSubcommand((subcommand) => subcommand
+      .setName('szintek')
+      .setDescription('XP, szintlépések és jutalomlista. Üresen hagyva megmutatja a beállításokat.')
+      .addBooleanOption((option) => option.setName('aktiv').setDescription('XP és automatikus rangjutalmak bekapcsolása'))
+      .addIntegerOption((option) => option.setName('minimum').setDescription('Minimum XP üzenetenként').setMinValue(1).setMaxValue(50))
+      .addIntegerOption((option) => option.setName('maximum').setDescription('Maximum XP üzenetenként').setMinValue(1).setMaxValue(100))
+      .addIntegerOption((option) => option.setName('varakozas').setDescription('Két XP-jóváírás között eltelt idő másodpercben').setMinValue(15).setMaxValue(300))
+      .addBooleanOption((option) => option.setName('ertesites').setDescription('Szintlépések bejelentése a szerveren')))
+    .addSubcommand((subcommand) => subcommand
+      .setName('szint-rang')
+      .setDescription('Automatikus rangjutalom hozzáadása, áthelyezése másik szintre vagy törlése.')
+      .addIntegerOption((option) => option.setName('szint').setDescription('A jutalomhoz szükséges szint').setMinValue(1).setMaxValue(1000).setRequired(true))
+      .addRoleOption((option) => option.setName('rang').setDescription('Kiosztandó Discord-rang').setRequired(true))
+      .addBooleanOption((option) => option.setName('torles').setDescription('Igen esetén törli a szabályt, a már megszerzett rangok megmaradnak')))
     .addSubcommand((subcommand) => subcommand
       .setName('attekintes')
       .setDescription('Megmutatja a szerver beállított csatornáit, rangjait és moduljait.'))
@@ -6263,5 +6421,6 @@ module.exports = {
   syncGuildCommandLanguage,
   startDashboardServer,
   buildSettingsCommand,
+  forceCommandLocale,
   buildRpCommands
 };
