@@ -351,6 +351,7 @@ function defaultConfig(guildId) {
       xpCooldownSeconds: 60,
       xpMin: 8,
       xpMax: 15,
+      announceLevelUps: true,
       starboardThreshold: 3,
       selfRoles: [],
       rewardRoles: []
@@ -497,7 +498,8 @@ function sanitizeConfig(guildId, input = {}) {
   const starboardThreshold = Number.parseInt(input.community?.starboardThreshold, 10);
   config.community.xpCooldownSeconds = Number.isInteger(cooldown) ? Math.min(300, Math.max(15, cooldown)) : 60;
   config.community.xpMin = Number.isInteger(xpMin) ? Math.min(50, Math.max(1, xpMin)) : 8;
-  config.community.xpMax = Number.isInteger(xpMax) ? Math.min(100, Math.max(config.community.xpMin, xpMax)) : 15;
+  config.community.xpMax = Math.max(config.community.xpMin, Number.isInteger(xpMax) ? Math.min(100, xpMax) : 15);
+  config.community.announceLevelUps = input.community?.announceLevelUps !== false;
   config.community.starboardThreshold = Number.isInteger(starboardThreshold) ? Math.min(25, Math.max(2, starboardThreshold)) : 3;
   config.community.selfRoles = [...new Set((Array.isArray(input.community?.selfRoles) ? input.community.selfRoles : [])
     .map(sanitizeId)
@@ -505,6 +507,8 @@ function sanitizeConfig(guildId, input = {}) {
   config.community.rewardRoles = (Array.isArray(input.community?.rewardRoles) ? input.community.rewardRoles : [])
     .map((item) => ({ level: Number.parseInt(item?.level, 10), roleId: sanitizeId(item?.roleId) }))
     .filter((item) => Number.isInteger(item.level) && item.level > 0 && item.level <= 1000 && item.roleId)
+    .sort((a, b) => a.level - b.level)
+    .filter((item, index, list) => list.findIndex((other) => other.roleId === item.roleId) === index)
     .slice(0, 25);
 
   config.shift.trackBreaks = Boolean(input.shift?.trackBreaks);

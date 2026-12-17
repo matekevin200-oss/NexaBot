@@ -166,7 +166,8 @@ verifySharedTicketBanner();
 function verifyAnnouncementAppearance(){
  const vm=require('node:vm'),mod={exports:{}};
  const branding={primary:'#8000ff',announcementColor:'#7c3aed',announcementImageUrl:'https://example.com/announcement.png',announcementFooter:'Gaming Community Staff',announcementProfile:true,announcementTimestamp:true};
- vm.runInNewContext(read('src/community.js'),{module:mod,URL,require:name=>name==='./config'?{getGuildConfig:()=>({branding})}:name==='./constants'?require('../src/constants'):name==='./utils'?{}:require(name)});
+ const communityRequire=require('node:module').createRequire(require.resolve('../src/community'));
+ vm.runInNewContext(read('src/community.js'),{module:mod,URL,require:name=>name==='./config'?{getGuildConfig:()=>({branding})}:name==='./utils'?{}:communityRequire(name)});
  const guild={id:voiceStore.GAMING_COMMUNITY_ID,name:'Gaming Community'},user={id:role,username:'Test',globalName:'Test author',displayAvatarURL:()=> 'https://cdn.discordapp.com/avatars/'+role+'/abc.png'};
  const payload=mod.exports.announcementPayload(guild,user,{title:'Bejelentés',text:'Szöveg'});
  const embed=payload.embeds[0].toJSON();
