@@ -232,7 +232,8 @@ async function pruneTelemetry(input = {}) {
     ['audit', 'DELETE FROM nexabot_audit_logs WHERE created_at < NOW() - ($1 * INTERVAL \'1 day\')', policy.auditDays],
     ['aiHistory', 'DELETE FROM nexabot_ai_messages WHERE created_at < NOW() - ($1 * INTERVAL \'1 day\')', policy.aiHistoryDays],
     ['genesisPlans', "DELETE FROM nexabot_genesis_plans p WHERE p.created_at < NOW() - ($1 * INTERVAL '1 day') AND NOT EXISTS (SELECT 1 FROM nexabot_genesis_goals g WHERE g.plan_id=p.id AND g.status='tracking')", policy.aiHistoryDays],
-    ['copilotDrafts', "DELETE FROM nexabot_autopilot_drafts WHERE created_at < NOW() - ($1 * INTERVAL '1 day')", 1]
+    ['copilotDrafts', "DELETE FROM nexabot_autopilot_drafts WHERE created_at < NOW() - ($1 * INTERVAL '1 day')", 1],
+    ['xpReactions', "DELETE FROM nexabot_xp_reactions WHERE credited_at < NOW() - ($1 * INTERVAL '1 day')", 1]
   ];
   const deleted = {};
   for (const [key, sql, days] of statements) {

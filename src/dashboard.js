@@ -7,6 +7,7 @@ const { dashboardTheme } = require('./dashboard-theme');
 const { ticketOptionsFromForm,ticketAdvancedFields,BASE_TICKET_TYPES } = require('./workflow-ui');
 const { ticketOptions } = require('./workflow-options');
 const { rewardRoleIssue, canManageRewards, canAssignReward, rewardSettingsIssue } = require('./level-rewards');
+const { limits: activityLimits } = require('./xp-rules');
 const {
   getGuildConfig,
   setGuildConfig,
@@ -305,6 +306,21 @@ function wireLevelRewards(form){
   const root=qs('[data-level-rewards]',form);
   if(!root)return;
   const hu=document.documentElement.lang==='hu';
+  const sources=qs('[data-xp-sources]',form);
+  if(sources){
+    const preview=()=>{
+      const field=key=>form.elements.namedItem('community_'+key);
+      const number=key=>field(key).valueAsNumber;
+      const amount=number('voiceAmount'),bonus=number('streamBonus'),minutes=number('voiceMinutes');
+      const rate=extra=>Math.floor(60/minutes)*(amount+extra);
+      const valid=field('voiceAmount').validity.valid&&field('voiceMinutes').validity.valid&&field('streamBonus').validity.valid;
+      const example=qs('[data-xp-hour]',sources);
+      example.textContent=!field('voice').checked?(hu?'A hangcsatorna és a megosztási bónusz ki van kapcsolva.':'Voice XP and the streaming bonus are off.'):
+        !valid?'—':(hu?'60 perc alatt ':'In 60 minutes ')+rate(0)+' XP'+(bonus?(hu?' · végig képernyőmegosztással ':' · with screen sharing throughout ')+rate(bonus)+' XP':'');
+    };
+    sources.addEventListener('input',preview);
+    preview();
+  }
   const min=form.elements.community_xpMin, max=form.elements.community_xpMax;
   const list=qs('[data-rewards-list]',root), add=qs('[data-reward-add]',root);
   const saved=form.elements.community_rewardRoles, template=qs('template',root);
@@ -1284,7 +1300,7 @@ html body.nexa-v153 .home-feature:nth-child(3n){border-top:2px solid #54aecf}
 <a href="/terms?lang=${pageLanguage}">${pageLanguage === 'en' ? 'Terms' : 'Feltételek'}</a>
 <a href="https://discord.gg/6fjQFAVqNz" target="_blank" rel="noopener noreferrer">NEXA Support</a>
 <a href="${PARTNER_DISCORD_URL}" target="_blank" rel="noopener noreferrer">${pageLanguage === 'en' ? 'Partner server: Gaming Community' : 'Társszerver: Gaming Community'}</a>
-</nav></footer>` : ''}`}<dialog id="n5-palette"><div class="n5-tools"><h2>${pageLanguage==='en'?'Find anything':'Keresés'}</h2><button type="button" class="btn secondary" data-n5-search-close>×</button></div><input type="search" aria-label="Search"><div class="n5-search-results" data-search-results></div></dialog><script src="/assets/nexa-dashboard.js?v=level-rewards" defer></script><script src="/assets/nexa-next.js" defer></script><style id="nexa-final-design">
+</nav></footer>` : ''}`}<dialog id="n5-palette"><div class="n5-tools"><h2>${pageLanguage==='en'?'Find anything':'Keresés'}</h2><button type="button" class="btn secondary" data-n5-search-close>×</button></div><input type="search" aria-label="Search"><div class="n5-search-results" data-search-results></div></dialog><script src="/assets/nexa-dashboard.js?v=activity-xp" defer></script><script src="/assets/nexa-next.js" defer></script><style id="nexa-final-design">
 /* NEXA NIGHTSHIFT — full product redesign */
 :root{--bg:#080b18;--panel:#0d1325;--card:#111a30;--card2:#17223b;--line:#293754;--text:#f4f6ff;--muted:#a3afca;--primary:#927cff;--accent:#70d5e8;--shadow:0 24px 70px #02040db3;color-scheme:dark}
 html{scroll-behavior:smooth;scrollbar-color:#58648a #090d1b}
@@ -4120,14 +4136,56 @@ function localizeControlCenterHtml(html, language = 'en') {
 function levelVersion(config) {
   const { rewardRoles, xpMin, xpMax, xpCooldownSeconds, announceLevelUps } = config.community;
   return crypto.createHash('sha256').update(JSON.stringify([
-    rewardRoles, xpMin, xpMax, xpCooldownSeconds, announceLevelUps,
+    rewardRoles, xpMin, xpMax, xpCooldownSeconds, announceLevelUps, config.community.activityXp,
     config.modules.levels, config.channels.levels, config.messages.levelUp
   ])).digest('hex').slice(0, 20);
 }
 
+function activityXpFields(community, en) {
+  const t = (hu, english) => en ? english : hu;
+  const rules = community.activityXp;
+  const toggle = (key, hu, english) => check('community_' + key, t(hu, english), rules[key]);
+  function number(key, hu, english, range = activityLimits[key]) {
+    const id = 'community_' + key;
+    return `<div><label for="${id}">${t(hu,english)}</label><input id="${id}" name="${id}" type="number" min="${range[0]}" max="${range[1]}" required value="${escapeHtml(rules[key] ?? community[key])}"></div>`;
+  }
+  return `<div data-xp-sources>
+    <input type="hidden" name="activityXpPresent" value="1">
+    <div class="xp-source">
+      ${toggle('messages','Szöveges üzenetek','Messages')}
+      <div class="xp-inputs">
+        ${number('xpMin','Minimum XP','Minimum XP',[1,50])}
+        ${number('xpMax','Maximum XP','Maximum XP',[1,100])}
+        ${number('xpCooldownSeconds','Várakozás (mp)','Cooldown (sec)',[15,300])}
+      </div>
+      <p class="help">${t('Üzenetenként véletlenszerűen jár XP a két érték között. Fix jutalomhoz írd be mindkét helyre ugyanazt.','XP is random within the range. Set both values to the same amount for a fixed reward.')}</p>
+    </div>
+    <div class="xp-source">
+      ${toggle('reactions','Kapott reakciók','Reactions received')}
+      <div class="xp-inputs">
+        ${number('reactionAmount','XP az üzenet szerzőjének','XP for the author')}
+        ${number('reactionCooldown','Várakozás (mp)','Cooldown (sec)')}
+      </div>
+      <p class="help">${t('Másik tag reakciójáért jár, üzenetenként egyszer, a küldéstől számított 24 órán belül. A várakozás a szerzőre vonatkozik.','The author earns XP once per message when another member reacts within 24 hours. The cooldown applies to the author.')}</p>
+    </div>
+    <div class="xp-source xp-voice">
+      ${toggle('voice','Hangcsatornában töltött idő','Voice channel time')}
+      <div class="xp-inputs">
+        ${number('voiceAmount','XP időszakonként','XP per interval')}
+        ${number('voiceMinutes','Időszak (perc)','Interval (min)')}
+        ${number('minMembers','Minimum létszám','Minimum members')}
+        ${number('streamBonus','Megosztási bónusz (XP)','Streaming bonus (XP)')}
+      </div>
+      ${toggle('ignoreMuted','A némított mikrofonú tagok kihagyása','Exclude members with muted microphones')}
+      <p class="help">${t('Az AFK-csatorna, a botok és a süketített tagok kimaradnak. Csak a jogosult tagok számítanak bele a létszámba. A megosztási bónusz csak a saját képernyő megosztásával töltött teljes időszakokra jár. A 0 kikapcsolja a bónuszt.','The AFK channel, bots and deafened members are excluded. Only eligible members count towards the minimum. The bonus applies to full intervals spent sharing your screen. Set it to 0 to disable it.')}</p>
+      <output data-xp-hour aria-live="polite"></output>
+    </div>
+  </div>`;
+}
+
 function levelSettingsSection(guild, config, actor, en) {
   const t = (hu, english) => en ? english : hu;
-  const { rewardRoles, xpMin, xpMax, xpCooldownSeconds, announceLevelUps, starboardThreshold } = config.community;
+  const { rewardRoles, announceLevelUps, starboardThreshold } = config.community;
   const allowed = canManageRewards(guild, actor);
   const available = [...guild.roles.cache.values()]
     .filter((role) => !rewardRoleIssue(guild, role, config) && canAssignReward(guild, actor, role))
@@ -4146,18 +4204,16 @@ function levelSettingsSection(guild, config, actor, en) {
       ${moduleCheck(guild.id,'levels','module_levels','XP és szintrendszer',config.modules.levels)}
       ${check('community_announceLevelUps', t('Szintlépések bejelentése','Announce level-ups'), announceLevelUps)}
     </div>
+    ${activityXpFields(config.community, en)}
     <div class="field-grid">
-      <div><label for="community_xpMin">Minimum XP üzenetenként</label><input id="community_xpMin" name="community_xpMin" type="number" min="1" max="50" required value="${escapeHtml(xpMin)}"></div>
-      <div><label for="community_xpMax">Maximum XP üzenetenként</label><input id="community_xpMax" name="community_xpMax" type="number" min="1" max="100" required value="${escapeHtml(xpMax)}"></div>
-      <div><label for="community_xpCooldownSeconds">XP-időkorlát másodpercben</label><input id="community_xpCooldownSeconds" name="community_xpCooldownSeconds" type="number" min="15" max="300" required value="${escapeHtml(xpCooldownSeconds)}"></div>
       ${selectField('channel_levels','Szintlépési értesítések',channelOptions(guild,config.channels.levels),'Ha nincs kiválasztva, az aktuális csatornába ír.')}
-      <div><label for="message_levelUp">Szintlépési szöveg</label><textarea id="message_levelUp" name="message_levelUp" maxlength="500">${escapeHtml(config.messages.levelUp)}</textarea><div class="help">{tag} · {username} · {level} · {server} · {xp} · {role}</div></div>
+      <div><label for="message_levelUp">Szintlépési szöveg</label><textarea id="message_levelUp" name="message_levelUp" maxlength="500">${escapeHtml(config.messages.levelUp)}</textarea><div class="help">{tag} · {username} · {level} · {server} · {xp} · {role} · {source} · {gain}</div></div>
       <div><label for="community_starboardThreshold">Starboard küszöb</label><input id="community_starboardThreshold" name="community_starboardThreshold" type="number" min="2" max="25" value="${escapeHtml(starboardThreshold)}"><div class="help">Ennyi ⭐ reakció után kerül ki az üzenet.</div></div>
     </div>
     <div data-level-rewards>
       <h3>${t('Automatikus rangjutalmak','Automatic role rewards')} <small data-rewards-count aria-live="polite"></small></h3>
-      <p class="help">${t('A tag az első jogosult üzenetnél megkap minden elért jutalmat. Egy szinthez több rang is járhat. A szabály törlésekor a megszerzett rangok megmaradnak.',
-        'Each eligible message awards all missing roles up to the current level. Multiple roles can share a level. Deleting a rule keeps earned roles.')}</p>
+      <p class="help">${t('A tag a következő XP-jóváírásnál megkap minden elért jutalmat. Egy szinthez több rang is járhat. A szabály törlésekor a megszerzett rangok megmaradnak.',
+        'Each XP gain awards all missing roles up to the current level. Multiple roles can share a level. Deleting a rule keeps earned roles.')}</p>
       <p class="help">${hint}</p>
       <textarea name="community_rewardRoles" hidden style="display:none">${escapeHtml(rewardRoles.map((item) => item.level+':'+item.roleId).join('\n'))}</textarea>
       <template>
@@ -4283,7 +4339,14 @@ body.nexa-v153.nexa-settings-page .workspace-content .guild-console .settings>se
 body.nexa-v153.nexa-settings-page .workspace-content .guild-console .settings>section#community{--section-accent:#e8c2aa}
 .guild-console #community::before{display:none}
 .guild-console #community .field-grid{margin-top:14px}
-@media(min-width:1000px){.guild-console #community .field-grid>div:has(#message_levelUp){grid-column:1/-2}}
+.guild-console #community [data-xp-sources]{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,345px),1fr));gap:12px;margin:14px 0}
+.guild-console #community .xp-source{min-width:0;background:#101b31;border:1px solid #304369;border-radius:12px;padding:12px}
+.guild-console #community .xp-source .help{margin:10px 0 0;line-height:1.55}
+.guild-console #community .xp-inputs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,104px),1fr));align-items:end;gap:12px;margin:12px 0}
+.guild-console #community .xp-inputs>div{min-width:0}
+.guild-console #community .xp-voice{grid-column:1/-1}
+.guild-console #community .xp-voice output{display:block;color:#9be0d1;background:#102936;font-size:14px;font-weight:600;line-height:1.5;padding:10px 12px;border-radius:7px;margin-top:12px}
+@media(min-width:1000px){.guild-console #community .field-grid>div:has(#message_levelUp){grid-column:span 2}}
 .guild-console #community [data-reward-add]{scroll-margin-block:90px}
 .guild-console #community [data-level-rewards]{margin-top:16px;border-top:1px solid #304369;padding-top:12px}
 .guild-console #community [data-rewards-count]{font-size:13px;color:#acbddc;margin-left:6px}
@@ -4514,11 +4577,16 @@ function configFromForm(guild, form, actor = null) {
     }) : current.community.rewardRoles;
   const xpSetting = (key, min, max) => {
     const field = 'community_' + key;
-    const value = Number(form.get(field) ?? current.community[key]);
+    const value = Number(form.get(field) ?? current.community.activityXp[key] ?? current.community[key]);
     if (!Number.isInteger(value) || value < min || value > max) throw validationFailure(`A megadott érték ${min} és ${max} közötti egész szám legyen.`, field);
     return value;
   };
   const advancedTickets=ticketOptionsFromForm(form,current.tickets,id=>validRoleId(guild,id));
+  const activityXp = { ...current.community.activityXp };
+  if (form.has('activityXpPresent')) {
+    for (const key of ['messages','voice','ignoreMuted','reactions']) activityXp[key] = form.has('community_' + key);
+    for (const [key, range] of Object.entries(activityLimits)) activityXp[key] = xpSetting(key, ...range);
+  }
   const panelChannelIds=[...new Set((form.getAll('channel_ticketPanels')||[]).map(id=>validChannelId(guild,id)).filter(Boolean))];
   const validPanelTypes=new Set([...BASE_TICKET_TYPES,...advancedTickets.customTypes.map(item=>item.key)]);
   const panelTypeEntries=panelChannelIds.map(channelId=>[channelId,[...new Set((form.getAll('ticket_panel_type_'+channelId)||[]).map(value=>String(value||'').trim()).filter(type=>validPanelTypes.has(type)))]]);
@@ -4637,6 +4705,7 @@ function configFromForm(guild, form, actor = null) {
       xpCooldownSeconds: xpSetting('xpCooldownSeconds', 15, 300),
       xpMin: xpSetting('xpMin', 1, 50),
       xpMax: xpSetting('xpMax', 1, 100),
+      activityXp,
       announceLevelUps: form.has('levelVersion') ? form.has('community_announceLevelUps') : current.community.announceLevelUps,
       starboardThreshold: form.get('community_starboardThreshold'),
       selfRoles: form.getAll('role_selfRoles').map((id) => validRoleId(guild, id)).filter(Boolean),
@@ -6312,6 +6381,8 @@ function startDashboardServer(client, port, options = {}) {
 }
 
 function buildSettingsCommand() {
+  const xpAmount = (name, description, key) => (option) => option.setName(name).setDescription(description)
+    .setMinValue(activityLimits[key][0]).setMaxValue(activityLimits[key][1]);
   return new SlashCommandBuilder()
     .setName('beallitas')
     .setDescription('A NEXA szerverenkénti beállítása Discordból.')
@@ -6322,7 +6393,17 @@ function buildSettingsCommand() {
       .addIntegerOption((option) => option.setName('minimum').setDescription('Minimum XP üzenetenként').setMinValue(1).setMaxValue(50))
       .addIntegerOption((option) => option.setName('maximum').setDescription('Maximum XP üzenetenként').setMinValue(1).setMaxValue(100))
       .addIntegerOption((option) => option.setName('varakozas').setDescription('Két XP-jóváírás között eltelt idő másodpercben').setMinValue(15).setMaxValue(300))
-      .addBooleanOption((option) => option.setName('ertesites').setDescription('Szintlépések bejelentése a szerveren')))
+      .addBooleanOption((option) => option.setName('ertesites').setDescription('Szintlépések bejelentése a szerveren'))
+      .addBooleanOption((option) => option.setName('uzenetek').setDescription('Járjon XP az üzenetekért?'))
+      .addBooleanOption((option) => option.setName('hang').setDescription('Járjon XP a hangcsatornában töltött időért?'))
+      .addIntegerOption(xpAmount('hang-xp', 'XP egy teljes hangcsatornás időszakért', 'voiceAmount'))
+      .addIntegerOption(xpAmount('hang-perc', 'Egy hangcsatornás időszak hossza percben', 'voiceMinutes'))
+      .addIntegerOption(xpAmount('letszam', 'A hangcsatornában szükséges jogosult tagok száma', 'minMembers'))
+      .addBooleanOption((option) => option.setName('nemitott-kizaras').setDescription('Kimaradjanak a némított mikrofonú tagok?'))
+      .addIntegerOption(xpAmount('megosztas-xp', 'Képernyőmegosztási bónusz időszakonként (0 = kikapcsolva)', 'streamBonus'))
+      .addBooleanOption((option) => option.setName('reakciok').setDescription('Kapjon a szerző XP-t egy másik tag reakciójáért?'))
+      .addIntegerOption(xpAmount('reakcio-xp', 'XP a szerzőnek üzenetenként egyszer', 'reactionAmount'))
+      .addIntegerOption(xpAmount('reakcio-varakozas', 'Várakozás két reakciójutalom között másodpercben', 'reactionCooldown')))
     .addSubcommand((subcommand) => subcommand
       .setName('szint-rang')
       .setDescription('Automatikus rangjutalom hozzáadása, áthelyezése másik szintre vagy törlése.')

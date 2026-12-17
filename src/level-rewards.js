@@ -1,5 +1,6 @@
 const { MessageFlags, PermissionFlagsBits: P, PermissionsBitField } = require('discord.js');
 const { getGuildConfig, getModuleState, setGuildConfig } = require('./config');
+const { xpRates } = require('./xp-rules');
 
 function safeSelfRole(role) {
   if (!role || role.managed) return false;
@@ -76,7 +77,7 @@ function levelSettingsSummary(guild, config) {
   const state = getModuleState(guild.id, 'levels');
   const status = !state.planAllowed ? 'PRO vagy ULTIMATE csomag szükséges.' :
     state.remotelyDisabled ? 'Központilag kikapcsolva.' : state.enabled ? 'Bekapcsolva' : 'Kikapcsolva • /beallitas szintek aktiv:True';
-  const { xpMin, xpMax, xpCooldownSeconds, announceLevelUps, rewardRoles } = config.community;
+  const { announceLevelUps, rewardRoles } = config.community;
   const channel = config.channels.levels ? `<#${config.channels.levels}>` : 'aktuális csatorna';
   const rows = rewardRoles.map(({ level, roleId }) => {
     const role = guild.roles.cache.get(roleId);
@@ -85,7 +86,8 @@ function levelSettingsSummary(guild, config) {
   });
   return [
     `**Szintek** • ${status}`,
-    `${xpMin}–${xpMax} XP üzenetenként, ${xpCooldownSeconds} mp várakozás. Értesítés • ${announceLevelUps ? channel : 'kikapcsolva'}`,
+    xpRates(config.community),
+    `Értesítés • ${announceLevelUps ? channel : 'kikapcsolva'}`,
     ...rows,
     rows.some((row) => row.includes('⚠️')) ? '⚠️ Ezt a rangot a NEXA nem tudja kiosztani. Ellenőrizd a jogosultságokat és a rangsorrendet.' : '',
     'Jutalmak beállítása • /beallitas szint-rang'
@@ -117,7 +119,16 @@ async function handleLevelSettings(interaction) {
     const min = options.getInteger('minimum');
     const max = options.getInteger('maximum');
     const cooldown = options.getInteger('varakozas');
-    if ([active, announce, min, max, cooldown].every((v) => v == null)) return reply(levelSettingsSummary(guild, config));
+    const sources = {
+      messages: options.getBoolean('uzenetek'), voice: options.getBoolean('hang'),
+      voiceAmount: options.getInteger('hang-xp'), voiceMinutes: options.getInteger('hang-perc'),
+      minMembers: options.getInteger('letszam'), ignoreMuted: options.getBoolean('nemitott-kizaras'),
+      streamBonus: options.getInteger('megosztas-xp'), reactions: options.getBoolean('reakciok'),
+      reactionAmount: options.getInteger('reakcio-xp'), reactionCooldown: options.getInteger('reakcio-varakozas')
+    };
+    if ([active, announce, min, max, cooldown, ...Object.values(sources)].every((v) => v == null)) {
+      return reply(levelSettingsSummary(guild, config));
+    }
     const state = getModuleState(guild.id, 'levels');
     if (active && !state.planAllowed) return reply('❌ A szintrendszerhez PRO vagy ULTIMATE csomag szükséges.');
     if (active && state.remotelyDisabled) return reply('❌ A szintrendszer központilag ki van kapcsolva.');
@@ -126,6 +137,8 @@ async function handleLevelSettings(interaction) {
     community.xpMin = min ?? community.xpMin;
     community.xpMax = max ?? community.xpMax;
     community.xpCooldownSeconds = cooldown ?? community.xpCooldownSeconds;
+    community.activityXp = { ...community.activityXp };
+    for (const [key, value] of Object.entries(sources)) if (value != null) community.activityXp[key] = value;
     if (community.xpMin > community.xpMax) return reply('❌ A minimum XP nem lehet nagyobb a maximumnál.');
     message = '✅ A szintbeállításokat mentettem.';
   }

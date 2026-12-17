@@ -10,7 +10,7 @@ const {
   logEnabled,
   dashboardUrl, dbQuery
 } = require('./config');
-const { handleMessageXp, handleAutoResponse, handleAfkMessage, handleTempVoice, handleReactionRole } = require('./community');
+const { handleMessageXp, handleReactionXp, handleAutoResponse, handleAfkMessage, handleTempVoice, handleReactionRole } = require('./community');
 const { handleAiMessage } = require('./ai');
 const { handleCustomCommand } = require('./custom-commands');
 const { pick } = require('./i18n');
@@ -192,6 +192,7 @@ function registerEvents(client) {
   listen(Events.MessageCreate, handleCustomCommand);
   listen(Events.MessageCreate, (message) => captureDiscordSupportReply(message).catch(() => null));
   listen(Events.MessageCreate, (message) => captureTicketFirstResponse(message).catch(() => null));
+  listen(Events.MessageReactionAdd, handleReactionXp);
   listen(Events.MessageReactionAdd, (reaction, user) => {
     handleReactionRole(reaction, user, true).catch(() => null);
     handleStarboardReaction(reaction, user).catch(() => null);
