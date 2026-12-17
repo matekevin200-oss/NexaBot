@@ -22,7 +22,8 @@ const { safeSelfRole, grantLevelRewards, rewardRoleIssue } = require('./level-re
 
 const EPHEMERAL = MessageFlags.Ephemeral;
 const xpCooldowns = new Map();
-const xpFallback = new Map();
+const { xpRates } = require('./xp-rules');
+const xpStore = require('./xp-store').createXpStore(dbQuery);
 const giveawayFallback = new Map();
 const giveawayTimers = new Map();
 const tempVoiceChannels = new Map();
@@ -219,66 +220,72 @@ function xpKey(guildId, userId) {
   return `${guildId}:${userId}`;
 }
 
-async function addXp(guildId, userId, amount) {
-  const result = await dbQuery(
-    `INSERT INTO nexabot_levels (guild_id, user_id, xp, last_xp_at)
-     VALUES ($1, $2, $3, NOW())
-     ON CONFLICT (guild_id, user_id)
-     DO UPDATE SET xp = nexabot_levels.xp + EXCLUDED.xp, last_xp_at = NOW()
-     RETURNING xp`,
-    [guildId, userId, amount]
-  );
-  if (result) return Number(result.rows[0].xp);
-  const key = xpKey(guildId, userId);
-  const xp = (xpFallback.get(key) || 0) + amount;
-  xpFallback.set(key, xp);
-  return xp;
-}
-
 async function userXp(guildId, userId) {
-  const result = await dbQuery('SELECT xp FROM nexabot_levels WHERE guild_id = $1 AND user_id = $2', [guildId, userId]);
-  return result ? Number(result.rows[0]?.xp || 0) : Number(xpFallback.get(xpKey(guildId, userId)) || 0);
+  return (await xpStore.stats(guildId, userId)).total;
 }
 
 async function xpLeaderboard(guildId, limit = 10) {
-  const result = await dbQuery(
-    'SELECT user_id, xp FROM nexabot_levels WHERE guild_id = $1 ORDER BY xp DESC LIMIT $2',
-    [guildId, limit]
-  );
-  if (result) return result.rows.map((row) => ({ userId: row.user_id, xp: Number(row.xp) }));
-  return [...xpFallback.entries()]
-    .filter(([key]) => key.startsWith(`${guildId}:`))
-    .map(([key, xp]) => ({ userId: key.split(':')[1], xp }))
-    .sort((a, b) => b.xp - a.xp)
-    .slice(0, limit);
+  return xpStore.leaderboard(guildId, limit);
 }
 
 async function handleMessageXp(message) {
-  if (!message.guild || message.author.bot || !moduleEnabled(message.guild.id, 'levels')) return;
+  if (!message.guild || message.author.bot || message.webhookId || !moduleEnabled(message.guild.id, 'levels')) return;
   const config = getGuildConfig(message.guild.id);
   if (config.channels.ai && message.channel.id === config.channels.ai) return;
+  if (!config.community.activityXp.messages) return;
   const key = xpKey(message.guild.id, message.author.id);
   const now = Date.now();
   if ((xpCooldowns.get(key) || 0) > now) return;
   xpCooldowns.set(key, now + config.community.xpCooldownSeconds * 1000);
   const amount = crypto.randomInt(config.community.xpMin, config.community.xpMax + 1);
-  const after = await addXp(message.guild.id, message.author.id, amount);
-  const previousLevel = levelForXp(after - amount);
-  const currentLevel = levelForXp(after);
-  // Catch up after a new reward or a failed Discord request, even without another level-up.
-  const granted = await grantLevelRewards(message.member, currentLevel, config);
+  const result = await xpStore.message(message.guild.id, message.author.id, amount);
+  await applyLevelResult(message, result, 'üzenet');
+}
+
+async function handleReactionXp(reaction, user) {
+  const guild = reaction.message?.guild;
+  if (!guild || !user || user.bot || !moduleEnabled(guild.id, 'levels')) return;
+  const config = getGuildConfig(guild.id);
+  const rules = config.community.activityXp;
+  if (!rules.reactions || reaction.message.channelId === config.channels.ai) return;
+  // Limit receipts to recent messages so expired deduplication records can be pruned.
+  if (!(reaction.message.createdTimestamp > Date.now() - 86400000)) return;
+  const message = reaction.message.partial ? await reaction.message.fetch().catch(() => null) : reaction.message;
+  if (!message?.author || message.author.bot || message.author.id === user.id || message.webhookId || message.system) return;
+  const reactor = user.partial ? await user.fetch().catch(() => null) : user;
+  if (!reactor || reactor.bot) return;
+  const member = message.member || await guild.members.fetch(message.author.id).catch(() => null);
+  if (!member || !moduleEnabled(guild.id, 'levels') || !getGuildConfig(guild.id).community.activityXp.reactions) return;
+  const result = await xpStore.reaction(guild.id, message.author.id, message.id, rules);
+  await applyLevelResult({ guild, author: message.author, channel: message.channel, member }, result, 'kapott reakció');
+}
+
+async function handleVoiceXp({ member, channel, start, end, streaming, rules }) {
+  const { guild, user: author } = member;
+  if (!moduleEnabled(guild.id, 'levels') || !getGuildConfig(guild.id).community.activityXp.voice) return;
+  const result = await xpStore.voice(guild.id, member.id, start, end, streaming, rules);
+  const source = result?.bonus ? (result.gain === result.bonus ? 'képernyőmegosztás' : 'hangcsatorna és képernyőmegosztás') : 'hangcsatorna';
+  await applyLevelResult({ guild, author, member, channel }, result, source);
+}
+
+async function applyLevelResult({ guild, author, member, channel }, result, source) {
+  if (!result?.gain || !moduleEnabled(guild.id, 'levels')) return;
+  const config = getGuildConfig(guild.id);
+  const previousLevel = levelForXp(result.xp - result.gain);
+  const currentLevel = levelForXp(result.xp);
+  const granted = await grantLevelRewards(member, currentLevel, config);
   if (currentLevel <= previousLevel || !config.community.announceLevelUps) return;
-  const channel = configuredChannel(message.guild, 'levels') || message.channel;
+  const destination = configuredChannel(guild, 'levels') || channel;
   const values = {
-    tag: String(message.author), username: message.author.username, level: currentLevel,
-    server: message.guild.name, xp: after, role: granted.join(', ') || '—'
+    tag: String(author), username: author.username, level: currentLevel, source, gain: result.gain,
+    server: guild.name, xp: result.xp, role: granted.join(', ') || '—'
   };
-  const text = config.messages.levelUp.replace(/\{(tag|username|level|server|xp|role)\}/g, (_, key) => values[key]);
+  const text = config.messages.levelUp.replace(/\{(tag|username|level|server|xp|role|source|gain)\}/g, (_, key) => values[key]);
   const embed = baseEmbed('🎉 Szintlépés!', text, COLORS.success);
   if (granted.length && !config.messages.levelUp.includes('{role}')) {
     embed.addFields({ name: config.language === 'hu' ? 'Új rang' : 'New role', value: values.role });
   }
-  await channel?.send({ embeds: [embed], allowedMentions: { parse: [] } }).catch(() => null);
+  await destination?.send?.({ embeds: [embed], allowedMentions: { parse: [] } }).catch(() => null);
 }
 
 function assertStaff(interaction) {
@@ -508,7 +515,8 @@ async function handleCommunityCommand(interaction) {
     if (!moduleEnabled(interaction.guildId, 'levels')) return interaction.reply({ content: '❌ A szintrendszer ki van kapcsolva.', flags: EPHEMERAL });
     if (name === 'szint' || name === 'rank') {
       const target = interaction.options.getUser('tag') || interaction.user;
-      const xp = await userXp(interaction.guildId, target.id);
+      const stats = await xpStore.stats(interaction.guildId, target.id);
+      const xp = stats.total;
       const level = levelForXp(xp);
       const previous = level ** 2 * 100;
       const next = xpForNextLevel(level);
@@ -519,6 +527,10 @@ async function handleCommunityCommand(interaction) {
         { name: 'Következő szint', value: `${progress} / ${next - previous} XP` }
       );
       const config = getGuildConfig(interaction.guildId);
+      embed.addFields(
+        { name: 'Szerzett XP', value: `Üzenet • ${stats.message} XP\nHangcsatorna • ${stats.voice} XP\nKépernyőmegosztás • ${stats.stream} XP\nKapott reakció • ${stats.reaction} XP` },
+        { name: 'Miért jár XP?', value: xpRates(config.community) }
+      );
       const upcoming = config.community.rewardRoles.filter((reward) =>
         reward.level > level && !rewardRoleIssue(interaction.guild, interaction.guild.roles.cache.get(reward.roleId), config));
       if (upcoming.length) {
@@ -1026,6 +1038,8 @@ module.exports = { safeSelfRole,
   communityCommands,
   handleCommunityCommand,
   handleMessageXp,
+  handleVoiceXp,
+  handleReactionXp,
   handleAutoResponse,
   handleAfkMessage,
   handleSelfRoleSelect,

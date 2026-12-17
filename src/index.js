@@ -181,7 +181,7 @@ async function registerCommands(readyClient) {
       // Older guild-specific settings commands shadow the updated global command.
       for (const command of Array.isArray(registered) ? registered : []) {
         if (!['settings', 'beallitas'].includes(command.name) || !command.options?.some((o) => o.name === 'attekintes')) continue;
-        if (command.options.some((o) => o.name === 'szint-rang')) continue;
+        if (command.options.find((o) => o.name === 'szintek')?.options?.some((o) => o.name === 'hang-xp')) continue;
         const body = forceCommandLocale(localizeCommandJson(buildSettingsCommand().toJSON()), command.name === 'settings' ? 'en' : 'hu');
         await rest.patch(Routes.applicationGuildCommand(process.env.CLIENT_ID, guild.id, command.id), { body })
           .catch((error) => recordError(error, { command: 'level_settings_registration', guildId: guild.id }));
@@ -229,6 +229,7 @@ async function registerCommands(readyClient) {
 }
 
 client.once(Events.ClientReady, async (readyClient) => {
+  voiceXp = require('./voice-xp').startVoiceXp(readyClient);
   networkReminders = require('./network-events').startReminders(readyClient);
   hamburgReports = require('./emergency-hamburg-reports').startReports(readyClient);
   require('./voice-rooms').restore(readyClient).catch((error) => console.error('Hangszobák visszaállítása sikertelen:', error));
@@ -353,6 +354,7 @@ client.on(Events.Warn, (message) => console.warn('Discord figyelmeztetés:', mes
 const port = Number(process.env.PORT) || 3000;
 let server = null;
 let runtimeSupervisor = null;
+let voiceXp = null;
 let premiumTimer = null;
 let databaseTimer = null;
 let telemetryTimer = null;
@@ -396,6 +398,7 @@ async function terminate(code, reason) {
   runtimeSupervisor?.stop();
   const forcedExit = setTimeout(() => process.exit(code), 5_000);
   forcedExit.unref();
+  await voiceXp?.stop();
   await require('./music-player').shutdown().catch(error => console.error('NEXA Music shutdown:', error.message));
   client.destroy();
   await Promise.allSettled([closeHttpServer(), closeConfigStore()]);

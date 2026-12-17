@@ -4,6 +4,8 @@ const { Pool } = require('pg');
 const { PermissionFlagsBits } = require('discord.js');
 const { NAMES, SUPPORT_GUILD_ID } = require('./constants');
 const { automodPolicy } = require('./automod-policy');
+const { activitySettings } = require('./xp-rules');
+const { XP_SCHEMA } = require('./xp-store');
 const { ticketOptions, BASE_TICKET_TYPES, isConnectionFailure } = require('./workflow-options');
 
 const cache = new Map();
@@ -351,6 +353,7 @@ function defaultConfig(guildId) {
       xpCooldownSeconds: 60,
       xpMin: 8,
       xpMax: 15,
+      activityXp: activitySettings(),
       announceLevelUps: true,
       starboardThreshold: 3,
       selfRoles: [],
@@ -500,6 +503,7 @@ function sanitizeConfig(guildId, input = {}) {
   config.community.xpMin = Number.isInteger(xpMin) ? Math.min(50, Math.max(1, xpMin)) : 8;
   config.community.xpMax = Math.max(config.community.xpMin, Number.isInteger(xpMax) ? Math.min(100, xpMax) : 15);
   config.community.announceLevelUps = input.community?.announceLevelUps !== false;
+  config.community.activityXp = activitySettings(input.community?.activityXp);
   config.community.starboardThreshold = Number.isInteger(starboardThreshold) ? Math.min(25, Math.max(2, starboardThreshold)) : 3;
   config.community.selfRoles = [...new Set((Array.isArray(input.community?.selfRoles) ? input.community.selfRoles : [])
     .map(sanitizeId)
@@ -770,6 +774,7 @@ async function initializeConfigStore() {
         last_xp_at TIMESTAMPTZ,
         PRIMARY KEY (guild_id, user_id)
       );
+      ${XP_SCHEMA}
       CREATE TABLE IF NOT EXISTS nexabot_shifts (
         id BIGSERIAL PRIMARY KEY,
         guild_id TEXT NOT NULL,
