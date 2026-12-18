@@ -332,7 +332,13 @@ client.once(Events.ClientReady, async (readyClient) => {
     require('./belv-activity').startJobs(readyClient);
     for(const faction of FACTIONS){
       const guild=readyClient.guilds.cache.get(faction.guildId);if(!guild)continue;
-      try{const settings=await getMdtSettings(faction.guildId);if(settings.enabled)await syncMdtDiscord(guild,getBotOwnerId());}
+      try{
+        const settings=await getMdtSettings(faction.guildId);
+        if(settings.enabled){
+          const {warning}=await syncMdtDiscord(guild,getBotOwnerId());
+          if(warning) console.warn(faction.key+' · '+warning);
+        }
+      }
       catch(error){await recordError(error,{command:'mdt_startup_discord_sync',guildId:faction.guildId}).catch(()=>null);}
     }
   }
@@ -360,6 +366,7 @@ let databaseTimer = null;
 let telemetryTimer = null;
 let powerTimer = null;
 let platformJobs;
+let monthlyReports;
 let engagementJobs = null;
 let chronoGuardJobs = null;
 let rewindJobs = null;
@@ -390,6 +397,7 @@ async function terminate(code, reason) {
   if (telemetryTimer) clearInterval(telemetryTimer);
   if (powerTimer) clearInterval(powerTimer);
   platformJobs?.stop?.();
+  monthlyReports?.stop();
   engagementJobs?.stop();
   chronoGuardJobs?.stop();
   rewindJobs?.stop();
@@ -497,6 +505,7 @@ async function start() {
   await client.login(process.env.DISCORD_TOKEN);
   engagementJobs = startEngagementJobs(client);
   platformJobs = require('./platform-jobs').start(client);
+  monthlyReports = require('./monthly-report').start(client);
   const aiTicketRollout = require('./next-ticket-autopilot');
   const aiTicketServers = [...client.guilds.cache.values()].filter(guild=>aiTicketRollout.enabled(guild.id)).length;
   console.log(`NEXA ticket AI eligibility: ${aiTicketServers} of ${client.guilds.cache.size} connected server(s).`);

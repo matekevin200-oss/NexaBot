@@ -149,6 +149,15 @@ CREATE TABLE IF NOT EXISTS nexabot_ticket_announcement_scans (
 );
 CREATE INDEX IF NOT EXISTS nexabot_ticket_announcement_scans_due ON nexabot_ticket_announcement_scans(next_at);
 INSERT INTO nexabot_schema_migrations(version,name) VALUES(43,'nexa_ticket_announcement_context') ON CONFLICT DO NOTHING;
+CREATE TABLE IF NOT EXISTS nexabot_monthly_settings (
+  guild_id TEXT PRIMARY KEY, first_month DATE NOT NULL, muted_by TEXT
+);
+CREATE TABLE IF NOT EXISTS nexabot_monthly_reports (
+  guild_id TEXT NOT NULL, month_start DATE NOT NULL, status TEXT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 1, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY(guild_id,month_start)
+);
+INSERT INTO nexabot_schema_migrations(version,name) VALUES(44,'nexa_monthly_owner_reports') ON CONFLICT DO NOTHING;
 
 
 

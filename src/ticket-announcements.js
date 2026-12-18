@@ -3,6 +3,7 @@ const {ChannelType,PermissionFlagsBits:P}=require('discord.js');
 const {getGuildConfig}=require('./config');
 const {query}=require('./platform-core');
 const {redact}=require('./next-autopilot');
+const {normalized,isRulesChannel,interpret,passage}=require('./ticket-rules');
 
 const PAGE=40;
 const CHANNEL_WORD=/^(?:bejelentes|kiiras|kozlemeny|szabalyzat|szabaly|hirek|announcement|rules|news|updates?|vip|premium|informacio|info|tajekoztato|szerverinfo|tudnivalok|tamogatas|adomany|rangok|gyik|faq)(?:ok|ek|ak|k|s|i)?$/;
@@ -20,10 +21,6 @@ const INTENT_SIGNALS=[
   [/\b(?:hol|hova|merre|melyik csatorna\w*)\b/,['csatorna','elerheto','talalod','nyiss','link']]
 ];
 const recentFetch=new Map();
-
-function normalized(value) {
-  return String(value||'').normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
-}
 
 function terms(value) {
   return [...new Set(normalized(value).split(' ').filter(token=>token.length>=3&&!STOP_WORDS.has(token)&&token!=='redacted'))].slice(-28);
@@ -61,7 +58,7 @@ function communityPermissions(channel,settings) {
 
 function explicitlyOfficial(channel,config) {
   const name=normalized(channel.name);
-  return channel.type===ChannelType.GuildAnnouncement || config.channels.announcements===channel.id ||
+  return isRulesChannel(channel) || channel.type===ChannelType.GuildAnnouncement || config.channels.announcements===channel.id ||
     config.branding.announcementAutoChannels.includes(channel.id) ||
     name.split(' ').some(word=>CHANNEL_WORD.test(word)) || /\bki iras(?:ok)?\b/.test(name);
 }
@@ -70,6 +67,7 @@ function publicSource(channel,settings) {
   const guild=channel?.guild;
   if (!guild?.roles?.everyone || ![ChannelType.GuildText,ChannelType.GuildAnnouncement].includes(channel.type) ||
       channel.nsfw || channel.parent?.nsfw || /^nexabot-(?:ticket|web-support)\|/i.test(channel.topic||'')) return false;
+  if (guild.members?.me && !memberCanRead(channel,guild.members.me)) return false;
   const config=settings||getGuildConfig(guild.id);
   const permissions=communityPermissions(channel,config);
   if (!permissions.length) return false;
@@ -102,7 +100,7 @@ function document(message,channel=message?.channel) {
     message.content,
     ...(message.embeds||[]).flatMap(embed=>[embed.title,embed.description,...(embed.fields||[]).flatMap(field=>[field.name,field.value])]),
     ...componentText(message.components)
-  ].filter(Boolean).join('\n'),2500).replace(
+  ].filter(Boolean).join('\n'),12000).replace(
     /(?:mfa\.[\w-]{20,}|[\w-]{20,}\.[\w-]{6}\.[\w-]{20,}|@everyone|@here)/gi,'[redacted]'
   ).trim();
   if (content.length<12 || !/^\d{16,22}$/.test(message.id)) return null;
@@ -144,7 +142,7 @@ function memberCanRead(channel,member) {
 
 function sourceChannels(guild) {
   const settings=getGuildConfig(guild.id);
-  return [...(guild.channels?.cache?.values()||[])].filter(ch=>publicSource(ch,settings));
+  return [...(guild.channels?.cache?.values()||[])].filter(ch=>ch.guild?.id===guild.id && publicSource(ch,settings));
 }
 
 async function backfill(channel,before) {
@@ -162,35 +160,38 @@ function recentlyScanned(id) {
   return false;
 }
 
-async function candidates(guildId,channelIds,keys,signals,phrases) {
+async function candidates(guildId,channelIds,keys,signals,phrases,ruleIds) {
   return (await query("SELECT entry.message_id,entry.channel_id FROM nexabot_ticket_announcements entry "+
     "CROSS JOIN LATERAL (SELECT COUNT(*) AS hits FROM unnest($3::text[]) word WHERE strpos(entry.search_text,word)>0) match "+
     "CROSS JOIN LATERAL (SELECT COUNT(*) AS hits FROM unnest($4::text[]) word WHERE strpos(entry.search_text,word)>0) intent "+
     "CROSS JOIN LATERAL (SELECT COUNT(*) AS hits FROM unnest($5::text[]) phrase WHERE strpos(entry.search_text,phrase)>0) nearby "+
-    "WHERE guild_id=$1 AND channel_id=ANY($2::text[]) AND match.hits>0 "+
-    "ORDER BY (2*match.hits+LEAST(intent.hits,5)+2*LEAST(nearby.hits,3)) DESC,match.hits DESC,posted_at DESC,message_id DESC LIMIT 12",
-  [guildId,channelIds,keys,signals,phrases])).rows;
+    "WHERE guild_id=$1 AND channel_id=ANY($2::text[]) AND (match.hits>0 OR channel_id=ANY($6::text[])) "+
+    "ORDER BY (2*match.hits+LEAST(intent.hits,5)+2*LEAST(nearby.hits,3)+CASE WHEN channel_id=ANY($6::text[]) THEN 4 ELSE 0 END) DESC,match.hits DESC,posted_at DESC,message_id DESC LIMIT 12",
+  [guildId,channelIds,keys,signals,phrases,ruleIds])).rows;
 }
 
 async function matching(guild,userId,text) {
-  const keys=terms(text);
+  const policy=interpret(text);
+  const keys=[...new Set([...terms(text),...policy.signals,...(policy.section?[policy.section+' ']:[])])];
   if (!keys.length || !guild) return [];
   const signals=intents(normalized(text));
   const phrases=keys.filter(key=>!ACQUISITION.test(key)).slice(-5).flatMap(key=>signals.map(signal=>key+' '+signal));
   const sources=sourceChannels(guild);
   if (!sources.length) return [];
   const member=await guild.members.fetch({user:userId,force:true}).catch(()=>null);
-  if (!member) return [];
+  if (!member || member.id!==userId) return [];
   const visible=sources.filter(ch=>memberCanRead(ch,member));
   if (!visible.length) return [];
   const byId=new Map(visible.map(ch=>[ch.id,ch]));
-  let found=await candidates(guild.id,[...byId.keys()],keys,signals,phrases);
-  if (!found.length) {
+  const ruleIds=policy.policy?visible.filter(isRulesChannel).map(ch=>ch.id):[];
+  const lookup=()=>candidates(guild.id,[...byId.keys()],keys,signals,phrases,ruleIds);
+  let found=await lookup();
+  if (!found.length || ruleIds.length && !found.some(row=>ruleIds.includes(row.channel_id))) {
     // Serve new tickets while the background scan fills older pages.
-    const likely=visible.filter(ch=>keys.some(key=>normalized(ch.name).includes(key)));
+    const likely=ruleIds.length?ruleIds.map(id=>byId.get(id)):visible.filter(ch=>keys.some(key=>normalized(ch.name).includes(key)));
     const sample=(likely.length?likely:visible).slice(0,2).filter(ch=>!recentlyScanned(ch.id));
     await Promise.allSettled(sample.map(ch=>backfill(ch,null)));
-    if (sample.length) found=await candidates(guild.id,[...byId.keys()],keys,signals,phrases);
+    if (sample.length) found=await lookup();
   }
   const sourcesOut=[];
   for (const row of found) {
@@ -199,8 +200,11 @@ async function matching(guild,userId,text) {
     try {
       const current=await channel.messages.fetch({message:row.message_id,force:true,cache:false});
       const item=document(current,channel);
-      if (!item || !keys.some(key=>item.search_text.includes(key))) continue;
-      sourcesOut.push({id:'discord:'+item.message_id,title:channel.name,answer:item.content,
+      const rules=isRulesChannel(channel);
+      if (!item || item.message_id!==row.message_id || (!keys.some(key=>item.search_text.includes(key)) && !(rules&&policy.policy))) continue;
+      const part=passage(item.content,policy,keys);
+      sourcesOut.push({id:'discord:'+item.message_id,title:redact(channel.name,100),...part,rules,
+        channelId:channel.id,revision:item.source_revision,
         url:'https://discord.com/channels/'+guild.id+'/'+channel.id+'/'+item.message_id});
       if (sourcesOut.length>=4) break;
     } catch (error) {
@@ -208,6 +212,17 @@ async function matching(guild,userId,text) {
     }
   }
   return sourcesOut;
+}
+
+async function stillVisible(guild,userId,post) {
+  const channel=guild?.channels?.cache.get(post.channelId);
+  if (!channel || channel.guild?.id!==guild.id || !publicSource(channel)) return false;
+  const member=await guild.members.fetch({user:userId,force:true}).catch(()=>null);
+  if (member?.id!==userId || !memberCanRead(channel,member)) return false;
+  const id=post.id.slice('discord:'.length);
+  const current=await channel.messages.fetch({message:id,force:true,cache:false}).catch(()=>null);
+  const item=current && document(current,channel);
+  return !!item && item.message_id===id && item.source_revision===post.revision && item.content.includes(post.answer);
 }
 
 let lastDiscovery=0;
@@ -253,4 +268,4 @@ async function scan(claim,token,channel) {
   }
 }
 
-module.exports={capture,forget,forgetChannel,publicSource,matching,vipPurchaseSource,tick};
+module.exports={capture,forget,forgetChannel,publicSource,matching,stillVisible,vipPurchaseSource,tick};

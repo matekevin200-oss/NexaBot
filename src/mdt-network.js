@@ -4,7 +4,7 @@ const mdt=require('./belv-mdt'),support=require('./web-support');
 const {isBotOwner,getOwnerSettings,getBotOwnerId}=require('./config');
 const {recordError}=require('./telemetry');
 const publicTemplates=templates=>templates.map(type=>({key:type.key,title:type.title,approval:type.approval,fields:type.fields.map(field=>({...field,key:field.id||field.key}))}));
-async function refreshDiscord(guild){try{await require('./mdt-discord').syncMdtDiscord(guild,getBotOwnerId());return{};}catch(error){return{warning:'Az adat mentve van; a Discord MDT-központ frissítése javításra vár. '+String(error.message).slice(0,160)};}}
+async function refreshDiscord(guild){try{const {warning}=await require('./mdt-discord').syncMdtDiscord(guild,getBotOwnerId());return warning?{warning}:{};}catch(error){return{warning:'Az adat mentve van; a Discord MDT-központ frissítése javításra vár. '+String(error.message).slice(0,160)};}}
 async function supportCall(action){try{return await action();}catch(error){if(!error.status&&/^(A (téma|válasz|ticket (megváltozott|időközben|nem található))|Érvénytelen|Legfeljebb|Csak lezárt|Az (előző|ügyfélértékelés)|A korábbi|Ismeretlen ticket)/.test(error.message))error.status=400;throw error;}}
 const windows=new Map();
 function rate(key,limit=120){const now=Date.now(),old=windows.get(key),state=old&&old.until>now?old:{count:0,until:now+60000};state.count++;windows.set(key,state);if(windows.size>10000)for(const[k,v]of windows)if(v.until<now)windows.delete(k);return state.count<=limit;}

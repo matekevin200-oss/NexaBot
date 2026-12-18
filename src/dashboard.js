@@ -5228,7 +5228,7 @@ async function handleRequest(client, request, response, healthProvider = null, o
     if(mdtFlow&&!/^[a-zA-Z0-9_-]{32}$/.test(mdtFlow))return sendJson(response,400,{error:'Érvénytelen MDT-belépési folyamat.'});
     for(const[key,value]of oauthStates)if((typeof value==='object'?value.expiresAt:value)<Date.now())oauthStates.delete(key);
     const returnTo=url.searchParams.get('returnTo')||'';
-    const safeReturnTo = returnTo===power.PATH ? power.PATH : hamburgReturnTo(returnTo) || (membership.membershipPath.test(returnTo) || /^(?:\/owner\?view=access|\/dashboard\/guild\/\d{16,22}\/(?:music|level)|\/helpdesk(?:\/\d{16,22}(?:\/\d{1,19})?)?|\/case\/\d{16,22}\/\d{1,19}|\/network\/events\/[a-f0-9]{16})$/.test(returnTo) ? returnTo : null);
+    const safeReturnTo = returnTo===power.PATH ? power.PATH : hamburgReturnTo(returnTo) || (membership.membershipPath.test(returnTo) || /^(?:\/owner\?view=access|\/dashboard\/guild\/\d{16,22}\/(?:music|level|next\/analytics)|\/helpdesk(?:\/\d{16,22}(?:\/\d{1,19})?)?|\/case\/\d{16,22}\/\d{1,19}|\/network\/events\/[a-f0-9]{16})$/.test(returnTo) ? returnTo : null);
     oauthStates.set(state, {expiresAt:Date.now() + 10 * 60 * 1000,mdtFlow:mdtFlow||null,returnTo:safeReturnTo});
     const authorize = new URL('https://discord.com/oauth2/authorize');
     authorize.search = new URLSearchParams({
@@ -5277,7 +5277,7 @@ async function handleRequest(client, request, response, healthProvider = null, o
         (url.pathname === '/owner' && url.searchParams.get('view') === 'access'))) {
       return redirect(response, '/login?returnTo=' + encodeURIComponent('/owner?view=access'));
     }
-    const destination = membership.membershipPath.test(url.pathname) || /^\/dashboard\/guild\/\d{16,22}\/(?:music|level)$/.test(url.pathname)
+    const destination = membership.membershipPath.test(url.pathname) || /^\/dashboard\/guild\/\d{16,22}\/(?:music|level|next\/analytics)$/.test(url.pathname)
       ? url.pathname : hamburgReturnTo(url.pathname + url.search);
     return redirect(response, destination ? `/login?returnTo=${encodeURIComponent(destination)}` : '/login');
   }
@@ -5548,7 +5548,10 @@ async function handleRequest(client, request, response, healthProvider = null, o
             await revokeMdtOwnerSessions(guild.id, session.user.id);
           } else if (form.get('operation') === 'rotate-loader') {
             await rotateMdtLoaderLink(guild.id, session.user.id);
-          } else await saveMdtOwnerForm(guild, session.user.id, form);
+          } else {
+            const result=await saveMdtOwnerForm(guild, session.user.id, form);
+            session.mdtNotice=result.warning?{guildId:guild.id,message:result.warning}:null;
+          }
           return redirect(response, `/owner/mdt/${guild.id}?saved=1`, null, 303);
         }
         return sendHtml(response, 405, errorPage('Nem engedélyezett kérés', 'Az MDT-beállítás ezen a műveleten nem módosítható.', session));

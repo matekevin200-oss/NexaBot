@@ -107,6 +107,7 @@ src/platform-helpdesk.js
 src/platform-owner.js
 src/platform-panels.js
 src/next-analytics.js
+src/monthly-report.js
 src/next-config.js
 src/next-diagnostics.js
 src/next-twin.js
@@ -119,6 +120,7 @@ src/ticket-ai-provider.js
 src/next-autopilot.js
 src/next-ticket-autopilot.js
 src/ticket-announcements.js
+src/ticket-rules.js
 src/next-autopilot-web.js
 src/next-genesis.js
 src/next-godmode.js
