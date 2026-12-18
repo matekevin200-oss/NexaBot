@@ -14,6 +14,17 @@ A hiteles forrás a `src/` könyvtár; a `module-order.txt` határozza meg a cso
 
 BELV dokumentum-jóváhagyásnál add meg a szerveren a `BELV_APPROVAL_ROLE_ID` környezeti változót (vagy az Owner Center dokumentumbeállításában a jóváhagyó rangazonosítót). Rangnév alapján jóváhagyást a BELV nem fogad el.
 
+## XP csatornánként
+
+A webes vezérlőpulton a **Szintek és jutalmak → XP csatornánként** résznél válassz csatornát, majd kattints a **+ Hozzáadás** gombra. A módosításokat mentsd el az oldal alján.
+
+- Üzenetekre fix XP-t, kapott reakciókra a szerzőnek járó jutalmat adhatsz meg. A szálak a szülőcsatorna értékeit követik. A várakozási idő a szerver összes csatornájára együtt érvényes.
+- Hangcsatornában az időszak hosszát, az érte járó XP-t és a képernyőmegosztási bónuszt is beállíthatod. A saját hangbeállítással rendelkező szobák a megkezdett időt külön tárolják.
+- Üres mezőnél a szerver alapértéke érvényesül. A 0 XP az adott jutalmat, az **XP kikapcsolása** gomb a csatorna minden jutalmát kikapcsolja. Az **Alapértékek** gomb eltávolítja a csatorna beállításait. A már megszerzett XP megmarad.
+- A szintrendszert és a használni kívánt XP-forrásokat a szerveren is engedélyezd. Az AFK-szobáért és az AI-csatorna üzeneteiért továbbra sem jár XP.
+
+Discordon a `/beallitas csatorna-xp` parancsnál válassz csatornát. Ha csak a csatornát adod meg, látod az egyedi értékeket. Módosításkor csak a megadott mezők változnak. A `torles:True` visszaállítja a szerver alapértékeit. Például `hang-xp:20 hang-perc:5 megosztas-xp:5` beállításnál öt percenként 20 XP jár, folyamatos képernyőmegosztással összesen 25 XP.
+
 ## NEXA Music Center
 
 Lépj be egy hangcsatornába. A `/play` parancsnál írd a szám címét vagy az előadó nevét a `query` mezőbe az első találat lejátszásához. A `/zene kereses` és a `/music search` legfeljebb öt lejátszható Audius-találatot mutat. A listából a keresést indító tag három percig választhat.

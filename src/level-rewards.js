@@ -1,6 +1,6 @@
 const { MessageFlags, PermissionFlagsBits: P, PermissionsBitField } = require('discord.js');
 const { getGuildConfig, getModuleState, setGuildConfig } = require('./config');
-const { xpRates } = require('./xp-rules');
+const { xpRates, channelKind, channelSettings } = require('./xp-rules');
 
 function safeSelfRole(role) {
   if (!role || role.managed) return false;
@@ -87,6 +87,7 @@ function levelSettingsSummary(guild, config) {
   return [
     `**Szintek** • ${status}`,
     xpRates(config.community),
+    'Csatornánkénti XP • /beallitas csatorna-xp',
     `Értesítés • ${announceLevelUps ? channel : 'kikapcsolva'}`,
     ...rows,
     rows.some((row) => row.includes('⚠️')) ? '⚠️ Ezt a rangot a NEXA nem tudja kiosztani. Ellenőrizd a jogosultságokat és a rangsorrendet.' : '',
@@ -101,7 +102,44 @@ async function handleLevelSettings(interaction) {
   const next = { ...config, community, modules: { ...config.modules } };
   const reply = (content) => interaction.reply({ content, flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
   let message = '';
-  if (options.getSubcommand() === 'szint-rang') {
+  if (options.getSubcommand() === 'csatorna-xp') {
+    const id = options.getChannel('csatorna', true).id;
+    const channel = guild.channels.cache.get(id);
+    if (!channelKind(channel)) return reply('❌ Válassz egy szöveg- vagy hangcsatornát erről a szerverről.');
+    const remove = options.getBoolean('torles');
+    const fields = [
+      ['messageAmount','uzenet-xp','Üzenet'], ['reactionAmount','reakcio-xp','Kapott reakció'],
+      ['voiceAmount','hang-xp','Hangidő'], ['voiceMinutes','hang-perc','Időszak'],
+      ['streamBonus','megosztas-xp','Megosztás']
+    ];
+    const changes = {};
+    for (const [key, name] of fields) {
+      const value = options.getInteger(name);
+      if (value != null) changes[key] = value;
+    }
+    if (remove && Object.keys(changes).length) return reply('❌ Törléskor ne adj meg új értéket.');
+    community.channelXp = { ...community.channelXp };
+    if (remove) delete community.channelXp[id];
+    else if (Object.keys(changes).length) {
+      try {
+        const row = { ...community.channelXp[id], ...changes };
+        community.channelXp[id] = channelSettings({ [id]: row }, guild)[id];
+      } catch (error) { return reply('❌ ' + error.message); }
+    }
+    const changed = remove || Object.keys(changes).length > 0;
+    if (changed) await setGuildConfig(guild.id, next, { actorId: user.id });
+    const row = community.channelXp[id] || {};
+    const lines = fields.filter(([key]) => Object.hasOwn(row, key)).map(([key,,label]) =>
+      `${label} • ${row[key]} ${key === 'voiceMinutes' ? 'perc' : 'XP'}`);
+    return reply([
+      `${changed ? '✅ Mentve' : 'XP'} • <#${id}>`,
+      lines.join('\n') || 'A szerver alapértékei érvényesek.',
+      'Csak a /beallitas szintek alatt bekapcsolt forrásokért jár XP.',
+      channel.id === guild.afkChannelId ? 'Az AFK-csatornában nincs hangidőért járó XP.' : '',
+      channel.id === config.channels.ai ? 'Az AI-csatornában nincs szöveges XP.' : '',
+      config.modules.levels ? '' : 'A szintrendszer jelenleg ki van kapcsolva.'
+    ].filter(Boolean).join('\n'));
+  } else if (options.getSubcommand() === 'szint-rang') {
     const level = options.getInteger('szint', true);
     const roleId = options.getRole('rang', true).id;
     const remove = options.getBoolean('torles');

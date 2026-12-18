@@ -23,6 +23,7 @@ async function fixture(t, options = {}) {
   };
   const notices = [], granted = [];
   const room = { id: id(), type: ChannelType.GuildVoice, send: async (o) => notices.push(o.embeds[0].toJSON()) };
+  guild.channels.cache.set(room.id, room);
   const role = { id: id(), editable: true, permissions: 0n };
   guild.roles.cache.set(role.id, role);
   function person(bot = false) {
@@ -189,6 +190,103 @@ test('reaction XP goes to the author once, with its own cooldown, self/bot, age 
   assert.equal(await xp(), 100);
 });
 
+test('channel message/reaction amounts respect threads, source switches and shared cooldowns, including explicit zero', async (t) => {
+  const { guild, message, b, advance, xp } = await fixture(t, { reactions: true });
+  const chat = { id: id(), type: ChannelType.GuildText };
+  const blocked = { id: id(), type: ChannelType.GuildText };
+  guild.channels.cache.set(chat.id, chat);
+  guild.channels.cache.set(blocked.id, blocked);
+  const channelXp = {
+    [chat.id]: { messageAmount: 23, reactionAmount: 9 },
+    [blocked.id]: { messageAmount: 0, reactionAmount: 0 }
+  };
+  const config = getGuildConfig(guild.id);
+  await setGuildConfig(guild.id, { ...config, community: { ...config.community, channelXp } });
+  const post = (channel) => ({ ...message, id: id(), channel, channelId: channel.id });
+  const reply = (channel) => handleReactionXp({ message: post(channel) }, b.member.user);
+  const thread = (channel) => ({ id: id(), isThread: () => true, parentId: channel.id });
+  await handleMessageXp(post(blocked));
+  await reply(thread(blocked));
+  assert.equal(await xp(), 0);
+  await handleMessageXp(post(thread(chat)));
+  await reply(chat);
+  assert.equal(await xp(), 32);
+  await handleMessageXp(message);
+  await reply(message.channel);
+  assert.equal(await xp(), 32);
+  advance(61);
+  await handleMessageXp(message);
+  await reply(message.channel);
+  assert.equal(await xp(), 45);
+  const current = getGuildConfig(guild.id);
+  await setGuildConfig(guild.id, { ...current, community: { ...current.community, activityXp: { messages: false, reactions: false } } });
+  advance(61);
+  await handleMessageXp(post(chat));
+  await reply(chat);
+  assert.equal(await xp(), 45);
+});
+
+test('web and Discord store the same per-channel values, reject foreign channels, and reset without changing defaults', async (t) => {
+  const { guild, room } = await fixture(t);
+  const chat = { id: id(), type: ChannelType.GuildText };
+  guild.channels.cache.set(chat.id, chat);
+  const parse = (data) => configFromForm(guild, new URLSearchParams({
+    module_levels: 'on', community_channelXp: JSON.stringify(data)
+  }));
+  const valid = { [room.id]: { voiceAmount: 0, voiceMinutes: 3, streamBonus: 10 }, [chat.id]: { messageAmount: 20 } };
+  const saved = await setGuildConfig(guild.id, parse(valid));
+  assert.deepEqual(saved.community.channelXp, valid);
+  assert.deepEqual(configFromForm(guild, new URLSearchParams()).community.channelXp, valid);
+  assert.deepEqual(parse({}).community.channelXp, {});
+  for (const invalid of [null, [], { [id()]: { messageAmount: 1 } }, { [chat.id]: { voiceAmount: 5 } },
+    { [room.id]: { streamBonus: 501 } }, { [room.id]: { voiceMinutes: 0 } }, { [chat.id]: { messageAmount: 1.1 } },
+    { [chat.id]: { reactionAmount: -1 } }, { [chat.id]: { voice: true } }]) {
+    assert.throws(() => parse(invalid), (e) => e.statusCode === 400);
+  }
+  const sub = buildSettingsCommand().toJSON().options.find((o) => o.name === 'csatorna-xp');
+  assert.ok(sub.options[0].channel_types.includes(ChannelType.GuildVoice));
+  const run = (channel, changes = {}) => {
+    const get = (k) => changes[k] ?? null;
+    return handleLevelSettings({ guild, user: { id: guild.ownerId }, reply: (o) => o.content,
+      options: { getSubcommand: () => 'csatorna-xp', getChannel: () => channel, getInteger: get, getBoolean: get } });
+  };
+  assert.match(await run(chat, { 'hang-xp': 4 }), /csak hangcsatornához/);
+  assert.match(await run(room, { 'hang-xp': 17 }), /17 XP/);
+  assert.match(await run(room), /3 perc/);
+  assert.deepEqual(getGuildConfig(guild.id).community.channelXp[room.id], { ...valid[room.id], voiceAmount: 17 });
+  await run(room, { torles: true });
+  assert.deepEqual(getGuildConfig(guild.id).community.channelXp, { [chat.id]: valid[chat.id] });
+  assert.equal(getGuildConfig(guild.id).community.xpMin, 10);
+});
+
+test('voice moves never transfer partial time into a more valuable room, and a disabled room earns nothing', async (t) => {
+  const { guild, a, b, room, tick, xp } = await fixture(t, { voice: true, voiceMinutes: 1, streamBonus: 4 });
+  const premium = { ...room, id: id() }, off = { ...room, id: id() };
+  const channelXp = { [premium.id]: { voiceAmount: 20, voiceMinutes: 1, streamBonus: 6 }, [off.id]: { voiceAmount: 0, streamBonus: 0 } };
+  const cfg = getGuildConfig(guild.id);
+  await setGuildConfig(guild.id, { ...cfg, community: { ...cfg.community, channelXp } });
+  a.streaming = true;
+  await tick();
+  a.channel = b.channel = premium;
+  await tick(50);
+  await tick(10);
+  assert.equal(await xp(), 0);
+  a.channel = b.channel = off;
+  await tick(30);
+  await tick(60);
+  assert.equal(await xp(), 0);
+  a.channel = b.channel = room;
+  await tick();
+  // Moving after ten seconds flushes the segment before the 30-second periodic checkpoint.
+  a.channel = b.channel = premium;
+  await tick(10);
+  assert.equal(await xp(), 14);
+  a.channel = b.channel = off;
+  await tick(20);
+  assert.equal(await xp(), 40);
+  assert.equal(await xp(b), 30);
+});
+
 test('Postgres upgrade keeps legacy XP, checkpoints partial time, and deduplicates reactions and overlapping workers', async (t) => {
   const db = new PGlite();
   t.after(() => db.close());
@@ -210,4 +308,15 @@ test('Postgres upgrade keeps legacy XP, checkpoints partial time, and deduplicat
   assert.deepEqual(await second.stats('g','a'), { total: 818, voice: 10, stream: 5, reaction: 3, message: 800 });
   assert.equal((await second.stats('other','a')).total, 0);
   assert.deepEqual(await first.leaderboard('g',10), [{ userId: 'a', xp: 818 }]);
+  const custom = { ...rules, voiceBucket: 'room-1', voiceAmount: 50, streamBonus: 7 };
+  await first.voice('g','b',0,40000,true,rules);
+  await second.voice('g','b',20000,60000,true,custom);
+  await first.voice('g','b',60000,90000,true,custom);
+  assert.equal((await first.stats('g','b')).total, 0);
+  assert.deepEqual(await second.voice('g','b',90000,110000,true,rules), { xp: 15, gain: 15, bonus: 5 });
+  await Promise.all([first,second].map((s) => s.voice('g','b',110000,120000,true,custom)));
+  assert.deepEqual(await first.stats('g','b'), { total: 72, voice: 60, stream: 12, reaction: 0, message: 0 });
+  const streamOnly = { ...custom, voiceBucket: 'room-2', voiceAmount: 0, voiceMinutes: 2 };
+  await first.voice('g','b',120000,180000,true,streamOnly);
+  assert.deepEqual(await second.voice('g','b',180000,240000,true,streamOnly), { xp: 79, gain: 7, bonus: 7 });
 });
