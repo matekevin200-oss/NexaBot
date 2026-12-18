@@ -395,6 +395,18 @@ async function refreshBoard(guild, weekStart = weekStartFor()) {
   try { await ensureBoard(guild, weekStart); }
   catch (error) { await recordError(error, { command: 'belv_activity_board', guildId: guild.id }).catch(() => null); }
 }
+async function pendingWeeks(guildId, currentStart) {
+  // UNION already deduplicates dates. Order by the date before rendering it as text.
+  return (await query(`SELECT s.week_start::text AS week_start FROM (
+    SELECT week_start FROM nexabot_belv_activity_reports WHERE guild_id=$1
+    UNION SELECT date_trunc('week',started_at AT TIME ZONE 'Europe/Budapest')::date
+      FROM nexabot_belv_activity_shifts WHERE guild_id=$1
+    UNION SELECT week_start FROM nexabot_belv_activity_adjustments WHERE guild_id=$1
+  ) s WHERE s.week_start < $2::date AND NOT EXISTS (
+    SELECT 1 FROM nexabot_belv_activity_summaries a WHERE a.guild_id=$1 AND a.week_start=s.week_start
+      AND a.kind='final' AND a.message_id IS NOT NULL
+  ) ORDER BY s.week_start LIMIT 10`, [guildId,currentStart])).rows;
+}
 async function runScheduled(client) {
   const guild = client.guilds.cache.get(BELV_GUILD_ID);
   if (!guild || !(await getConfig(guild.id))) return;
@@ -403,7 +415,7 @@ async function runScheduled(client) {
   if (local.weekday === 'Sun' && Number(local.hour) >= 20) await publishSnapshot(guild, currentStart, 'preview');
   if (local.weekday === 'Mon') {
     const previousStart = addDays(currentStart, -7);
-    const unsummarized = (await query('SELECT DISTINCT s.week_start::text AS week_start FROM (SELECT week_start FROM nexabot_belv_activity_reports WHERE guild_id=$1 UNION SELECT date_trunc(\'week\',started_at AT TIME ZONE \'Europe/Budapest\')::date AS week_start FROM nexabot_belv_activity_shifts WHERE guild_id=$1 UNION SELECT week_start FROM nexabot_belv_activity_adjustments WHERE guild_id=$1 UNION SELECT $2::date AS week_start) s LEFT JOIN nexabot_belv_activity_summaries a ON a.guild_id=$1 AND a.week_start=s.week_start AND a.kind=\'final\' AND a.message_id IS NOT NULL WHERE s.week_start < $2::date ORDER BY s.week_start LIMIT 10', [guild.id, currentStart])).rows;
+    const unsummarized = await pendingWeeks(guild.id, currentStart);
     const candidates = new Set([previousStart, ...unsummarized.map((row) => String(row.week_start))]);
     for (const weekStart of [...candidates].sort()) await publishSnapshot(guild, weekStart, 'final');
   }
@@ -637,6 +649,6 @@ async function handleModal(interaction) {
 }
 module.exports = {
   BELV_GUILD_ID, CATEGORY_NAME, CHANNELS, buildCommands, syncGuildCommands, removeCommands,
-  ensureSchema, startJobs, handleCommand, handleButton, handleModal, weekStartFor,
+  ensureSchema, pendingWeeks, startJobs, handleCommand, handleButton, handleModal, weekStartFor,
   statsFor, summaryEmbeds, setup, isLeader, isRosterMember
 };

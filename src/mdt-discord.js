@@ -1,5 +1,6 @@
 const crypto = require('node:crypto');
 const {requireFaction}=require('./mdt-factions');
+const {BELV_GUILD_ID}=require('./constants');
 const {webUrl}=require('./mdt-network-auth');
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, PermissionFlagsBits } = require('discord.js');
 const { dbQuery, getBotOwnerId, isBotOwner, isPersistentStore } = require('./config');
@@ -75,6 +76,14 @@ async function syncMdtDiscord(guild, actorId) {
     const channels = new Set([settings.defaultChannelId, ...Object.values(settings.channelIds || {}), ...Object.values(settings.discordChannelIds || {}), ...(settings.exposeDocumentTemplates?allDocumentTypes(guild).map((type)=>findDocumentChannel(guild,type)?.id):[])].filter((id) => id && id !== settings.reviewChannelId && (!settings.networkEnabled||(settings.managedChannelIds||[]).includes(id))));
     const targets = settings.enabled ? [...(settings.members || []).map((entry) => ({ id: entry.discordId, type: 1 })), ...(settings.staffRoleId ? [{ id: settings.staffRoleId, type: 0 }] : [])] : [];
     const desired = new Map();
+    const missingChannels=new Set(), missingTargets=new Set();
+    const readyChannel=async id=>{
+      if (!textChannel(guild,id)) {
+        missingChannels.add(id);
+        return null;
+      }
+      return writable({guild},id);
+    };
     for (const id of channels) {
       const readers = [...targets];
       if (settings.enabled && id === settings.discordChannelIds?.hub) readers.push({ id: getBotOwnerId(), type: 1 });
@@ -110,32 +119,61 @@ async function syncMdtDiscord(guild, actorId) {
       await saveState(guild.id, state);
     }
     for (const wanted of desired.values()) {
+      if (missingChannels.has(wanted.channelId) || missingTargets.has(wanted.targetId)) continue;
+      const channel = await readyChannel(wanted.channelId);
+      if (!channel) continue;
+      const current = channel.permissionOverwrites.cache?.get(wanted.targetId);
+      const changes = Object.fromEntries(Object.entries(wanted.permissions).filter(([key, value]) => permissionValue(current, key) !== value));
+      if (Object.keys(changes).length && !(wanted.type===0?guild.roles:guild.members).cache.has(wanted.targetId)) {
+        // Never create a grant for a missing role or a user outside this guild.
+        const manager=wanted.type===0?guild.roles:guild.members;
+        const target=await manager.fetch(wanted.targetId).catch(error=>{
+          if ([10007,10011,10013].includes(Number(error.code))) return null;
+          throw error;
+        });
+        if (!target) { missingTargets.add(wanted.targetId); continue; }
+      }
       await heartbeat();
-      const channel = await writable({ guild }, wanted.channelId);
       let entry = state.overwrites.find((item) => item.channelId === wanted.channelId && item.targetId === wanted.targetId);
       if (!entry) {
         entry = { channelId: wanted.channelId, targetId: wanted.targetId, type: wanted.type, before: {} };
         state.overwrites.push(entry);
       }
-      const current = channel.permissionOverwrites.cache?.get(wanted.targetId);
-      for (const key of Object.keys(wanted.permissions)) if (!(key in entry.before)) entry.before[key] = permissionValue(current, key);
-      await saveState(guild.id, state);
-      const changes = Object.fromEntries(Object.entries(wanted.permissions).filter(([key, value]) => permissionValue(current, key) !== value));
-      if (Object.keys(changes).length) await channel.permissionOverwrites.edit(wanted.targetId, changes, { type: wanted.type, reason: 'NEXA MDT: felvett tag / állomány célzott hozzáférése' });
+      const unseen=Object.keys(wanted.permissions).filter(key=>!(key in entry.before));
+      for (const key of unseen) entry.before[key]=permissionValue(current,key);
+      if (unseen.length) await saveState(guild.id,state);
+      if (Object.keys(changes).length) {
+        try {
+          await channel.permissionOverwrites.edit(wanted.targetId, changes, { type: wanted.type, reason: 'NEXA MDT: felvett tag / állomány célzott hozzáférése' });
+        } catch (error) {
+          if (![10007,10009,10011,10013].includes(Number(error.code))) throw error;
+          // A target can disappear between the membership check and Discord's PUT.
+          missingTargets.add(wanted.targetId);
+          for (const key of unseen) delete entry.before[key];
+          if (!Object.keys(entry.before).length) state.overwrites=state.overwrites.filter(item=>item!==entry);
+          await saveState(guild.id,state);
+        }
+      }
     }
     if (settings.enabled) for (const [key, payload] of [['hub', hubPayload(guild, settings)], ['help', helpPayload(guild)]]) {
       await heartbeat();
       const channelId = settings.discordChannelIds?.[key];
       if (!channelId){if(settings.networkEnabled)continue;throw new MdtError(409, 'Előbb hozd létre a hiányzó MDT-szobákat: központ és útmutató.');}
-      const channel = await writable({ guild }, channelId), previousId = state.messages[key];
+      const channel = await readyChannel(channelId), previousId = state.messages[key];
+      if (!channel) continue;
       const previous = previousId ? await channel.messages.fetch(previousId).catch((error) => { if (error.code === 10008) return null; throw error; }) : null;
       const own = previous?.author?.id === bot.id && previous.embeds?.some((embed) => [MARKER,markerFor(guild)].includes(embed.footer?.text));
       const nonce = crypto.createHash('sha256').update(`MDT:${key}:${guild.id}:${channel.id}:${previousId||'new'}`).digest('hex').slice(0,24);
       const message = own ? await previous.edit(payload) : await channel.send({ ...payload, nonce, enforceNonce: true });
       state.messages[key] = message.id;await saveState(guild.id, state);
     }
-    await recordAudit('mdt_discord_refresh', { guildId: guild.id, actorId, metadata: { readers: targets.length, channels: channels.size } });
-    return { readers: targets.length, channels: channels.size };
+    const summary={readers:targets.filter(t=>!missingTargets.has(t.id)).length,
+      channels:[...channels].filter(id=>!missingChannels.has(id)).length,
+      missingChannels:missingChannels.size,missingTargets:missingTargets.size};
+    const warning=missingChannels.size || missingTargets.size
+      ? `Az MDT részben frissült. Hiányzó csatornák száma: ${missingChannels.size}. Nem elérhető tagok vagy rangok száma: ${missingTargets.size}. Ellenőrizd az MDT beállításait.` : null;
+    await recordAudit(warning?'mdt_discord_partial':'mdt_discord_refresh', { guildId: guild.id, actorId, metadata: summary });
+    return {...summary,warning};
   } catch (error) {
     await recordError(error, { command: 'mdt_discord_refresh', guildId: guild.id, userId: actorId }).catch(() => {});
     throw new MdtError(error.status || 503, `${error.status ? error.message : 'A Discord MDT-frissítés megszakadt. Ellenőrizd a bot csatornajogait.'} A hozzáféréslista mentve maradt; a Discord-frissítés megismételhető.`);

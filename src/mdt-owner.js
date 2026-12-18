@@ -27,6 +27,14 @@ async function mdtOwnerPage(client, session, guildId, { layout, escapeHtml: esca
   if (settings.scopeGuildId && settings.scopeGuildId !== guild.id) throw new MdtError(403, 'Az MDT kizárólag a kiválasztott frakció Discord-szerverén kezelhető.');
   const action = `/owner/mdt/${escape(guild.id)}`, csrf = `<input type="hidden" name="csrf" value="${escape(session.csrf)}"><input type="hidden" name="mdt_version" value="${settings.version}">`;
   const channels = [...guild.channels.cache.values()].filter((channel) => channel.isTextBased?.() && !channel.isThread?.());
+  const missing=[...new Set([settings.defaultChannelId,settings.reviewChannelId,...Object.values(settings.channelIds||{}),
+    ...Object.values(settings.discordChannelIds||{})].filter(id=>id && !channels.some(ch=>ch.id===id)))];
+  if (missing.length) content+=`<p class="notice" role="alert">Ezek a beállított MDT-csatornák nem érhetők el. Ellenőrizd a csatornaválasztást.
+    ${missing.map(id=>'<code>'+escape(id)+'</code>').join(', ')}</p>`;
+  if (session.mdtNotice?.guildId===guild.id) {
+    content+='<p class="notice" role="status">'+escape(session.mdtNotice.message)+'</p>';
+    delete session.mdtNotice;
+  }
   const select = (name, value, optional = false) => `<select name="${escape(name)}">${optional ? '<option value="">Alapcsatorna használata</option>' : '<option value="">Válassz csatornát</option>'}${channels.map((channel) => `<option value="${escape(channel.id)}"${value === channel.id ? ' selected' : ''}>#${escape(channel.name)}</option>`).join('')}</select>`;
   const roles = [...(guild.roles.cache?.values() || [])].filter((role) => role.id !== guild.id);
   const roleSelect = `<select name="staff_role"><option value="">Állományi rang kiválasztása</option>${roles.map((role) => `<option value="${escape(role.id)}"${settings.staffRoleId === role.id ? ' selected' : ''}>${escape(role.name)}</option>`).join('')}</select>`;
@@ -46,12 +54,12 @@ async function saveMdtOwnerForm(guild, actorId, form) {
   if(form.has('mdt_version')&&Number(form.get('mdt_version'))!==current.version)throw new MdtError(409,'Az MDT-beállításokat időközben frissítették. Frissítsd az oldalt.');
   if (['member-add', 'member-remove'].includes(operation)) {
     const settings = await updateMdtMember(guild, actorId, { discordId: form.get('discord_id'), robloxIds: form.get('member_roblox_ids') }, operation === 'member-remove');
-    await syncMdtDiscord(guild, actorId);return { settings };
+    const {warning}=await syncMdtDiscord(guild, actorId);return { settings,warning };
   }
   if (operation === 'discord-refresh') return syncMdtDiscord(guild, actorId);
   const input = { ...current, ...(form.has('mdt_version') ? { disabledTypes:TYPES.filter(type=>!form.has('type_'+type.key)).map(type=>type.key),approvalTypes:TYPES.filter(type=>form.has('approval_'+type.key)).map(type=>type.key),allowSelfReview:form.has('self_review'),pageSize:form.get('page_size'),sessionMinutes:form.get('session_minutes'),codeMinutes:form.get('code_minutes') } : {}), enabled: form.get('enabled') === 'on', robloxIds: form.get('roblox_ids'), staffRoleId: form.get('staff_role'), defaultChannelId: form.get('default_channel'), reviewChannelId: form.get('review_channel'), channelIds: Object.fromEntries(TYPES.map((type) => [type.key, form.get(`channel_${type.key}`)])) };
   const result = operation === 'provision' ? await provisionMdtOwnerChannels(guild, actorId, input) : { settings: await saveMdtOwnerConfig(guild, actorId, input) };
-  if (result.settings.discordChannelIds?.hub || operation === 'provision') await syncMdtDiscord(guild, actorId);
+  if (result.settings.discordChannelIds?.hub || operation === 'provision') result.warning=(await syncMdtDiscord(guild, actorId)).warning;
   return result;
 }
 async function buildMdtClientScript(guildId, actorId, baseUrl) {

@@ -527,7 +527,7 @@ async function handleCommand(interaction) {
     if (!canConfigure) return ephemeralError(interaction, 'A szerver beállításához Szerver kezelése jogosultság szükséges.');
 
     const config = getGuildConfig(interaction.guildId);
-    const subcommand = interaction.options.getSubcommand();
+    const subcommand = interaction.options.getSubcommand(false) || 'attekintes';
     if (subcommand === 'szintek' || subcommand === 'szint-rang') {
       return require('./level-rewards').handleLevelSettings(interaction);
     }

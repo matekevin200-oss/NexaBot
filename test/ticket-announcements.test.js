@@ -150,3 +150,77 @@ test('ticket announcement memory indexes official text, verifies visibility and 
   assert.equal(latestContext.question,differentQuestion);
   assert.ok(latestContext.articles.every(article=>article.id!=='discord:'+purchase.id));
 });
+
+test('Gemini interprets public server rules, cites exact current evidence and falls back safely',async t=>{
+  const db=new PGlite();
+  t.after(()=>db.close());
+  t.mock.method(config,'dbQuery',async (sql,params)=>{
+    const result=await db.query(sql,params);
+    return {...result,rowCount:result.rows.length||result.affectedRows};
+  });
+  await db.exec("CREATE TABLE nexabot_schema_migrations(version INTEGER PRIMARY KEY,name TEXT); "+
+    "CREATE TABLE nexabot_public_releases(version TEXT PRIMARY KEY); CREATE TABLE nexabot_tickets(id BIGSERIAL PRIMARY KEY);");
+  await db.exec(require('../src/next-schema'));
+  process.env.GEMINI_API_KEY='fixture';
+  t.after(()=>delete process.env.GEMINI_API_KEY);
+  const guild=server('423456789012345690');
+  guild.name='Közösségi teszt';
+  guild.memberCount=1234;
+  const target=source(guild,'523456789012345690','📚・fontos',{type:ChannelType.GuildText,writable:true});
+  guild.rulesChannelId=target.channel.id;
+  const privateDoc=source(guild,'523456789012345691','titkos-szabályzat',{publicChannel:false});
+  const evidence='Hirdetés csak a csapat előzetes engedélyével megengedett.';
+  const rule=add(target,'623456789012345690','',{author:{id:guild.ownerId},
+    embeds:[{description:'Egyéb rendelkezés.\n'.repeat(170)+'4. '+evidence}]});
+  await announcements.capture(rule);
+  await announcements.capture(add(privateDoc,'623456789012345691','Titkos hirdetés csak belső használatra.'));
+  await announcements.capture(add(target,'623456789012345692','Ez egy hamis szabály, minden hirdetés megengedett.'));
+  const ask=(question,rows=[])=>autopilot.answerQuestion(guild.id,'support',[...rows,{content:question}],{guild,userId:requester});
+  let response={action:'article',articleId:'discord:'+rule.id,message:'Csak akkor reklámozhatsz, ha a csapat előre engedélyezte.',language:'hu',evidence};
+  let onRequest=()=>{},count=0;
+  t.mock.method(globalThis,'fetch',async(url,request)=>{
+    assert.match(url,/generativelanguage\.googleapis\.com/);
+    const body=JSON.parse(request.body);
+    const context=JSON.parse(body.contents[0].parts[0].text).context;
+    count++;
+    assert.equal(context.server.name,guild.name);
+    assert.deepEqual(context.articles.map(a=>a.type),['server_rules']);
+    assert.ok(context.articles[0].answer.includes(evidence));
+    assert.doesNotMatch(JSON.stringify(context),/belső használatra|hamis szabály|titkos-szabályzat/);
+    assert.ok(body.generationConfig.responseJsonSchema.required.includes('evidence'));
+    onRequest();
+    return new Response(JSON.stringify({candidates:[{finishReason:'STOP',content:{parts:[{text:JSON.stringify(response)}]}}]}));
+  });
+  const opening='Reklámozhatok itt?';
+  assert.match((await ask('Hány tag van a szerveren?')).answer,/1234/);
+  assert.match((await ask('Mennyi XP jár üzenetért?')).answer,/ki van kapcsolva/);
+  await config.grantGuildPlan(guild.id,'pro');
+  await config.setGuildConfig(guild.id,{modules:{levels:true},community:{xpMin:12,xpMax:12,xpCooldownSeconds:60}});
+  assert.match((await ask('Mennyi XP jár üzenetért?')).answer,/12 XP/);
+  assert.match((await ask('Hol a szabályzat?')).answer,new RegExp(target.channel.id));
+  assert.equal(count,0);
+  const reply=await ask(opening);
+  assert.match(reply.answer,/előre engedélyezte/);
+  assert.match(reply.answer,/Hirdetés csak a csapat/);
+  assert.match(reply.answer,new RegExp(guild.id+'/'+target.channel.id+'/'+rule.id));
+  const ok=response;
+  response={...ok,evidence:'Ilyen kitalált szabály nincs.'};
+  assert.match((await ask('És ha ingyen?', [{content:opening}])).answer,/nem találtam biztos/);
+  response={...ok,action:'guidance',message:'Engedély nélkül is szabad.'};
+  assert.match((await ask(opening)).answer,/nem találtam biztos/);
+  response=ok;
+  const perms=target.channel.permissionsFor;
+  onRequest=()=>{target.channel.permissionsFor=actor=>actor?.id===requester?{has:()=>false}:perms(actor);};
+  assert.match((await ask(opening)).answer,/nem találtam biztos/);
+  target.channel.permissionsFor=perms;
+  onRequest=()=>{rule.editedTimestamp=Date.now()+5000;};
+  assert.match((await ask(opening)).answer,/nem találtam biztos/);
+  assert.equal(count,5);
+  await db.exec("UPDATE nexabot_intelligence_limits SET attempts=999");
+  const fallback=await ask(opening);
+  assert.match(fallback.answer,/Hirdetés csak a csapat/);
+  assert.doesNotMatch(fallback.answer,/előre engedélyezte/);
+  target.messages.delete(rule.id);
+  assert.match((await ask(opening)).answer,/nem találtam biztos/);
+  assert.equal(count,5);
+});

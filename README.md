@@ -18,6 +18,20 @@ BELV dokumentum-jóváhagyásnál add meg a szerveren a `BELV_APPROVAL_ROLE_ID` 
 
 A fő tulajdonos az **Owner Center → Szerverek** vagy a **Szervertagság** oldalon választhatja ki a szervert. A **NEXA kiléptetése** gomb megmutatja a szerver nevét és azonosítóját. A **Mégse** megszakítja a műveletet, az **Igen, lépjen ki** azonnal kilépteti a botot. A beállítások és a megszerzett XP megmaradnak. A bot újra meghívható.
 
+## Havi szerverösszesítő
+
+A **Statisztikák** oldalon a folyó hónap üzenetszáma, belépései, távozásai, legaktívabb napja, új ticketjei és a rögzített első ügyintézői válaszok mediánja látható. A programajánló az utolsó 28 lezárt UTC-nap üzeneteit hasonlítja össze a hét napjai szerint. Legalább hét megfigyelt nap, egyértelmű csúcs és a legaktívabb hétköznapon legalább két külön megfigyelés kell az ajánláshoz.
+
+A NEXA minden hónap első napján budapesti idő szerint 9 órától küldi az előző UTC-hónap összesítőjét a szerver aktuális Discord-tulajdonosának. Az első jelentés az aktiválás hónapjának lezárása után esedékes. A számok a rögzített eseményeket mutatják, kimaradás esetén hiányosak lehetnek. Az üzenet kizárólag összesített adatokat tartalmaz. A tulajdonos a Statisztikák oldalon kikapcsolhatja a saját havi üzenetét.
+
+A küldést a bot PostgreSQL-ben követi szerverenként és hónaponként. Tiltott privát üzenet esetén a jelentés a webes felületen érhető el. Bizonytalan kézbesítés után a bot nem ismétli meg automatikusan a küldést. Egyértelmű sebességkorlátozás után legfeljebb két újrapróbálkozás történik.
+
+## NEXA AI a ticketekben
+
+A támogatási és egyéb ticketekben az AI a kérdező számára is olvasható hivatalos Discord-kiírásokat, a szabályzati csatornát és a jóváhagyott tudásbázist használja. A botnak a forráscsatornában szüksége van a csatorna megtekintésére és az üzenetelőzmények olvasására. A szabályokat érdemes szövegként vagy beágyazott üzenetben közzétenni. A képek és a csatolt PDF-ek tartalmát a kereső nem olvassa.
+
+Szabályértelmezésnél a bot ellenőrzi az idézetet, és Discord-forrás esetén az eredeti bejegyzésre hivatkozik. Bizonytalan esetben az **Emberi ügyintéző** gombbal kérhetsz segítséget. A ticketekhez tartozó AI engedélyezése és az emberi átvétel feltételei változatlanok.
+
 ## XP tevékenységenként
 
 A **Szintek és jutalmak** oldalon vagy a `/beallitas szintek` paranccsal az egész szerverre egységesen állíthatod be a jutalmakat.
