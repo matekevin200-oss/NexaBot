@@ -91,6 +91,10 @@ test('owner access survives login, refuses other viewers and keeps management be
   }
   const viewer = await login(primary);
   const admin = await login(delegate);
+  const levelPath = '/dashboard/guild/' + guilds[0].id + '/level';
+  assert.equal((await get(levelPath)).headers.get('location'), '/login?returnTo=' + encodeURIComponent(levelPath));
+  assert.equal((await get(levelPath, admin)).status, 404);
+  assert.equal((await get(levelPath, viewer)).headers.get('location'), levelPath.replace('/level', '/control#channel-xp'));
   assert.equal((await get('/owner/access', viewer)).headers.get('location'), page);
   for (const cookie of [admin, await login(outsider)]) {
     const response = await get(page, cookie);

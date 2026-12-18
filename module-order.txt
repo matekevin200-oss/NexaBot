@@ -26,6 +26,7 @@ src/chronoguard.js
 src/command-localizations.js
 src/level-rewards.js
 src/xp-rules.js
+src/channel-xp-web.js
 src/xp-store.js
 src/voice-xp.js
 src/community.js

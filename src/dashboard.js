@@ -8,7 +8,8 @@ const { dashboardTheme } = require('./dashboard-theme');
 const { ticketOptionsFromForm,ticketAdvancedFields,BASE_TICKET_TYPES } = require('./workflow-ui');
 const { ticketOptions } = require('./workflow-options');
 const { rewardRoleIssue, canManageRewards, canAssignReward, rewardSettingsIssue } = require('./level-rewards');
-const { limits: activityLimits } = require('./xp-rules');
+const { limits: activityLimits, channelLimits, channelTypes } = require('./xp-rules');
+const { channelXpFields, wireChannelXp, channelXpFromForm } = require('./channel-xp-web');
 const {
   getGuildConfig,
   setGuildConfig,
@@ -307,6 +308,7 @@ function wireBtkSearch(){
 function wireLevelRewards(form){
   const root=qs('[data-level-rewards]',form);
   if(!root)return;
+  (${wireChannelXp.toString()})(form);
   const hu=document.documentElement.lang==='hu';
   const sources=qs('[data-xp-sources]',form);
   if(sources){
@@ -1302,7 +1304,7 @@ html body.nexa-v153 .home-feature:nth-child(3n){border-top:2px solid #54aecf}
 <a href="/terms?lang=${pageLanguage}">${pageLanguage === 'en' ? 'Terms' : 'Feltételek'}</a>
 <a href="https://discord.gg/6fjQFAVqNz" target="_blank" rel="noopener noreferrer">NEXA Support</a>
 <a href="${PARTNER_DISCORD_URL}" target="_blank" rel="noopener noreferrer">${pageLanguage === 'en' ? 'Partner server: Gaming Community' : 'Társszerver: Gaming Community'}</a>
-</nav></footer>` : ''}`}<dialog id="n5-palette"><div class="n5-tools"><h2>${pageLanguage==='en'?'Find anything':'Keresés'}</h2><button type="button" class="btn secondary" data-n5-search-close>×</button></div><input type="search" aria-label="Search"><div class="n5-search-results" data-search-results></div></dialog><script src="/assets/nexa-dashboard.js?v=activity-xp" defer></script><script src="/assets/nexa-next.js" defer></script><style id="nexa-final-design">
+</nav></footer>` : ''}`}<dialog id="n5-palette"><div class="n5-tools"><h2>${pageLanguage==='en'?'Find anything':'Keresés'}</h2><button type="button" class="btn secondary" data-n5-search-close>×</button></div><input type="search" aria-label="Search"><div class="n5-search-results" data-search-results></div></dialog><script src="/assets/nexa-dashboard.js?v=channel-xp" defer></script><script src="/assets/nexa-next.js" defer></script><style id="nexa-final-design">
 /* NEXA NIGHTSHIFT — full product redesign */
 :root{--bg:#080b18;--panel:#0d1325;--card:#111a30;--card2:#17223b;--line:#293754;--text:#f4f6ff;--muted:#a3afca;--primary:#927cff;--accent:#70d5e8;--shadow:0 24px 70px #02040db3;color-scheme:dark}
 html{scroll-behavior:smooth;scrollbar-color:#58648a #090d1b}
@@ -4142,7 +4144,7 @@ function localizeControlCenterHtml(html, language = 'en') {
 function levelVersion(config) {
   const { rewardRoles, xpMin, xpMax, xpCooldownSeconds, announceLevelUps } = config.community;
   return crypto.createHash('sha256').update(JSON.stringify([
-    rewardRoles, xpMin, xpMax, xpCooldownSeconds, announceLevelUps, config.community.activityXp,
+    rewardRoles, xpMin, xpMax, xpCooldownSeconds, announceLevelUps, config.community.activityXp, config.community.channelXp,
     config.modules.levels, config.channels.levels, config.messages.levelUp
   ])).digest('hex').slice(0, 20);
 }
@@ -4211,6 +4213,7 @@ function levelSettingsSection(guild, config, actor, en) {
       ${check('community_announceLevelUps', t('Szintlépések bejelentése','Announce level-ups'), announceLevelUps)}
     </div>
     ${activityXpFields(config.community, en)}
+    ${channelXpFields(guild, config, en, escapeHtml, orderedChannelSections)}
     <div class="field-grid">
       ${selectField('channel_levels','Szintlépési értesítések',channelOptions(guild,config.channels.levels),'Ha nincs kiválasztva, az aktuális csatornába ír.')}
       <div><label for="message_levelUp">Szintlépési szöveg</label><textarea id="message_levelUp" name="message_levelUp" maxlength="500">${escapeHtml(config.messages.levelUp)}</textarea><div class="help">{tag} · {username} · {level} · {server} · {xp} · {role} · {source} · {gain}</div></div>
@@ -4351,6 +4354,18 @@ body.nexa-v153.nexa-settings-page .workspace-content .guild-console .settings>se
 .guild-console #community .xp-inputs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,104px),1fr));align-items:end;gap:12px;margin:12px 0}
 .guild-console #community .xp-inputs>div{min-width:0}
 .guild-console #community .xp-voice{grid-column:1/-1}
+.guild-console #channel-xp{margin:18px 0;padding:16px;border:1px solid #3b5178;border-radius:12px;background:#0d182d;scroll-margin-block:90px}
+.guild-console #channel-xp h3{margin:0 0 8px}
+.guild-console #channel-xp .help{margin:5px 0;line-height:1.55}
+.guild-console #channel-xp .xp-picker{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;margin:14px 0 8px}
+.guild-console #channel-xp .xp-row-title,.guild-console #channel-xp .xp-row-title>div{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.guild-console #channel-xp .xp-row-title strong{overflow-wrap:anywhere;color:#c4d9fe}
+.guild-console #channel-xp .xp-source{margin-top:12px;background:#14233d}
+.guild-console #channel-xp .xp-inputs label{min-width:0;margin:0}
+.guild-console #channel-xp .xp-inputs input{display:block;width:100%;margin-top:6px}
+.guild-console #channel-xp .xp-inputs input::placeholder{color:#93a9c7;opacity:1}
+.guild-console #channel-xp output{display:block;color:#9be0d1;line-height:1.55;font-size:13px}
+@media(max-width:600px){.guild-console #channel-xp{padding:10px}.guild-console #channel-xp .xp-picker{grid-template-columns:minmax(0,1fr)}.guild-console #channel-xp .xp-inputs{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .guild-console #community .xp-voice output{display:block;color:#9be0d1;background:#102936;font-size:14px;font-weight:600;line-height:1.5;padding:10px 12px;border-radius:7px;margin-top:12px}
 @media(min-width:1000px){.guild-console #community .field-grid>div:has(#message_levelUp){grid-column:span 2}}
 .guild-console #community [data-reward-add]{scroll-margin-block:90px}
@@ -4589,6 +4604,9 @@ function configFromForm(guild, form, actor = null) {
   };
   const advancedTickets=ticketOptionsFromForm(form,current.tickets,id=>validRoleId(guild,id));
   const activityXp = { ...current.community.activityXp };
+  let channelXp;
+  try { channelXp = channelXpFromForm(form, guild, current.community.channelXp); }
+  catch (error) { throw validationFailure(error.message, 'channel-xp'); }
   if (form.has('activityXpPresent')) {
     for (const key of ['messages','voice','ignoreMuted','reactions']) activityXp[key] = form.has('community_' + key);
     for (const [key, range] of Object.entries(activityLimits)) activityXp[key] = xpSetting(key, ...range);
@@ -4712,6 +4730,7 @@ function configFromForm(guild, form, actor = null) {
       xpMin: xpSetting('xpMin', 1, 50),
       xpMax: xpSetting('xpMax', 1, 100),
       activityXp,
+      channelXp,
       announceLevelUps: form.has('levelVersion') ? form.has('community_announceLevelUps') : current.community.announceLevelUps,
       starboardThreshold: form.get('community_starboardThreshold'),
       selfRoles: form.getAll('role_selfRoles').map((id) => validRoleId(guild, id)).filter(Boolean),
@@ -5211,7 +5230,7 @@ async function handleRequest(client, request, response, healthProvider = null, o
     if(mdtFlow&&!/^[a-zA-Z0-9_-]{32}$/.test(mdtFlow))return sendJson(response,400,{error:'Érvénytelen MDT-belépési folyamat.'});
     for(const[key,value]of oauthStates)if((typeof value==='object'?value.expiresAt:value)<Date.now())oauthStates.delete(key);
     const returnTo=url.searchParams.get('returnTo')||'';
-    const safeReturnTo = returnTo===power.PATH ? power.PATH : hamburgReturnTo(returnTo) || (/^(?:\/owner\?view=access|\/dashboard\/guild\/\d{16,22}\/music|\/helpdesk(?:\/\d{16,22}(?:\/\d{1,19})?)?|\/case\/\d{16,22}\/\d{1,19}|\/network\/events\/[a-f0-9]{16})$/.test(returnTo) ? returnTo : null);
+    const safeReturnTo = returnTo===power.PATH ? power.PATH : hamburgReturnTo(returnTo) || (/^(?:\/owner\?view=access|\/dashboard\/guild\/\d{16,22}\/(?:music|level)|\/helpdesk(?:\/\d{16,22}(?:\/\d{1,19})?)?|\/case\/\d{16,22}\/\d{1,19}|\/network\/events\/[a-f0-9]{16})$/.test(returnTo) ? returnTo : null);
     oauthStates.set(state, {expiresAt:Date.now() + 10 * 60 * 1000,mdtFlow:mdtFlow||null,returnTo:safeReturnTo});
     const authorize = new URL('https://discord.com/oauth2/authorize');
     authorize.search = new URLSearchParams({
@@ -5260,7 +5279,7 @@ async function handleRequest(client, request, response, healthProvider = null, o
         (url.pathname === '/owner' && url.searchParams.get('view') === 'access'))) {
       return redirect(response, '/login?returnTo=' + encodeURIComponent('/owner?view=access'));
     }
-    const destination = /^\/dashboard\/guild\/\d{16,22}\/music$/.test(url.pathname)
+    const destination = /^\/dashboard\/guild\/\d{16,22}\/(?:music|level)$/.test(url.pathname)
       ? url.pathname : hamburgReturnTo(url.pathname + url.search);
     return redirect(response, destination ? `/login?returnTo=${encodeURIComponent(destination)}` : '/login');
   }
@@ -6316,6 +6335,7 @@ async function handleRequest(client, request, response, healthProvider = null, o
     }
     if (request.method === 'GET') {
       if(!guildMatch[2])return redirect(response,`/dashboard/guild/${guild.id}/control`);
+      if (guildMatch[2] === 'level') return redirect(response, '/dashboard/guild/' + guild.id + '/control#channel-xp');
       if(guildMatch[2]==='overview')return redirect(response,`/dashboard/guild/${guild.id}/operations/overview`);
       if (guildMatch[2] && guildMatch[2] !== 'control') {
         return redirect(response, `/dashboard/guild/${guild.id}/control`);
@@ -6400,6 +6420,8 @@ function startDashboardServer(client, port, options = {}) {
 function buildSettingsCommand() {
   const xpAmount = (name, description, key) => (option) => option.setName(name).setDescription(description)
     .setMinValue(activityLimits[key][0]).setMaxValue(activityLimits[key][1]);
+  const channelAmount = (name, description, key) => (option) => option.setName(name).setDescription(description)
+    .setMinValue(channelLimits[key][0]).setMaxValue(channelLimits[key][1]);
   return new SlashCommandBuilder()
     .setName('beallitas')
     .setDescription('A NEXA szerverenkénti beállítása Discordból.')
@@ -6421,6 +6443,16 @@ function buildSettingsCommand() {
       .addBooleanOption((option) => option.setName('reakciok').setDescription('Kapjon a szerző XP-t egy másik tag reakciójáért?'))
       .addIntegerOption(xpAmount('reakcio-xp', 'XP a szerzőnek üzenetenként egyszer', 'reactionAmount'))
       .addIntegerOption(xpAmount('reakcio-varakozas', 'Várakozás két reakciójutalom között másodpercben', 'reactionCooldown')))
+    .addSubcommand((subcommand) => subcommand
+      .setName('csatorna-xp')
+      .setDescription('XP csatornánként. Érték nélkül lekérdezés, 0 XP kikapcsolja az adott jutalmat.')
+      .addChannelOption((option) => option.setName('csatorna').setDescription('A beállítandó csatorna').addChannelTypes(...channelTypes).setRequired(true))
+      .addIntegerOption(channelAmount('uzenet-xp', 'Fix XP üzenetenként', 'messageAmount'))
+      .addIntegerOption(channelAmount('reakcio-xp', 'XP a kapott reakcióért', 'reactionAmount'))
+      .addIntegerOption(channelAmount('hang-xp', 'XP a hangcsatornában töltött időszakért', 'voiceAmount'))
+      .addIntegerOption(channelAmount('hang-perc', 'Egy hangcsatornás időszak hossza percben', 'voiceMinutes'))
+      .addIntegerOption(channelAmount('megosztas-xp', 'Képernyőmegosztási bónusz időszakonként', 'streamBonus'))
+      .addBooleanOption((option) => option.setName('torles').setDescription('Visszaállítás a szerver alapértékeire')))
     .addSubcommand((subcommand) => subcommand
       .setName('szint-rang')
       .setDescription('Automatikus rangjutalom hozzáadása, áthelyezése másik szintre vagy törlése.')
