@@ -1,21 +1,19 @@
 const { ChannelType, Events } = require('discord.js');
 const { getGuildConfig, moduleEnabled } = require('./config');
 const { handleVoiceXp } = require('./community');
-const { effectiveXp } = require('./xp-rules');
 const { recordError } = require('./telemetry');
 
-function eligibleMembers(guild, community) {
+function eligibleMembers(guild, rules) {
   const rooms = new Map(), eligible = new Map();
   for (const state of guild.voiceStates.cache.values()) {
     const { channel, member } = state;
     if (channel?.type !== ChannelType.GuildVoice || channel.id === guild.afkChannelId) continue;
     if (!member?.user || member.user.bot || state.deaf || state.serverDeaf || state.selfDeaf) continue;
-    if (community.activityXp.ignoreMuted && (state.mute || state.selfMute || state.serverMute)) continue;
-    if (!rooms.has(channel.id)) rooms.set(channel.id, { rules: effectiveXp(community, channel.id), people: [] });
-    const { rules, people } = rooms.get(channel.id);
-    if (rules.voice) people.push({ member, channel, streaming: Boolean(state.streaming), rules });
+    if (rules.ignoreMuted && (state.mute || state.selfMute || state.serverMute)) continue;
+    if (!rooms.has(channel.id)) rooms.set(channel.id, []);
+    rooms.get(channel.id).push({ member, channel, streaming: Boolean(state.streaming), rules });
   }
-  for (const { people, rules } of rooms.values()) {
+  for (const people of rooms.values()) {
     if (people.length < rules.minMembers) continue;
     for (const person of people) eligible.set(person.member.id, person);
   }
@@ -38,17 +36,17 @@ function createVoiceTracker(award = handleVoiceXp) {
   }
 
   function refresh(guild, now = Date.now()) {
-    const { community } = getGuildConfig(guild.id);
-    if (guild.available === false || !community.activityXp.voice || !moduleEnabled(guild.id, 'levels')) {
+    const rules = getGuildConfig(guild.id).community.activityXp;
+    if (guild.available === false || !rules.voice || !moduleEnabled(guild.id, 'levels')) {
       active.delete(guild.id);
       return;
     }
-    const next = eligibleMembers(guild, community);
+    const next = eligibleMembers(guild, rules);
     for (const [id, session] of active.get(guild.id) || []) {
       const current = next.get(id);
       const unchanged = current && current.channel.id === session.channel.id && current.streaming === session.streaming
         && current.rules.voiceMinutes === session.rules.voiceMinutes && current.rules.voiceAmount === session.rules.voiceAmount
-        && current.rules.streamBonus === session.rules.streamBonus && current.rules.voiceBucket === session.rules.voiceBucket;
+        && current.rules.streamBonus === session.rules.streamBonus;
       if (unchanged && now >= session.start && now - session.start < 30000) current.start = session.start;
       else checkpoint(session, now);
     }

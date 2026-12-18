@@ -22,7 +22,7 @@ const { safeSelfRole, grantLevelRewards, rewardRoleIssue } = require('./level-re
 
 const EPHEMERAL = MessageFlags.Ephemeral;
 const xpCooldowns = new Map();
-const { xpRates, effectiveXp, xpChannelId } = require('./xp-rules');
+const { xpRates } = require('./xp-rules');
 const xpStore = require('./xp-store').createXpStore(dbQuery);
 const giveawayFallback = new Map();
 const giveawayTimers = new Map();
@@ -228,18 +228,20 @@ async function xpLeaderboard(guildId, limit = 10) {
   return xpStore.leaderboard(guildId, limit);
 }
 
+function isAiMessage(message, config) {
+  const channelId = message.channel?.isThread?.() ? message.channel.parentId : message.channel?.id ?? message.channelId;
+  return Boolean(config.channels.ai && channelId === config.channels.ai);
+}
+
 async function handleMessageXp(message) {
   if (!message.guild || message.author.bot || message.webhookId || !moduleEnabled(message.guild.id, 'levels')) return;
   const config = getGuildConfig(message.guild.id);
-  const channelId = xpChannelId(message.channel, message.channelId);
-  if (config.channels.ai && channelId === config.channels.ai) return;
-  const rules = effectiveXp(config.community, channelId);
-  if (!rules.messages) return;
+  if (!config.community.activityXp.messages || isAiMessage(message, config)) return;
   const key = xpKey(message.guild.id, message.author.id);
   const now = Date.now();
   if ((xpCooldowns.get(key) || 0) > now) return;
   xpCooldowns.set(key, now + config.community.xpCooldownSeconds * 1000);
-  const amount = crypto.randomInt(rules.xpMin, rules.xpMax + 1);
+  const amount = crypto.randomInt(config.community.xpMin, config.community.xpMax + 1);
   const result = await xpStore.message(message.guild.id, message.author.id, amount);
   await applyLevelResult(message, result, 'üzenet');
 }
@@ -258,9 +260,8 @@ async function handleReactionXp(reaction, user) {
   const member = message.member || await guild.members.fetch(message.author.id).catch(() => null);
   if (!member || !moduleEnabled(guild.id, 'levels')) return;
   const latest = getGuildConfig(guild.id);
-  const channelId = xpChannelId(message.channel, message.channelId);
-  const rules = effectiveXp(latest.community, channelId);
-  if (!rules.reactions || (latest.channels.ai && channelId === latest.channels.ai)) return;
+  const rules = latest.community.activityXp;
+  if (!rules.reactions || isAiMessage(message, latest)) return;
   const result = await xpStore.reaction(guild.id, message.author.id, message.id, rules);
   await applyLevelResult({ guild, author: message.author, channel: message.channel, member }, result, 'kapott reakció');
 }
@@ -534,8 +535,7 @@ async function handleCommunityCommand(interaction) {
       const config = getGuildConfig(interaction.guildId);
       embed.addFields(
         { name: 'Szerzett XP', value: `Üzenet • ${stats.message} XP\nHangcsatorna • ${stats.voice} XP\nKépernyőmegosztás • ${stats.stream} XP\nKapott reakció • ${stats.reaction} XP` },
-        { name: 'Miért jár XP?', value: xpRates(config.community,
-          xpChannelId(interaction.channel, interaction.channelId), interaction.member?.voice?.channelId) }
+        { name: 'Miért jár XP?', value: xpRates(config.community) }
       );
       const upcoming = config.community.rewardRoles.filter((reward) =>
         reward.level > level && !rewardRoleIssue(interaction.guild, interaction.guild.roles.cache.get(reward.roleId), config));
