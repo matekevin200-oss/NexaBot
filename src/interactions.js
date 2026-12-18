@@ -528,7 +528,7 @@ async function handleCommand(interaction) {
 
     const config = getGuildConfig(interaction.guildId);
     const subcommand = interaction.options.getSubcommand();
-    if (['szintek', 'szint-rang', 'csatorna-xp'].includes(subcommand)) {
+    if (subcommand === 'szintek' || subcommand === 'szint-rang') {
       return require('./level-rewards').handleLevelSettings(interaction);
     }
     if (subcommand === 'attekintes') {
