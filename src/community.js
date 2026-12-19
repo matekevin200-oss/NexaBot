@@ -394,10 +394,18 @@ function pollEmojis(index) {
   return ['1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣', '🔟'][index];
 }
 
-async function createSuggestion(guild, user, text) {
-  const channel = configuredChannel(guild, 'suggestions');
+async function createSuggestion(guild, user, text, member=null) {
+  let channel = configuredChannel(guild, 'suggestions');
+  let en = false;
+  if(guild.id===require('./constants').SUPPORT_GUILD_ID){
+    const lang=require('./support-languages').languageOf(member);
+    if(!lang)throw new Error('Válassz nyelvet. • Please choose a language.');
+    en=lang==='en';
+    const rooms=require('./support-hub').current(guild)?.channels;
+    channel=en?rooms?.suggestions:rooms?.huIdeas;
+  }
   if (!channel?.isTextBased()) throw new Error('Az ötletcsatorna nincs beállítva a webpanelen.');
-  const message = await channel.send({ embeds: [baseEmbed('💡 Új közösségi ötlet', text, COLORS.primary).addFields({ name: 'Beküldte', value: `${user}` })] });
+  const message = await channel.send({ embeds: [baseEmbed(en?'💡 New suggestion':'💡 Új közösségi ötlet', text, COLORS.primary).addFields({ name: en?'Submitted by':'Beküldte', value: `${user}` })] });
   await message.react('👍');
   await message.react('👎');
   return message;
@@ -559,7 +567,7 @@ async function handleCommunityCommand(interaction) {
   }
 
   if (name === 'otlet') {
-    const message = await createSuggestion(interaction.guild, interaction.user, interaction.options.getString('szoveg', true));
+    const message = await createSuggestion(interaction.guild, interaction.user, interaction.options.getString('szoveg', true),interaction.member);
     return interaction.reply({ content: `✅ Az ötleted megjelent itt: ${message.url}`, flags: EPHEMERAL });
   }
 
