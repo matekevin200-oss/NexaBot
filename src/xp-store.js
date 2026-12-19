@@ -65,6 +65,21 @@ function createXpStore(query) {
     const stream = Number(row?.stream_xp || 0), reaction = Number(row?.reaction_xp || 0);
     return { total, voice, stream, reaction, message: total - voice - stream - reaction };
   }
+  // Read only completed checkpoints. Do not start a timer or credit XP on a diagnostic request.
+  async function progress(guildId, userId, rules) {
+    const result = await query(`SELECT period_ms,voice_ms,stream_ms,
+      (SELECT reaction_at FROM nexabot_levels WHERE guild_id=$1 AND user_id=$2) AS reaction_at
+      FROM (SELECT 1) AS seed LEFT JOIN nexabot_xp_voice ON guild_id=$1 AND user_id=$2`, [guildId, userId]);
+    const row = result ? result.rows[0] : members.get(key(guildId, userId));
+    const period = rules.voiceMinutes * 60000;
+    const valid = Number(row?.period_ms ?? row?.period) === period;
+    const until = row?.reaction_at ? new Date(row.reaction_at).getTime() + rules.reactionCooldown * 1000 : row?.reactionUntil;
+    return {
+      voice: valid ? Number(row.voice_ms ?? row.voice) % period : 0,
+      stream: valid ? Number(row.stream_ms ?? row.stream) % period : 0,
+      reactionWait: Math.max(0, Math.ceil(((until || 0) - Date.now()) / 1000))
+    };
+  }
   async function leaderboard(guildId, limit) {
     const result = await query('SELECT user_id,xp FROM nexabot_levels WHERE guild_id=$1 ORDER BY xp DESC LIMIT $2', [guildId, limit]);
     if (result) return result.rows.map((row) => ({ userId: row.user_id, xp: Number(row.xp) }));
@@ -111,7 +126,7 @@ function createXpStore(query) {
     return result ? result.rows[0] : memory(guildId, userId, sql, args);
   }
   return {
-    stats, leaderboard,
+    stats, leaderboard, progress,
     message: (guildId, userId, amount) => apply(MESSAGE, guildId, userId, amount),
     reaction: (guildId, userId, messageId, rules) =>
       apply(REACTION, guildId, userId, rules.reactionAmount, messageId, rules.reactionCooldown),

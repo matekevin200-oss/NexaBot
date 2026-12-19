@@ -304,10 +304,14 @@ async function run(guild) {
     await recordAudit('support_hub_preflight',{guildId:guild.id,metadata:{legacy:state.legacy.length,protected:guard.size}});
   }
   await arrangeTeam(guild,state,roles,report);
+  const previousRooms={...state.rooms};
   const c=await provision(guild,state,roles,report);
   checkAccess(guild,c,roles);
   await publish(guild,state,c,report);
-  if(!state.complete || report.created || !state.invite || state.settingsVersion!==2)await wire(guild,state,c,roles,report);
+  // Adding a directory section must not reset existing server preferences or rotate the invite.
+  const rewired=['language','announcements','verification','welcome','ticketPanel','huTickets','suggestions']
+    .some(key=>previousRooms[key]!==c[key].id);
+  if(!state.complete || rewired || !state.invite || state.settingsVersion!==2)await wire(guild,state,c,roles,report);
   const privateChannels=byIds(state.private,guild.channels.cache);
   live.set(guild.id,{channels:{...privateChannels,...c},roles,ticketCategory:privateChannels.tickets,invite:state.invite});
   report.selector=c.language.id;

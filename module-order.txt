@@ -9,6 +9,10 @@ src/automod-policy.js
 src/platform-update.js
 src/aegis.js
 src/ai.js
+src/ai-tools.js
+src/diagnosis.js
+src/diagnosis-checks.js
+src/community-planner.js
 src/ai-discord-context.js
 src/applications.js
 src/chronoguard.js

@@ -3,13 +3,20 @@ const { getGuildConfig, moduleEnabled } = require('./config');
 const { handleVoiceXp } = require('./community');
 const { recordError } = require('./telemetry');
 
+function voiceExclusion(guild, state, rules) {
+  if (!state?.channel || state.channel.type !== ChannelType.GuildVoice) return 'room';
+  if (state.channel.id === guild.afkChannelId) return 'afk';
+  if (!state.member?.user || state.member.user.bot) return 'member';
+  if (state.deaf || state.serverDeaf || state.selfDeaf) return 'deaf';
+  if (rules.ignoreMuted && (state.mute || state.selfMute || state.serverMute)) return 'mute';
+  return null;
+}
+
 function eligibleMembers(guild, rules) {
   const rooms = new Map(), eligible = new Map();
   for (const state of guild.voiceStates.cache.values()) {
     const { channel, member } = state;
-    if (channel?.type !== ChannelType.GuildVoice || channel.id === guild.afkChannelId) continue;
-    if (!member?.user || member.user.bot || state.deaf || state.serverDeaf || state.selfDeaf) continue;
-    if (rules.ignoreMuted && (state.mute || state.selfMute || state.serverMute)) continue;
+    if (voiceExclusion(guild, state, rules)) continue;
     if (!rooms.has(channel.id)) rooms.set(channel.id, []);
     rooms.get(channel.id).push({ member, channel, streaming: Boolean(state.streaming), rules });
   }
@@ -108,4 +115,4 @@ function startVoiceXp(client) {
   } };
 }
 
-module.exports = { createVoiceTracker, startVoiceXp };
+module.exports = { voiceExclusion, createVoiceTracker, startVoiceXp };

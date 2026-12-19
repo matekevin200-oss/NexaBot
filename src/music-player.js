@@ -851,29 +851,52 @@ function secondUnavailable() {
     'Az első lejátszó foglalt. Két hangcsatornához állítsd be és hívd meg a második NEXA botot.');
 }
 
-function chooseSession(guild, member, settings, action, channelId) {
-  if (action === 'settings' || action === '247') return getSession(guild, settings);
+function playerSlot(guild, member, settings, action, channelId) {
+  if (action === 'settings' || action === '247') return 0;
   const target = channelId || actorVoice(guild, member);
   const primary = sessions.get(guild.id);
   const secondary = sessions.get(guild.id + ':second');
-  if (target && secondary?.voiceChannelId === target) return getSession(guild, settings, true);
+  if (target && secondary?.voiceChannelId === target) return 1;
   const reserved = primary?.voiceChannelId || (settings.alwaysOn ? settings.channelId : null);
   if (action !== 'play' && action !== 'join') {
-    if (!target && !reserved && secondary?.connection) return getSession(guild, settings, true);
+    if (!target && !reserved && secondary?.connection) return 1;
     if (target && reserved && reserved !== target && (settings.requireSameVoice || channelId || secondary?.connection)) {
       throw failure(409, 'No player in this channel. Use /play to start music.', 'Ebben a hangcsatornában nincs lejátszó. Indíts zenét a /play paranccsal.');
     }
-    return getSession(guild, settings);
+    return 0;
   }
   checkSameVoice(guild, member, settings, target);
-  if (!reserved || !target || reserved === target) return getSession(guild, settings);
+  if (!reserved || !target || reserved === target) return 0;
   if (!settings.alwaysOn && !primary.current && !primary.queue.length && !hasHumans(guild.channels.cache.get(reserved) || {})) {
-    return getSession(guild, settings);
+    return 0;
   }
-  if (secondary?.connection) {
-    throw failure(409, 'Both music players are busy.', 'Mindkét lejátszó foglalt. Lépj be az egyik aktív hangcsatornába.');
+  if (secondary?.connection) return -1;
+  return 1;
+}
+
+function chooseSession(guild, member, settings, action, channelId) {
+  const slot = playerSlot(guild, member, settings, action, channelId);
+  if (slot < 0) throw failure(409, 'Both music players are busy.', 'Mindkét lejátszó foglalt. Lépj be az egyik aktív hangcsatornába.');
+  return getSession(guild, settings, slot === 1);
+}
+
+// Resolve exactly the slot that /play would use, without allocating a session,
+// joining voice or exposing a queue, private room ID or track metadata.
+async function inspectPlayer(guild, member, room, control) {
+  const settings = await getSettings(guild.id);
+  if (control) {
+    try { await commandPolicy(guild, member, 'play'); }
+    catch (error) { if (error.status === 403) return { issue: 'policy' }; throw error; }
+    try { canControl(guild, member, settings); }
+    catch (error) { if (error.status === 403) return { issue: 'dj' }; throw error; }
   }
-  return getSession(guild, settings, true);
+  const slot = playerSlot(guild, member, settings, 'play', room.id);
+  if (slot < 0) return { issue: 'busy' };
+  const bot = (slot ? companion.guildFor(guild) : guild)?.members.me;
+  if (!bot) return { issue: slot ? 'second' : 'unavailable' };
+  const player = snapshot(guild.id, room.id);
+  return { bot, connected: player.connected, status: player.status,
+    volume: player.channelId ? player.volume : sessionSettings(settings, slot === 1).volume };
 }
 
 async function authorize(guild, actorId, action) {
@@ -1012,4 +1035,4 @@ async function shutdown() {
   await companion.stop();
 }
 
-module.exports = { SCHEMA, snapshot, activeRooms, getSettings, search, act, restore, shutdown, onChange, canManage, handleVoiceState };
+module.exports = { SCHEMA, inspectPlayer, snapshot, activeRooms, getSettings, search, act, restore, shutdown, onChange, canManage, handleVoiceState };

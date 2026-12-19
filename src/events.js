@@ -154,7 +154,7 @@ function registerEvents(client) {
     if(message.guild&&!message.author?.bot)await require('./platform-core').observed(message.guild.id,'message',message.id);
     await require('./platform-tickets').capture(message);
     if(message.guild&&!message.author?.bot&&String(message.channel?.topic||'').startsWith('nexabot-ticket|')){
-      await require('./next-ticket-autopilot').enqueue(message.guild.id,message.id);
+      await require('./next-ticket-autopilot').enqueue(message.guild.id,message.id,client);
     }
   });
   const ticketAnnouncements=require('./ticket-announcements');

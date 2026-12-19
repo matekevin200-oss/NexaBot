@@ -71,6 +71,11 @@ function panelAllowsType(config, interaction, type, mode) {
 function ticketOpeningModal(type,mode,policy,language='hu',offerAi=false) {
   const hu=language==='hu';
   const id=`ticket_open:${type}:${mode}`,title=hu?'NEXA • Új ügy':'NEXA • New case';
+  if (type==='partnership' && mode==='gateway') return form(id,hu?'🤝 Partnerjelentkezés':'🤝 Partnership application',[
+    {id:'community',label:hu?'Közösséged neve':'Community name',max:70},
+    {id:'content',label:hu?'Bemutatkozás és együttműködési ötlet':'About your community and proposed partnership',paragraph:true,max:850},
+    {id:'invite',label:hu?'Nyilvános Discord-meghívó (opcionális)':'Public Discord invite (optional)',required:false,max:100}
+  ]);
   const question=hu?'Miben segíthetünk?':'How can we help?';
   const provider=offerAi?selectedProvider():null;
   if(!provider)return form(id,title,[{id:'content',label:question,paragraph:true,max:3000}]);
@@ -102,11 +107,12 @@ async function handleTicketOperations(interaction, createTicket) {
   let type;
   const directType = id.match(/^ticket_type:([a-z][a-z0-9_-]{0,31})$/);
   if (directType) type = directType[1];
+  if (id === 'support_partner_apply') type = 'partnership';
   if (['ticket_category_select', 'support_ticket_category_select'].includes(id)) type = interaction.values?.[0];
   if (['ticket_support', 'center_ticket', 'support_ticket_open'].includes(id)) type = 'support';
   if (type) {
     const config = getGuildConfig(interaction.guildId), policy=ticketOptions(config.tickets);
-    const mode = ['support_ticket_category_select', 'support_ticket_open'].includes(id) ? 'gateway' : 'guild';
+    const mode = ['support_ticket_category_select', 'support_ticket_open', 'support_partner_apply'].includes(id) ? 'gateway' : 'guild';
     if (!panelAllowsType(config, interaction, type, mode)) {
       await interaction.reply({ content: ticketLanguage(interaction.guild, config, interaction.member) === 'hu' ? 'Ez az ügytípus nem érhető el ezen a panelen.' : 'This category is unavailable on this panel.', flags: MessageFlags.Ephemeral });
       return true;
@@ -136,6 +142,17 @@ async function handleTicketOperations(interaction, createTicket) {
     const priority='normal',extra={};
     if (content.length < 5 || !panelAllowsType(submitConfig, interaction, opening[1], opening[2])) {
       await interaction.reply({ content: hu ? 'Az ügytípus nem érhető el, vagy túl rövid a leírás.' : 'The category is unavailable or the description is too short.', flags: MessageFlags.Ephemeral }); return true;
+    }
+    if (opening[1]==='partnership' && opening[2]==='gateway' && interaction.fields.fields?.has('community')) {
+      const community=interaction.fields.getTextInputValue('community').trim();
+      const invite=interaction.fields.getTextInputValue('invite').trim();
+      if (community.length<2 || (invite && !/^https:\/\/(?:discord\.gg\/|discord\.com\/invite\/)[\w-]+$/i.test(invite))) {
+        await interaction.reply({content:hu?'Adj meg egy közösségnevet. A meghívó legyen Discord-link, vagy hagyd üresen.':
+          'Enter a community name. Use a Discord invite link or leave the invite blank.', flags:MessageFlags.Ephemeral});
+        return true;
+      }
+      extra[hu?'Közösség':'Community']=community;
+      if (invite) extra[hu?'Meghívó':'Invite']=invite;
     }
     const aiConsent=opening[3] ? opening[3]===selectedProvider()
       : Boolean(interaction.fields.fields?.has('ai_consent') && interaction.fields.getCheckbox('ai_consent')===true);
