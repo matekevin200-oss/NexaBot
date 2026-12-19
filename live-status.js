@@ -402,22 +402,8 @@ async function ensureDiceCommand(client) {
   console.info('A /kocka (/dice) parancs regisztrálva: ' + registered + '/' + client.guilds.cache.size + ' szerver.');
 }
 
-async function getBelvGuildId() {
-  const configured = String(process.env.BELV_MDT_GUILD_ID || '').trim();
-  if (/^\d{16,22}$/.test(configured)) return configured;
-  const db = database();
-  if (!db) return null;
-  try {
-    const result = await db.query("SELECT guild_id FROM nexabot_mdt_scope WHERE scope_key='belv' LIMIT 1");
-    return result.rows[0]?.guild_id ? String(result.rows[0].guild_id) : null;
-  } catch (error) {
-    console.error('A BELV-szerver azonosítóját nem sikerült lekérni:', error.message);
-    return null;
-  }
-}
-
 async function removeBelvPermissionsCommand(client) {
-  const guildId = await getBelvGuildId();
+  const guildId = require('./src/constants').BELV_GUILD_ID;
   if (!guildId || !client.guilds.cache.has(guildId)) return;
   try {
     const commands = await client.application.commands.fetch({ guildId });

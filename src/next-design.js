@@ -20,7 +20,7 @@ async function ticketRequester(guild,ownerId){
 }
 function ticketOpeningText(template,values){return String(template||'').replace(/\{(tag|username|server|ticketId|category|subject)\}/g,(_,key)=>String(values[key]??''));}
 function ticket(ticket,guild,rows=[],requester=null){
- const config=require('./config').getGuildConfig(guild.id),options=config.tickets||{},s=get(guild.id),banner=config.branding?.ticketImageUrl,hu=s.language==='hu'||String(guild.preferredLocale||'').toLowerCase().startsWith('hu'),created=ticket.created_at?Math.floor(new Date(ticket.created_at).getTime()/1000):null;
+ const config=require('./config').getGuildConfig(guild.id),options=config.tickets||{},s=get(guild.id),banner=config.branding?.ticketImageUrl,hu=ticket.form_data?.language ? ticket.form_data.language==='hu' : s.language==='hu'||String(guild.preferredLocale||'').toLowerCase().startsWith('hu'),created=ticket.created_at?Math.floor(new Date(ticket.created_at).getTime()/1000):null;
  const categoryLabels=hu?{support:'Segítségkérés',application:'Jelentkezés',report:'Bejelentés',purchase:'Vásárlás',partnership:'Partnerség',other:'Egyéb ügy'}:{support:'Support',application:'Application',report:'Report',purchase:'Purchase',partnership:'Partnership',other:'Other'};
  const statusLabels=hu?{open:'nyitott',pending:'függőben',closed:'lezárt',deleted:'törölt',deleting:'törlés folyamatban'}:{};
  const priorityLabels=hu?{low:'alacsony',normal:'normál',high:'magas',urgent:'sürgős'}:{};

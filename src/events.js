@@ -28,7 +28,7 @@ async function getSupportInviteUrl(client) {
   if (!supportGuild) return null;
   const me = supportGuild.members.me || await supportGuild.members.fetchMe().catch(() => null);
   if (!me) return null;
-  const candidates = [supportGuild.systemChannel, ...supportGuild.channels.cache
+  const candidates = [supportGuild.channels.cache.find(ch=>['🌐・language-selection','🌐・nyelvválasztás'].includes(ch.name)), supportGuild.systemChannel, ...supportGuild.channels.cache
     .filter((channel) => [ChannelType.GuildText, ChannelType.GuildAnnouncement].includes(channel.type))
     .sort((a, b) => Number(/support|üdv|welcome|általános|general|info/i.test(b.name)) - Number(/support|üdv|welcome|általános|general|info/i.test(a.name)) || a.rawPosition - b.rawPosition)
     .values()];
@@ -53,7 +53,9 @@ function registerEvents(client) {
   listen(Events.MessageDelete,m=>m.guild&&m.author?.id===client.user.id&&require('./next-diagnostics').deletedPanel(m));
   listen(Events.GuildMemberAdd,member=>require('./platform-core').observed(member.guild.id,'join',member.id+':'+(member.joinedTimestamp||Date.now())));
   listen(Events.GuildMemberAdd, async (member) => {
-    if (moduleEnabled(member.guild.id, 'welcome')) {
+    if (member.guild.id === SUPPORT_GUILD_ID && !member.user.bot) {
+      await require('./support-languages').onJoin(member);
+    } else if (moduleEnabled(member.guild.id, 'welcome')) {
       const memberRole = member.user.bot
         ? configuredRole(member.guild, 'bot')
         : (configuredRole(member.guild, 'human') || configuredRole(member.guild, 'auto', NAMES.memberRole));
@@ -98,8 +100,8 @@ function registerEvents(client) {
         attribution: 'Discord GuildCreate event; inviter is not reliably available'
       }
     });
-    const { syncMdtGuildCommand } = require('./belv-mdt');
-    await syncMdtGuildCommand(guild).catch(() => null);
+    const { syncBelvGuildCommand } = require('./belv-roster');
+    await syncBelvGuildCommand(guild).catch(() => null);
     const owner = await guild.fetchOwner().catch(() => null);
     const supportInvite = await getSupportInviteUrl(guild.client);
     const setupUrl = dashboardUrl(guild.id);

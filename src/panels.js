@@ -123,15 +123,14 @@ function ticketPanel(customDescription = null, language = 'hu', enabledTypes = n
 function supportTicketPanel(language = 'en') {
   const embed = new EmbedBuilder()
     .setColor(0x35d07f)
-    .setTitle('🛰️ NEXA Support Gateway')
+    .setTitle(l(language, '🛰️ NEXA ügyfélszolgálat', '🛰️ NEXA Support'))
     .setDescription(l(
       language,
-      '**Hivatalos NEXA Bot ügyfélszolgálat**\n\nVálaszd ki, hogy technikai segítséget, hibajelentést, számlázási támogatást vagy partnerségi ügyintézést kérsz. A beszélgetést kizárólag a NEXA Support Team látja.',
-      '**Official NEXA Bot customer support**\n\nChoose technical support, bug reporting, billing assistance or partnership services. Only you and the NEXA Support Team can view the conversation.'
+      '**Hivatalos NEXA Bot ügyfélszolgálat**\n\nVálaszd ki, hogy technikai segítséget, hibajelentést vagy partnerségi ügyintézést kérsz. A beszélgetést csak te és az ügyintézők látjátok.',
+      '**Official NEXA Bot customer support**\n\nChoose technical support, bug reporting or partnership services. Only you and the NEXA Support Team can view the conversation.'
     ))
     .addFields(
       { name: l(language, '🛠️ Technikai segítség', '🛠️ Technical support'), value: l(language, 'Bot, dashboard, beállítás vagy jogosultsági probléma.', 'Bot, dashboard, configuration or permission issues.'), inline: true },
-      { name: l(language, '💳 Számlázás', '💳 Billing'), value: l(language, 'Pro vagy Ultimate előfizetés kezelése.', 'Help with Pro or Ultimate subscriptions.'), inline: true },
       { name: l(language, '🧪 Hibajelentés', '🧪 Bug report'), value: l(language, 'Írd le a hibát és a reprodukálás lépéseit.', 'Describe the issue and steps to reproduce it.'), inline: true },
       { name: l(language, '🔒 Biztonsági figyelmeztetés', '🔒 Security notice'), value: l(language, 'Discord tokent, API-kulcsot, jelszót vagy bankkártyaadatot soha ne küldj.', 'Never send Discord tokens, API keys, passwords or payment-card data.') }
     )
@@ -143,7 +142,6 @@ function supportTicketPanel(language = 'en') {
     .addOptions([
       { label: l(language, 'Technikai segítség', 'Technical support'), value: 'support', emoji: '🛠️' },
       { label: l(language, 'Hibajelentés', 'Bug report'), value: 'report', emoji: '🧪' },
-      { label: l(language, 'Előfizetés és számlázás', 'Subscription and billing'), value: 'purchase', emoji: '💳' },
       { label: l(language, 'Partnerség', 'Partnership'), value: 'partnership', emoji: '🤝' },
       { label: l(language, 'Egyéb NEXA ügy', 'Other NEXA request'), value: 'other', emoji: '📨' }
     ]));

@@ -1,4 +1,4 @@
-const {FACTIONS}=require('./mdt-factions');
+const { syncBelvGuildCommands } = require('./belv-roster');
 require('dotenv').config();
 const { buildTicketCommand }=require('./ticket-operations');
 const {
@@ -18,7 +18,6 @@ const { buildSettingsCommand, buildRpCommands, startDashboardServer, forceComman
 const {
   initConfigStore,
   getBotOwnerId,
-  pruneExpiredPremium,
   checkDatabaseConnection,
   closeConfigStore
 } = require('./config');
@@ -32,8 +31,6 @@ const { recordError, pruneTelemetry } = require('./telemetry');
 const { createRuntimeSupervisor, positiveInteger } = require('./runtime');
 const { buildChronoGuardCommand, startChronoGuardJobs } = require('./chronoguard');
 const { buildAegisCommand } = require('./aegis');
-const { syncMdtGuildCommands, getSettings: getMdtSettings, BELV_GUILD_ID } = require('./belv-mdt');
-const { syncMdtDiscord } = require('./mdt-discord');
 const { retireLegacyCommands } = require('./platform-update');
 const {
   auditSupportServer,
@@ -261,6 +258,13 @@ client.once(Events.ClientReady, async (readyClient) => {
       try {
         const audit = auditSupportServer(supportGuild);
         if (audit.complete) {
+          const reconcileLanguages = (attempt = 0) => {
+            require('./support-languages').sync(supportGuild).catch(async error => {
+              await recordError(error, { command: 'support_language_sync', guildId: SUPPORT_GUILD_ID });
+              if (attempt < 2 && !power.isPaused()) setTimeout(() => reconcileLanguages(attempt + 1), 30000 * (attempt + 1)).unref();
+            });
+          };
+          reconcileLanguages();
           console.log(`A NEXA Support Center felismerve, újratelepítés kihagyva: ${SUPPORT_GUILD_ID}`);
         } else {
           const missing = [...audit.missingRoles, ...audit.missingCategories, ...audit.missingChannels];
@@ -321,32 +325,19 @@ client.once(Events.ClientReady, async (readyClient) => {
       else if (result?.skipped) console.log(`AMSZ rangtájékoztató kihagyva: ${result.reason}`);
     }).catch((error) => recordError(error, { command: 'amsz_rank_info', guildId: require('./amsz-rank-info').GUILD_ID }));
     await restoreGiveaways(readyClient);
-    console.log('A NEXA Bot 25.0.3 MDT Network • öt frakció és közös RP-nyilvántartás használatra kész.');
+    console.log('A NEXA Bot használatra kész.');
   } catch (error) {
     console.error('A parancs regisztrálása nem sikerült:', error);
     await recordError(error, { command: 'registerCommands' });
   } finally {
     await retireLegacyCommands(readyClient);
-    await syncMdtGuildCommands(readyClient);
-    require('./belv-mdt').startBelvRosterMonitor(readyClient);
+    await syncBelvGuildCommands(readyClient);
+    require('./belv-roster').startBelvRosterMonitor(readyClient);
     require('./belv-activity').startJobs(readyClient);
-    for(const faction of FACTIONS){
-      const guild=readyClient.guilds.cache.get(faction.guildId);if(!guild)continue;
-      try{
-        const settings=await getMdtSettings(faction.guildId);
-        if(settings.enabled){
-          const {warning}=await syncMdtDiscord(guild,getBotOwnerId());
-          if(warning) console.warn(faction.key+' · '+warning);
-        }
-      }
-      catch(error){await recordError(error,{command:'mdt_startup_discord_sync',guildId:faction.guildId}).catch(()=>null);}
-    }
   }
 });
 
-const {invalidateMember}=require('./mdt-network-auth');
-client.on(Events.GuildMemberUpdate,(_old,member)=>{invalidateMember(member.guild.id,member.id);require('./belv-legal').syncAttorneyAggregate(member);});
-client.on(Events.GuildMemberRemove,member=>invalidateMember(member.guild.id,member.id));
+client.on(Events.GuildMemberUpdate,(_old,member)=>{require('./belv-legal').syncAttorneyAggregate(member);});
 client.on(Events.InteractionCreate, handleInteraction);
 registerEvents(client);
 registerSecurity(client);
@@ -361,7 +352,6 @@ const port = Number(process.env.PORT) || 3000;
 let server = null;
 let runtimeSupervisor = null;
 let voiceXp = null;
-let premiumTimer = null;
 let databaseTimer = null;
 let telemetryTimer = null;
 let powerTimer = null;
@@ -392,7 +382,6 @@ async function terminate(code, reason) {
   if (stopping) return;
   stopping = true;
   console.log(`${reason}: a NexaBot szabályosan leáll…`);
-  if (premiumTimer) clearInterval(premiumTimer);
   if (databaseTimer) clearInterval(databaseTimer);
   if (telemetryTimer) clearInterval(telemetryTimer);
   if (powerTimer) clearInterval(powerTimer);
@@ -490,10 +479,6 @@ async function start() {
   await cleanupTelemetry();
   telemetryTimer = setInterval(cleanupTelemetry, 24 * 60 * 60 * 1000);
   telemetryTimer.unref();
-  const cleanupPremium = () => pruneExpiredPremium().catch(() => null);
-  await cleanupPremium();
-  premiumTimer = setInterval(cleanupPremium, 60 * 60 * 1000);
-  premiumTimer.unref();
   const databaseRetryMs = positiveInteger(process.env.DB_RETRY_MS, 60_000, 15_000, 15 * 60 * 1000);
   databaseTimer = setInterval(() => {
     checkDatabaseConnection().catch((error) => {

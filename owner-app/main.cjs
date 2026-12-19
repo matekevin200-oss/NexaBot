@@ -64,7 +64,6 @@ function createMenu() {
   const tools = [
     { label: 'Áttekintés', route: '/owner#overview', accelerator: 'CmdOrCtrl+1' },
     { label: 'Szerverek', route: '/owner#servers', accelerator: 'CmdOrCtrl+2' },
-    { label: 'Előfizetések', route: '/owner#packages', accelerator: 'CmdOrCtrl+3' },
     { label: 'Support műveletek', route: '/owner/support', accelerator: 'CmdOrCtrl+4' },
     { label: 'Owner hozzáférések', route: '/owner#access', accelerator: 'CmdOrCtrl+5' },
     { label: 'AI-hozzáférések', route: '/owner/ai-access', accelerator: 'CmdOrCtrl+6' },
