@@ -1266,7 +1266,7 @@ html body.nexa-v153 .home-feature:nth-child(3n){border-top:2px solid #54aecf}
 <a href="/network/events?lang=${pageLanguage}">${pageLanguage === 'en' ? 'Events' : 'Események'}</a>
 <a href="${privacyUrl}">${privacyLabel}</a>
 <a href="/terms?lang=${pageLanguage}">${pageLanguage === 'en' ? 'Terms' : 'Feltételek'}</a>
-<a href="https://discord.gg/6fjQFAVqNz" target="_blank" rel="noopener noreferrer">NEXA Support</a>
+<a href="${require('./support-hub').invite()}" target="_blank" rel="noopener noreferrer">NEXA Support</a>
 <a href="${PARTNER_DISCORD_URL}" target="_blank" rel="noopener noreferrer">${pageLanguage === 'en' ? 'Partner server: Gaming Community' : 'Társszerver: Gaming Community'}</a>
 </nav></footer>` : ''}`}<dialog id="n5-palette"><div class="n5-tools"><h2>${pageLanguage==='en'?'Find anything':'Keresés'}</h2><button type="button" class="btn secondary" data-n5-search-close>×</button></div><input type="search" aria-label="Search"><div class="n5-search-results" data-search-results></div></dialog><script src="/assets/nexa-dashboard.js?v=guild-activity-xp" defer></script><script src="/assets/nexa-next.js" defer></script><style id="nexa-final-design">
 /* NEXA NIGHTSHIFT — full product redesign */
@@ -2005,7 +2005,7 @@ function landing(client, session, language = 'hu', promoted = []) {
   const members = guilds.reduce((sum, guild) => sum + Number(guild.memberCount || 0), 0);
   const online = client.isReady?.() !== false;
   const dashboardHref = session ? '/dashboard' : '/login';
-  const supportUrl = 'https://discord.gg/6fjQFAVqNz';
+  const supportUrl = require('./support-hub').invite();
   const invite = escapeHtml(inviteUrl());
   const features = [
     ['security', t('Protection and moderation', 'Védelem és moderáció'), t('Automod, anti-raid and permission-based moderation. Review actions and security alerts in the logs.', 'Automod, anti-raid és jogosultsághoz kötött moderáció. A naplókban követheted az intézkedéseket és a biztonsági riasztásokat.'), ['Automod', 'Anti-Raid', t('Audit logs', 'Eseménynapló')]],
@@ -2475,7 +2475,7 @@ function nexaIntroduction() {
     '• NEXA AI és webes kezelőfelület',
     'NEXA meghívása: ' + inviteUrl(),
     'Webes kezelőfelület: ' + rootUrl(),
-    'NEXA Support: https://discord.gg/6fjQFAVqNz'
+    'NEXA Support: ' + require('./support-hub').invite()
   ].join('\n');
 }
 
@@ -4024,7 +4024,7 @@ function settingsPage(guild, config, session, saved = false, options = {}) {
   const enabledModules = Object.entries(config.modules).filter(([key]) => key !== 'bvi' && moduleEnabled(guild.id, key)).length + (rpEnabled ? 1 : 0);
   const icon = guildIcon(guild);
   if (guild.id === SUPPORT_GUILD_ID) {
-    const supportContent = `<div class="page-head server">${icon}<div class="server-body"><div class="section-kicker">OFFICIAL NEXA OPERATIONS</div><h1>NEXA Support Center <span class="badge ultimate">MANAGED</span></h1><div class="muted">The official NEXA Support server is isolated, owner-managed and restart-safe.</div></div><a class="btn secondary" href="/dashboard">← Szerverek</a></div>${saved ? '<div class="notice">✓ A Support Center automatikus ellenőrzése elkészült.</div>' : ''}<div class="stats"><div class="stat"><div class="stat-value">${guild.memberCount}</div><div class="stat-label">Tag</div></div><div class="stat"><div class="stat-value">2</div><div class="stat-label">Nyelv</div></div><div class="stat"><div class="stat-value">HU / EN</div><div class="stat-label">Nyelvválasztás</div></div><div class="stat"><div class="stat-value">SAFE</div><div class="stat-label">Restart audit</div></div></div><section class="card section ticket-center"><div class="section-kicker">NEXA SUPPORT GATEWAY</div><h2 class="section-title">🛰️ Felügyelt Support rendszer</h2><div class="notice">Belépéskor a nyelvválasztó fogadja a tagokat. A nyelv később is módosítható. A privát ticketeket csak a résztvevők és az ügyintézők látják.</div><div class="ticket-status-grid"><div><strong>Ticketek</strong><span>✓ Technikai segítség</span></div><div><strong>Ügytípusok</strong><span>✓ Hiba, partner</span></div><div><strong>Védelem</strong><span>✓ Anti-Raid + Anti-Nuke</span></div><div><strong>Nyelv</strong><span>✓ Magyar és angol</span></div></div><div class="ticket-flow"><span>① Nyelvválasztás</span><b>→</b><span>② Szabályzat és útmutató</span><b>→</b><span>③ Privát ticket</span><b>→</b><span>④ Napló és átirat</span></div></section><section class="card section"><h2>Fix Support ticket-típusok</h2><div class="module-grid"><div class="switch">🛠️ Technikai segítség</div><div class="switch">🧪 Hibajelentés</div><div class="switch">🤝 Partnerség</div><div class="switch">📨 Egyéb NEXA ügy</div></div><p class="help">Ezek kizárólag a hivatalos Support szerveren jelennek meg. A többi szerver saját ticket-típusait a saját Ticket Centerében állíthatja.</p></section>`;
+    const supportContent = `<div class="page-head server">${icon}<div class="server-body"><div class="section-kicker">OFFICIAL NEXA OPERATIONS</div><h1>NEXA Support Center <span class="badge ultimate">MANAGED</span></h1><div class="muted">NEXA Support · Magyar és angol ügyfélszolgálat</div></div><a class="btn secondary" href="/dashboard">← Szerverek</a></div>${saved ? '<div class="notice">✓ A Support Center automatikus ellenőrzése elkészült.</div>' : ''}<div class="stats"><div class="stat"><div class="stat-value">${guild.memberCount}</div><div class="stat-label">Tag</div></div><div class="stat"><div class="stat-value">2</div><div class="stat-label">Nyelv</div></div><div class="stat"><div class="stat-value">HU / EN</div><div class="stat-label">Nyelvválasztás</div></div><div class="stat"><div class="stat-value">SAFE</div><div class="stat-label">Restart audit</div></div></div><section class="card section ticket-center"><div class="section-kicker">NEXA SUPPORT GATEWAY</div><h2 class="section-title">🛰️ Felügyelt Support rendszer</h2><div class="notice">Belépéskor a nyelvválasztó fogadja a tagokat. Mindkét nyelven 13 csatorna, önkiszolgáló tudásbázis és külön ticketpanel érhető el. A nyelv később is módosítható. A privát ticketeket csak a résztvevők és az ügyintézők látják.</div><div class="ticket-status-grid"><div><strong>Ticketek</strong><span>✓ Technikai segítség</span></div><div><strong>Ügytípusok</strong><span>✓ Hiba, partner</span></div><div><strong>Védelem</strong><span>✓ Anti-Raid + Anti-Nuke</span></div><div><strong>Nyelv</strong><span>✓ Magyar és angol</span></div></div><div class="ticket-flow"><span>① Nyelvválasztás</span><b>→</b><span>② Szabályzat és útmutató</span><b>→</b><span>③ Privát ticket</span><b>→</b><span>④ Napló és átirat</span></div></section><section class="card section"><h2>Fix Support ticket-típusok</h2><div class="module-grid"><div class="switch">🛠️ Technikai segítség</div><div class="switch">🧪 Hibajelentés</div><div class="switch">🤝 Partnerség</div><div class="switch">📨 Egyéb NEXA ügy</div></div><p class="help">Ezek kizárólag a hivatalos Support szerveren jelennek meg. A többi szerver saját ticket-típusait a saját Ticket Centerében állíthatja.</p></section>`;
     return layout('NEXA Support Center', localizeControlCenterHtml(supportContent, language), session, config.branding, language);
   }
   const selectedPanelIds=config.tickets.panelChannelIds.length?config.tickets.panelChannelIds:[config.channels.ticketPanel].filter(Boolean);
@@ -4686,7 +4686,7 @@ async function syncConfiguredPanels(guild, config, botUser, options = {}) {
     if(config.branding.logoUrl)payload.embeds[0].setThumbnail(config.branding.logoUrl);
     await upsertPanel(channel,botUser.id,'🛡️ NEXA',payload);
   });
-  if (moduleEnabled(guild.id,'verification') && config.channels.verification) await attempt(async()=>{
+  if (guild.id!==SUPPORT_GUILD_ID && moduleEnabled(guild.id,'verification') && config.channels.verification) await attempt(async()=>{
     const channel=await findChannel(config.channels.verification);
     if(!channel?.isTextBased?.())throw Error('Configured verification channel unavailable');
     await upsertVerificationPanel(guild,channel,botUser.id);

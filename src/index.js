@@ -33,7 +33,6 @@ const { buildChronoGuardCommand, startChronoGuardJobs } = require('./chronoguard
 const { buildAegisCommand } = require('./aegis');
 const { retireLegacyCommands } = require('./platform-update');
 const {
-  auditSupportServer,
   buildCiaSetupCommand,
   buildSupportSetupCommand,
   registerCiaCommandInOwnerGuilds,
@@ -255,36 +254,17 @@ client.once(Events.ClientReady, async (readyClient) => {
     readyClient.nexaCommandsReady=true;
     const supportGuild = readyClient.guilds.cache.get(SUPPORT_GUILD_ID);
     if (supportGuild) {
-      try {
-        const audit = auditSupportServer(supportGuild);
-        if (audit.complete) {
-          const reconcileLanguages = (attempt = 0) => {
-            require('./support-languages').sync(supportGuild).catch(async error => {
-              await recordError(error, { command: 'support_language_sync', guildId: SUPPORT_GUILD_ID });
-              if (attempt < 2 && !power.isPaused()) setTimeout(() => reconcileLanguages(attempt + 1), 30000 * (attempt + 1)).unref();
-            });
-          };
-          reconcileLanguages();
-          console.log(`A NEXA Support Center felismerve, újratelepítés kihagyva: ${SUPPORT_GUILD_ID}`);
-        } else {
-          const missing = [...audit.missingRoles, ...audit.missingCategories, ...audit.missingChannels];
-          console.warn(`A NEXA Support Center hiányos (${missing.length} elem), de az újraindítás biztonsági okból nem módosítja. Futtasd kézzel: /support-szerver javitas`);
-        }
-      } catch (supportError) {
-        console.error('A NEXA Support Center indítási ellenőrzése sikertelen:', supportError);
-        await recordError(supportError, { command: 'support_server_startup_audit', guildId: SUPPORT_GUILD_ID });
-      }
-    }
-    if (supportGuild) {
-      try {
-        const supportResources = require('./support-server').resolveSupportResources(supportGuild);
-        await require('./support-status').ensureSchema();
-        const statusPanel = await require('./support-status').publishPanel(supportResources.channels.ownerCenter, readyClient.user.id);
-        console.log(`NEXA állapotközlemény-panel ellenőrizve: ${statusPanel.created ? 'létrehozva' : 'frissítve'}`);
-      } catch (statusPanelError) {
-        console.error('A NEXA állapotközlemény-panel indítási ellenőrzése sikertelen:', statusPanelError);
-        await recordError(statusPanelError, { command: 'support_status_panel_startup', guildId: SUPPORT_GUILD_ID });
-      }
+      const reconcile = (attempt=0) => {
+        require('./support-hub').sync(supportGuild).then(async () => {
+          const {channels}=require('./support-server').resolveSupportResources(supportGuild);
+          await require('./support-status').ensureSchema();
+          await require('./support-status').publishPanel(channels.ownerCenter,readyClient.user.id);
+        }).catch(async error=>{
+          await recordError(error,{command:'support_hub_sync',guildId:SUPPORT_GUILD_ID});
+          if(attempt<2 && !power.isPaused()) setTimeout(()=>reconcile(attempt+1),30000*(attempt+1)).unref();
+        });
+      };
+      reconcile();
     }
     console.log(`NexaBot elindult: ${readyClient.user.tag}`);
     await require('./btk').seedCanonicalDataset().then((count) => {

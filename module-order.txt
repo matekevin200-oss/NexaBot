@@ -67,6 +67,8 @@ src/game-voice.js
 src/game-voice-discord.js
 src/cia-content.js
 src/support-server.js
+src/support-directory.js
+src/support-hub.js
 src/support-languages.js
 src/support-status.js
 src/update-announcements.js

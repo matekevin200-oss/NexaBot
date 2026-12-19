@@ -50,7 +50,7 @@ function communityPermissions(channel,settings) {
   const configured=new Set([ids.human,ids.auto,ids.verified].filter(Boolean));
   if (guild.id===require('./constants').SUPPORT_GUILD_ID) {
     for (const role of roles.cache.values()) {
-      if (['🇭🇺 Magyar','🇬🇧 English'].includes(role.name)) configured.add(role.id);
+      if (['🇭🇺 Magyar','🇬🇧 English','HU  ·  Magyar','EN  ·  English'].includes(role.name)) configured.add(role.id);
     }
   }
   const common=[...(roles.cache?.values()||[])].filter(role=>
