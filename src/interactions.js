@@ -111,7 +111,6 @@ const { handleEngagementCommand, handleVerificationButton } = require('./engagem
 const { handleApplicationButton, handleApplicationModal } = require('./applications');
 const { handleChronoGuardCommand } = require('./chronoguard');
 const { handleAegisCommand } = require('./aegis');
-const { handleMdtCommand, handleMdtButton, handleMdtReviewModal } = require('./belv-mdt');
 const { handleDiscordSupportInteraction } = require('./web-support');
 const { ticketOptions } = require('./workflow-options');
 const { handleTicketOperations, handleTicketCommand, ticketLanguage, ticketExtraControls, isTicketStaff } = require('./ticket-operations');
@@ -180,7 +179,9 @@ async function createTicketPrepared(interaction,type,details,options) {
     return interaction.editReply(pick(guild.id, 'A Staff rang nincs beállítva a webpanelen.', 'The Staff role is not configured on the web dashboard.'));
   }
 
-  const english = guildConfig.language === 'en';
+  const language = ticketLanguage(guild,guildConfig,interaction.member);
+  const english = language === 'en';
+  if (options.supportGateway) options.metadata = { ...options.metadata, language };
   const categories = english ? {
     order: { slug: 'order', title: '🛒 New development order' },
     support: { slug: 'support', title: '💡 New support case' },
@@ -251,7 +252,6 @@ async function createTicketPrepared(interaction,type,details,options) {
     await channel.delete('NEXA: új ticket adatbázismentése sikertelen').catch(() => null);
     return interaction.editReply('A ticket mentése nem sikerült. Próbáld újra később.');
   }
-  const language = ticketLanguage(guild,guildConfig);
   const autopilot = require('./next-ticket-autopilot');
   const newTicket = savedTicket.rows[0];
   const started = options.aiConsent === true && await autopilot.start(guild.id,newTicket,true)
@@ -271,6 +271,7 @@ async function createSupportTicket(interaction, type = 'support') {
   if (interaction.guildId !== SUPPORT_GUILD_ID) {
     return ephemeralError(interaction, 'A NEXA Support ticket kizárólag a hivatalos Support szerveren használható. Ezen a szerveren az általános Ügyintézési központot használd.');
   }
+  if (!require('./support-languages').canOpen(interaction,type)) return ephemeralError(interaction, 'Válassz nyelvet • Choose a language');
   return createTicket(interaction, type, null, { supportGateway: true });
 }
 
@@ -292,8 +293,7 @@ async function handleCommand(interaction) {
   if (interaction.commandName === 'chronoguard') return handleChronoGuardCommand(interaction);
   if (interaction.commandName === 'aegis') return handleAegisCommand(interaction);
   if (interaction.commandName === 'szobeli') return require('./belv-oral-exam').handleCommand(interaction);
-  if (interaction.commandName === 'mdt') return handleMdtCommand(interaction);
-  if (interaction.commandName === 'allomany') return require('./belv-mdt').handleBelvRosterCommand(interaction);
+  if (interaction.commandName === 'allomany') return require('./belv-roster').handleBelvRosterCommand(interaction);
   if (interaction.commandName === 'unnepi-megjelenes') return require('./holiday-theme').handleCommand(interaction);
   if (interaction.commandName === 'belv-rendszer') return require('./belv-discipline').handleCommand(interaction);
   if (interaction.commandName === 'belv-kio') return require('./belv-kio').handleCommand(interaction);
@@ -383,7 +383,7 @@ async function handleCommand(interaction) {
         `• ${result.categoryCount} jogosultságkezelt kategória\n` +
         `• ${result.channelCount} szöveges és hangcsatorna\n` +
         `• ${result.published} panel, tájékoztató és dokumentumfelület\n` +
-        `• Ultimate védelem, szolgálat, ticket, TGF és egyedi CIA-iratok beállítva\n\n` +
+        `• Védelem, szolgálat, ticket, TGF és egyedi CIA-iratok beállítva\n\n` +
         `🔒 Az egyszeri végső frissítés felhasználva; további telepítés nem engedélyezett.\n` +
         (result.commandRemoved ? `A /cia parancs eltávolítva erről a szerverről, és újraindításkor sem kerül vissza.\n` : `A parancs lezárt; a törlés átmenetileg sikertelen, a bot induláskor újra megpróbálja.\n`) +
         (result.persistenceWarning ? `${result.persistenceWarning}\n` : '') +
@@ -478,22 +478,11 @@ async function handleCommand(interaction) {
       }
       if (action === 'panelek') {
         const repaired = await repairSupportServer(interaction.guild, interaction.client.user, interaction.user.id);
-        return interaction.editReply(`✅ **${repaired.published} English NEXA panels and information messages** have been refreshed.`);
+        return interaction.editReply(`✅ **${repaired.published} NEXA-panel és tájékoztató** frissítve magyar és angol nyelven.`);
       }
-      if (action === 'angolositas') {
-        const result = await setupSupportServer(interaction.guild, interaction.client.user, interaction.member);
-        await recordAudit('support_server_english_migration', {
-          actorId: interaction.user.id,
-          guildId: interaction.guildId,
-          metadata: { roles: result.roleCount, categories: result.categoryCount, channels: result.channelCount, panels: result.published }
-        });
-        return interaction.editReply(
-          `✅ **The NEXA Support server now uses English by default.**\n` +
-          `• Existing managed roles, categories and channels were renamed without deleting their history.\n` +
-          `• ${result.published} English panels and information messages were published.\n` +
-          `• Hungarian remains available through the **🇭🇺 Magyar** role and **🇭🇺・hungarian-chat**.\n` +
-          `• New member, verification, ticket and role-selection messages now use English.`
-        );
+      if (action === 'nyelvek') {
+        const result = await require('./support-languages').sync(interaction.guild);
+        return interaction.editReply(`A nyelvválasztó itt érhető el <#${result.selector}>. ${result.hu} magyar és ${result.en} angol csatornát ellenőriztem.`);
       }
       const result = await setupSupportServer(interaction.guild, interaction.client.user, interaction.member);
       await recordAudit('support_server_setup', {
@@ -507,7 +496,7 @@ async function handleCommand(interaction) {
         `• ${result.categoryCount} kategória\n` +
         `• ${result.channelCount} csatorna\n` +
         `• ${result.published} panel és tájékoztató\n` +
-        `• Ultimate csomag és szigorú védelem aktiválva\n\n` +
+        `• Szigorú védelem aktiválva\n\n` +
         `A Discord **Szerverbeállítások → Közösség engedélyezése** részét neked kell egyszer kézzel befejezned.`
       );
     } catch (error) {
@@ -1315,6 +1304,7 @@ async function handleInteraction(interaction) {
     if (owner.maintenance && !isOwnerUser(interaction.user.id)) {
       return ephemeralError(interaction, owner.maintenanceMessage);
     }
+    if (String(interaction.customId || '').startsWith('support_lang:')) return await require('./support-languages').handle(interaction);
     if (String(interaction.customId || '').startsWith('voice_room:')) return await require('./voice-rooms').handleComponent(interaction);
     require('./next-design').load(interaction.guildId).catch(()=>null);require('./next-design').install(interaction);
     recordUsage('interaction', {
@@ -1362,7 +1352,6 @@ async function handleInteraction(interaction) {
     if (interaction.isButton() && String(interaction.customId || '').startsWith('nexa_task:')) return await require('./staff-workflow').handleButton(interaction);
     if (interaction.isUserSelectMenu() && String(interaction.customId || '').startsWith('belv_oral:')) return await require('./belv-oral-exam').handleUserSelect(interaction);
     if (interaction.isStringSelectMenu() && String(interaction.customId || '').startsWith('belv_oral:')) return await require('./belv-oral-exam').handleButton(interaction);
-    if (interaction.isButton() && String(interaction.customId || '').startsWith('mdt_')) return await handleMdtButton(interaction);
     if (interaction.isButton() && await require('./next-ticket-autopilot').handle(interaction)) return;
     if ((interaction.isButton() || interaction.isModalSubmit() || interaction.isStringSelectMenu() || interaction.isUserSelectMenu()) && await handleTicketOperations(interaction, createTicket)) return;
     if (interaction.isButton()) return await handleButton(interaction);
@@ -1371,7 +1360,6 @@ async function handleInteraction(interaction) {
     }
     if (interaction.isModalSubmit() && String(interaction.customId || '').startsWith('belv_activity:')) return await require('./belv-activity').handleModal(interaction);
     if (interaction.isModalSubmit() && String(interaction.customId || '').startsWith('belv_oral_score:')) return await require('./belv-oral-exam').handleModal(interaction);
-    if (interaction.isModalSubmit() && String(interaction.customId || '').startsWith('mdt_review:')) return await handleMdtReviewModal(interaction);
     if ((interaction.isButton() || interaction.isUserSelectMenu() || interaction.isModalSubmit()) && String(interaction.customId || '').startsWith('belv_legal:')) return await require('./belv-legal').handleInteraction(interaction);
     if (interaction.isModalSubmit()) return await handleModal(interaction);
   } catch (error) {

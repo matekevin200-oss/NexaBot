@@ -12,11 +12,10 @@ const {
   getOwnerSettings,
   setOwnerSettings,
   getModuleState,
-  grantGuildPlan,
   dashboardUrl,
   inviteUrl
 } = require('./config');
-const { supportTicketPanel, ticketPanel, staffPanel } = require('./panels');
+const { ticketPanel, staffPanel } = require('./panels');
 const { verificationPanel } = require('./engagement');
 const { rolePanel } = require('./community');
 const { shiftPanel } = require('./shifts');
@@ -527,8 +526,8 @@ function buildSupportSetupCommand() {
       .setName('javitas')
       .setDescription('Kijavítja a support modulokat, rangokat, csatornákat és globális tiltásokat.'))
     .addSubcommand((subcommand) => subcommand
-      .setName('angolositas')
-      .setDescription('A meglévő Support szervert biztonságosan angol alapnyelvre állítja.'))
+      .setName('nyelvek')
+      .setDescription('Ellenőrzi és helyreállítja a magyar és az angol csatornákat.'))
     .addSubcommand((subcommand) => subcommand
       .setName('ellenorzes')
       .setDescription('Ellenőrzi a szükséges rangokat, kategóriákat és csatornákat.'));
@@ -730,8 +729,8 @@ async function ensureCategory(guild, spec, roles) {
 const SUPPORT_CHANNEL_TOPICS = Object.freeze({
   welcome: 'Official NEXA welcome and onboarding information.',
   rules: 'Official NEXA Support server rules and safety requirements.',
-  verification: 'Verify your account to unlock community channels.',
-  language: 'Choose English or Hungarian and notification roles.',
+  verification: 'Optional verification and notification roles.',
+  language: 'Válassz nyelvet • Choose your language',
   announcements: 'Official NEXA service announcements.',
   updates: 'Release notes, product changes and beta updates.',
   status: 'NEXA bot, web, database and service status.',
@@ -883,7 +882,7 @@ function staticPanels() {
   return {
     welcome: [infoEmbed(
       '👋 Welcome to the official NEXA Bot server!',
-      'Get support, report bugs, submit ideas and follow NEXA Bot development here.\n\n**Start here:**\n1. Read `📜・rules`.\n2. Verify yourself in `✅・verification`.\n3. Choose your language and notification roles in `🌐・language-selection`.\n4. Open a private ticket in `🎫・open-ticket` when you need help.\n\n🇭🇺 Hungarian remains available from the language selector and in `🇭🇺・hungarian-chat`.'
+      'Get support, report bugs, submit ideas and follow NEXA Bot development here.\n\n**Start here:**\n1. Read `📜・rules`.\n2. Visit `📖・getting-started` for setup instructions.\n3. Ask a general question in `🧩・help` or open a private ticket in `🎫・open-ticket`.\n\nChange languages at any time in `🌐・language-selection`.'
     )],
     rules: [infoEmbed(
       '📜 NEXA Bot | Support — Rules',
@@ -900,7 +899,7 @@ function staticPanels() {
       '**By remaining on this server, you agree to these rules.**',
       COLORS.warning
     )],
-    announcements: [infoEmbed('📢 Official announcements', 'Important NEXA Bot news, maintenance notices and service announcements appear here. Select the `📢 Announcements` role in the language and roles panel to receive notifications.')],
+    announcements: [infoEmbed('📢 Official announcements', 'Important NEXA Bot news, maintenance notices and service announcements appear here. Select the `📢 Announcements` role in `✅・verification` to receive notifications.')],
     updates: [infoEmbed('📰 NEXA updates', 'Release notes, security fixes and newly released features are published here. Select `🧪 Beta Updates` if you want beta notifications.')],
     status: [infoEmbed('📊 NEXA system status', `🟢 **Discord bot:** online\n🟢 **Web dashboard:** available\n🟢 **Owner Center:** protected\n\nLive website and dashboard: ${root}`, COLORS.success)],
     about: [infoEmbed('🤖 About NEXA Bot', 'NEXA Bot is a multilingual Discord management platform for community, gaming, support, creator and large public servers. It combines moderation, security, tickets, logging, community tools and a modern web dashboard. English is the default language; Hungarian remains available.')],
@@ -967,18 +966,7 @@ async function publishSupportPanels(guild, channels, roles, botUser) {
     (message) => message.components.some((row) => row.components.some((component) => component.customId === 'engagement_verify')),
     verificationPanel('en')
   );
-  published += await replaceInteractivePanel(
-    channels.language,
-    botUser.id,
-    (message) => message.components.some((row) => row.components.some((component) => component.customId === 'community_self_roles')),
-    rolePanel(guild, [roles.hungarian.id, roles.english.id, roles.announcements.id, roles.beta.id], 'select')
-  );
-  published += await replaceInteractivePanel(
-    channels.ticketPanel,
-    botUser.id,
-    (message) => message.components.some((row) => row.components.some((component) => ['support_ticket_category_select', 'support_ticket_open'].includes(component.customId))),
-    supportTicketPanel('en', guild.id)
-  );
+  published += (await require('./support-languages').sync(guild)).published;
   await require('./support-status').ensureSchema();
   published += Number((await require('./support-status').publishPanel(channels.ownerCenter, botUser.id)).created);
   return published;
@@ -1554,11 +1542,6 @@ async function setupCiaServer(guild, botUser, ownerMember, options = {}) {
     const categoryPositions = CIA_CATEGORIES.map((spec, position) => categories[spec.key] ? ({ channel: categories[spec.key].id, position }) : null).filter(Boolean);
     if (categoryPositions.length) await guild.channels.setPositions(categoryPositions);
 
-    await grantGuildPlan(guild.id, 'ultimate', {
-      days: null,
-      grantedBy: ownerMember.id,
-      note: repair ? 'CIA frakciórendszer – bot owner javítás' : 'Egyszeri CIA frakciórendszer – bot owner telepítés'
-    });
     const ownerSettings = getOwnerSettings();
     if (!ownerSettings.rpGuilds.includes(guild.id)) {
       ownerSettings.rpGuilds.push(guild.id);
@@ -1734,11 +1717,6 @@ async function setupSupportServer(guild, botUser, ownerMember) {
     .filter(Boolean);
   if (orderedCategories.length) await guild.channels.setPositions(orderedCategories).catch(() => null);
 
-  await grantGuildPlan(guild.id, 'ultimate', {
-    days: null,
-    grantedBy: ownerMember?.id || 'owner',
-    note: 'Official NEXA Support Server'
-  });
 
   const config = JSON.parse(JSON.stringify(getGuildConfig(guild.id)));
   config.language = 'en';
@@ -1781,7 +1759,7 @@ async function setupSupportServer(guild, botUser, ownerMember) {
     dashboard: roles.management.id,
     verified: roles.verified.id
   });
-  config.community.selfRoles = [roles.hungarian.id, roles.english.id, roles.announcements.id, roles.beta.id];
+  config.community.selfRoles = [roles.announcements.id, roles.beta.id];
   config.messages.welcome = '👋 Welcome to the official NEXA Bot server, {tag}! Read the rules, then complete verification.';
   config.messages.goodbye = '👋 {username} has left the NEXA Bot community.';
   config.messages.ticket = 'Select a category and NEXA Bot will create a private support channel.';
@@ -1869,11 +1847,6 @@ async function repairSupportServer(guild, botUser, actorId) {
   }
   const { roles, channels, ticketCategory } = resources;
   await applyRolePositions(guild, roles);
-  await grantGuildPlan(guild.id, 'ultimate', {
-    days: null,
-    grantedBy: actorId || 'owner',
-    note: 'Hivatalos NEXA Support szerver – javítás'
-  });
 
   const config = JSON.parse(JSON.stringify(getGuildConfig(guild.id)));
   config.language = 'en';
@@ -1901,7 +1874,7 @@ async function repairSupportServer(guild, botUser, actorId) {
     dashboard: roles.management.id,
     verified: roles.verified.id
   });
-  config.community.selfRoles = [roles.hungarian.id, roles.english.id, roles.announcements.id, roles.beta.id];
+  config.community.selfRoles = [roles.announcements.id, roles.beta.id];
   config.messages.welcome = '👋 Welcome to the official NEXA Bot server, {tag}! Read the rules, then complete verification.';
   config.messages.goodbye = '👋 {username} has left the NEXA Bot community.';
   config.messages.ticket = 'Select a category and NEXA Bot will create a private support channel.';
@@ -1976,6 +1949,7 @@ module.exports = {
   CIA_INSTALLATION_VERSION,
   ciaStaticPanels,
   MANAGED_FOOTER,
+  LEGACY_MANAGED_FOOTERS,
   SUPPORT_GUILD_ID,
   SUPPORT_CATEGORIES,
   SUPPORT_ROLES,

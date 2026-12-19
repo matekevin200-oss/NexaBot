@@ -95,8 +95,8 @@ assert.equal(security.isAuthorizedMemberRoleChange({ action: AuditLogEvent.RoleD
 assert.equal(security.isAuthorizedMemberRoleChange({ action: AuditLogEvent.MemberRoleUpdate }, { ...manageRoleExecutor, user: { bot: true } }), false, 'bots are not exempt from member role update checks');
 assert.equal(security.isAuthorizedMemberRoleChange({ action: AuditLogEvent.MemberRoleUpdate }, { user: { bot: false }, permissions: { has: () => false } }), false, 'members without Manage Roles remain subject to the guard');
 
-const belv = read('src/belv-mdt.js');
-const belvMdt = require('../src/belv-mdt.js');
+const belv = read('src/belv-roster.js');
+const belvRoster = require('../src/belv-roster.js');
 assert.ok(!belv.includes('KIO'), 'KIO remains separate from BELV rank roster handling');
 const kio = read('src/belv-kio.js');
 assert.ok(order.includes('src/belv-kio.js'), 'BELV KIO module is included in the runtime bundle');
@@ -111,14 +111,14 @@ const legalSource = read('src/belv-legal.js');
 assert.ok(!/\.setPositions?\(/.test(divisionSource + legalSource), 'BELV setup leaves the Discord role hierarchy alone');
 assert.ok(!read('src/index.js').includes("require('./belv-divisions').ensureOnStartup"), 'startup does not provision BELV roles');
 assert.ok(read('src/index.js').includes('startBelvRosterMonitor'), 'the automatic BELV roster monitor still starts');
-assert.equal(belvMdt.buildBelvRosterCommand().toJSON().options[0].name, 'frissites', 'the manual roster update remains available');
+assert.equal(belvRoster.buildBelvRosterCommand().toJSON().options[0].name, 'frissites', 'the manual roster update remains available');
 assert.equal(divisions.classifyPrimaryBelvRole({id:'kio-alias',name:'Közúti főigazgató-helyettes'}),null,'a KIO chief deputy role is not misclassified as BELV leadership');
 assert.equal(new Set(Object.values(divisions.UNITS).map(unit => unit.category)).size, 2, 'the installer creates two uniquely named categories');
 assert.ok(Object.values(divisions.UNITS).every(unit => unit.texts.filter(([, ,scope])=>scope==='public').map(([key])=>key).sort().join(',')==='application,intro,rules'), 'only the application, intro and rules channels are exposed to the BELV roster');
 const divisionsCommand=divisions.buildCommand().toJSON();
 assert.equal(divisionsCommand.name,'belv-alosztaly','the subunit management command is registered for BELV');
 assert.ok(!read('src/index.js').includes("require('./belv-divisions').buildCommand()"),'the division command is not globally exposed outside BELV');
-assert.ok(read('src/belv-mdt.js').includes("require('./belv-divisions').syncGuildCommand(guild)"),'division command registration is scoped to the BELV guild');
+assert.ok(read('src/belv-roster.js').includes("require('./belv-divisions').syncGuildCommand(guild)"),'division command registration is scoped to the BELV guild');
 assert.equal(divisions.UNITS.szka.minRank,59,'SZKA requires a rank at least as senior as Vezető Ügynök');
 assert.equal(divisions.UNITS.ria.minRank,89,'RIA requires a rank at least as senior as Belvédelmi Ügynök');
 const eligibleSzka={roles:{cache:new Map([['1',{id:'1',name:'BV-50'}]])}};
@@ -151,10 +151,10 @@ assert.ok(belv.includes("client.on('guildMemberUpdate'") && belv.includes('belvR
 const belvRank = { id: '123456789012345678', name: 'BV-03', position: 10 };
 const otherRole = { id: '123456789012345679', name: 'Közösségi tag', position: 20 };
 const rankMember = (roles) => ({ roles: { cache: new Map(roles.map((role) => [role.id, role])) } });
-assert.equal(belvMdt.belvRankSignature(rankMember([belvRank])), belvMdt.belvRankSignature(rankMember([belvRank, otherRole])), 'non-BELV role changes do not count as a rank change');
-assert.notEqual(belvMdt.belvRankSignature(rankMember([belvRank])), belvMdt.belvRankSignature(rankMember([{ ...belvRank, name: 'BV-04' }])), 'changing the BELV rank changes the monitored rank signature');
-assert.equal(belvMdt.belvRankRoleChanged(belvRank, { ...belvRank }), false, 'unchanged BELV rank roles do not trigger reconciliation');
-assert.equal(belvMdt.belvRankRoleChanged(belvRank, { ...belvRank, position: 11 }), true, 'BELV rank role order changes trigger reconciliation');
+assert.equal(belvRoster.belvRankSignature(rankMember([belvRank])), belvRoster.belvRankSignature(rankMember([belvRank, otherRole])), 'non-BELV role changes do not count as a rank change');
+assert.notEqual(belvRoster.belvRankSignature(rankMember([belvRank])), belvRoster.belvRankSignature(rankMember([{ ...belvRank, name: 'BV-04' }])), 'changing the BELV rank changes the monitored rank signature');
+assert.equal(belvRoster.belvRankRoleChanged(belvRank, { ...belvRank }), false, 'unchanged BELV rank roles do not trigger reconciliation');
+assert.equal(belvRoster.belvRankRoleChanged(belvRank, { ...belvRank, position: 11 }), true, 'BELV rank role order changes trigger reconciliation');
 assert.ok(!belv.includes('if (!bot.permissions.has(PermissionFlagsBits.ManageNicknames)) fail'), 'nickname permission must not block roster publishing');
 const docs = read('src/documents.js');
 assert.ok(docs.includes('if (!member) return false;') && docs.includes('function isBelvDecisionMaker(member)'), 'BELV decision forms enforce server-side role checks');
@@ -225,7 +225,7 @@ assert.ok(shifts.includes('String(row.user_id)!==String(targetUserId)'), 'target
 assert.ok(shifts.includes('Math.abs(minutes)>10080'), 'shift correction is bounded');
 const bomo = read('src/bomo.js');
 const bomoDocs = read('src/documents.js');
-const bomoMdt = read('src/belv-mdt.js');
+const bomoRoster = read('src/belv-roster.js');
 assert.ok(order.includes('src/bomo.js'), 'BOMO Discord module is included in the runtime bundle');
 assert.ok(bomo.includes("const BELV_GUILD_ID = '1517509643734221030'"), 'BOMO setup is pinned to the BELV guild');
 assert.ok(bomo.includes('const MAX_INSTALL_ATTEMPTS = 5'), 'BOMO setup has a five-attempt limit');
@@ -255,7 +255,7 @@ assert.ok(!bomo.includes("title: 'Műveleti utasítás sablon'"), 'the static op
 assert.ok(bomo.includes('szerveren belüli RP-eseményekre'), 'BOMO documents are restricted to in-server RP events');
 assert.ok(bomoDocs.includes("require('./bomo').canSubmit(member, type.key)"), 'BOMO document submissions are checked server-side');
 assert.ok(bomoDocs.includes("require('./bomo').claimCaseDecision"), 'BOMO approvals are persisted and single-decision');
-assert.ok(bomoMdt.includes("require('./bomo').syncSetupCommand(guild)"), 'BOMO command sync runs only in the target BELV guild');
+assert.ok(bomoRoster.includes("require('./bomo').syncSetupCommand(guild)"), 'BOMO command sync runs only in the target BELV guild');
 assert.ok(read('src/interactions.js').includes("commandName === 'bomo-setup'"), 'BOMO setup interactions are routed');
 assert.ok(!read('src/bomo.js').includes('web-'), 'BOMO setup does not add a website route');
 
@@ -270,7 +270,7 @@ assert.ok(activity.includes('weekly') && activity.includes('leadership') && acti
 assert.ok(activity.includes("local.weekday === 'Sun' && Number(local.hour) >= 20") && activity.includes('Europe/Budapest') && activity.includes('publishSnapshot'), 'weekly preview and summary scheduler are installed');
 assert.ok(read('src/interactions.js').includes("startsWith('aktivitas-')") && read('src/interactions.js').includes("belv_activity:"), 'activity commands, buttons, and forms are routed');
 assert.ok(read('src/index.js').includes("require('./belv-activity').startJobs(readyClient)"), 'activity scheduler starts with the bot');
-assert.ok(read('src/belv-mdt.js').includes("require('./belv-activity').syncGuildCommands(guild)"), 'activity commands sync only through BELV guild setup');
+assert.ok(read('src/belv-roster.js').includes("require('./belv-activity').syncGuildCommands(guild)"), 'activity commands sync only through BELV guild setup');
 const activityModule = require('../src/belv-activity.js');
 assert.equal(activityModule.weekStartFor(new Date('2026-11-08T22:00:00Z')), '2026-11-02', 'Sunday evening in Budapest remains in the current week');
 assert.equal(activityModule.weekStartFor(new Date('2026-11-08T23:30:00Z')), '2026-11-09', 'Monday after Budapest midnight starts the next week');
@@ -290,7 +290,7 @@ assert.ok(legal.includes("LAWYER_ROLE='Ügyvédek'") && legal.includes('syncAtto
 assert.ok(read('src/index.js').includes("require('./belv-legal').syncAttorneyAggregate(member)"), 'lawyer aggregate role follows future rank changes');
 assert.ok(legal.includes('Lezáráskor az ügycsatorna megmarad') && legal.includes('csak olvasható'), 'case closure preserves the channel');
 assert.ok(legal.includes('guild.id!==BELV_GUILD_ID)return') && legal.includes("guild.commands.create(payload)"), 'legal commands register only in the BELV guild');
-assert.ok(read('src/belv-mdt.js').includes("require('./belv-legal').syncGuildCommands(guild)"), 'BELV startup sync publishes the legal commands on the BELV server');
+assert.ok(read('src/belv-roster.js').includes("require('./belv-legal').syncGuildCommands(guild)"), 'BELV startup sync publishes the legal commands on the BELV server');
 const legalModule = require('../src/belv-legal.js');
 assert.deepEqual(legalModule.buildCommands().map(command => command.name), ['belv-jogi-setup', 'belv-jogi-ugy', 'belv-jogi-lezaras']);
 assert.equal(legalModule.CATEGORIES.reduce((sum, category) => sum + category.channels.length, 0), 13, 'BELV legal setup includes the application channel');

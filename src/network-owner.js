@@ -1,5 +1,5 @@
 const { randomBytes } = require('node:crypto');
-const { isBotOwner, getGuildPlan } = require('./config');
+const { isBotOwner } = require('./config');
 const { recordAudit, recordError } = require('./telemetry');
 
 const pendingLeaves = new Set();
@@ -138,7 +138,7 @@ async function route(client, request, response, url, session, helpers) {
       ${left ? `<p class="notice" role="status">${t('NEXA left the server.', 'A NEXA kilépett a szerverről.')} <bdi>${esc(left.name)}</bdi> · ${esc(left.id)}</p>` : ''}
       <form method="get" action="${base}" class="actions"><input type="search" name="q" value="${esc(search)}" aria-label="${t('Server name or ID', 'Szervernév vagy azonosító')}" maxlength="100"><button class="btn secondary">${t('Search', 'Keresés')}</button></form>
       <div class="grid">${guilds.map(item => `<article class="card"><h2 style="overflow-wrap:anywhere"><bdi>${esc(item.name || item.id)}</bdi></h2>
-        <p class="muted">${esc(item.id)} · ${esc(getGuildPlan(item.id).toUpperCase())}</p>
+        <p class="muted">${esc(item.id)}</p>
         <div class="actions"><a class="btn secondary" href="${base}/${item.id}">${t('Server owner', 'Szervertulajdonos')}</a>
         ${leaveLink(item, hu, esc)}</div></article>`).join('') || `<p>${t('No matching servers.', 'Nincs találat.')}</p>`}</div>`;
   }

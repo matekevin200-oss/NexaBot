@@ -93,11 +93,10 @@ test('new rewards and transient failures catch up on eligible messages without a
   assert.equal(sent.length, 1);
 });
 
-test('existing plan, module, bot, and AI channel exclusions remain in effect', async (t) => {
+test('free access enables levels while module, bot, and AI channel exclusions remain in effect', async (t) => {
   const { guild, message, settings, earn, save } = await fixture(t, { pro: false });
-  assert.match((await settings('szintek', { aktiv: true })).content, /PRO/);
-  await earn();
-  await grantGuildPlan(guild.id, 'pro');
+  assert.doesNotMatch((await settings('szintek', { aktiv: true })).content, /PRO/);
+  assert.equal(require('../src/config').moduleEnabled(guild.id,'levels'), true);
   await settings('szintek', { aktiv: false });
   await earn();
   await settings('szintek', { aktiv: true });

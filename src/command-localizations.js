@@ -1,12 +1,6 @@
 const { Locale } = require('discord.js');
 const ENGLISH_LOCALES = Object.values(Locale).filter((locale) => locale !== 'hu');
 const TRANSLATIONS = Object.freeze({
-  mdt: ['mdt', 'Belv MDT: personal access and records.'],
-  'mdt.belepes': ['access-code', 'Create a personal, single-use MDT access code.'],
-  'mdt.script': ['load-script', 'Show your one-line loader for the Roblox MDT.'],
-  'mdt.kijelentkezes': ['logout', 'Revoke your own MDT sessions.'],
-  'mdt.telepites': ['install', 'Create missing MDT channels only; existing channels are left untouched.'],
-  'mdt.allapot': ['status', 'Show the MDT status. Configure it in the Owner Center.'],
   beallitas: ['settings', 'Configure NEXA Bot on this server.'],
   'beallitas.szintek': ['levels', 'Configure XP and announcements or view the current settings and rewards.'],
   'beallitas.szintek.aktiv': ['enabled', 'Enable XP and automatic role rewards.'],
@@ -102,7 +96,7 @@ const TRANSLATIONS = Object.freeze({
   'support-szerver.telepites': ['install', 'Create or update the complete server, permissions and panels.'],
   'support-szerver.panelek': ['panels', 'Refresh all NEXA-managed information and control panels.'],
   'support-szerver.javitas': ['repair', 'Repair support modules, roles, channels and global blocks.'],
-  'support-szerver.angolositas': ['english-migration', 'Safely migrate the existing Support server to English.'],
+  'support-szerver.nyelvek': ['languages', 'Check and restore the Hungarian and English language channels.'],
   'support-szerver.ellenorzes': ['check', 'Check required roles, categories and channels.'],
   cia: ['cia', 'Primary-owner-only CIA installer, updater and reinstaller.'],
   'cia.telepites': ['install', 'Create the complete CIA faction structure once.'],

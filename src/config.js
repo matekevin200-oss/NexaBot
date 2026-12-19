@@ -1,4 +1,3 @@
-const NETWORK_SCHEMA=require('./mdt-network-schema');
 const PLATFORM_SCHEMA=require('./platform-schema');
 const { Pool } = require('pg');
 const { PermissionFlagsBits } = require('discord.js');
@@ -129,7 +128,10 @@ function normalizePlan(value) {
   return Object.hasOwn(PLAN_LEVELS, plan) ? plan : 'free';
 }
 
+// Temporary free access preserves the stored grants for a future change in policy.
+const FREE_ACCESS = true;
 function getGuildEntitlement(guildId) {
+  if (FREE_ACCESS) return {guildId:String(guildId||''),plan:'free',source:'free_access',expiresAt:null,status:'active'};
   const id = String(guildId || '');
   const candidates = [];
   if (isBviGuild(id)) candidates.push({ guildId: id, plan: 'ultimate', source: 'owner_rp', expiresAt: null, status: 'active' });
@@ -153,7 +155,7 @@ function getGuildPlan(guildId) {
 }
 
 function planAllows(guildId, requiredPlan = 'free') {
-  return PLAN_LEVELS[getGuildPlan(guildId)] >= PLAN_LEVELS[normalizePlan(requiredPlan)];
+  return FREE_ACCESS || PLAN_LEVELS[getGuildPlan(guildId)] >= PLAN_LEVELS[normalizePlan(requiredPlan)];
 }
 
 function planAllowsModule(guildId, moduleKey) {
@@ -917,7 +919,6 @@ async function initializeConfigStore() {
       ALTER TABLE nexabot_web_support_tickets ADD COLUMN IF NOT EXISTS client_key TEXT;
       ALTER TABLE nexabot_web_support_tickets ADD COLUMN IF NOT EXISTS input_hash TEXT;
       CREATE UNIQUE INDEX IF NOT EXISTS nexabot_web_support_request ON nexabot_web_support_tickets(user_id,client_key) WHERE client_key IS NOT NULL;
-      ${NETWORK_SCHEMA}
       CREATE TABLE IF NOT EXISTS nexabot_ticket_open_locks (
         scope_key TEXT PRIMARY KEY, lease_token TEXT NOT NULL, expires_at TIMESTAMPTZ NOT NULL
       );
@@ -1266,94 +1267,6 @@ async function initializeConfigStore() {
         ON nexabot_aegis_scans (guild_id, created_at DESC);
       CREATE UNIQUE INDEX IF NOT EXISTS nexabot_one_aegis_baseline
         ON nexabot_aegis_scans (guild_id) WHERE is_baseline = TRUE;
-      CREATE TABLE IF NOT EXISTS nexabot_mdt_settings (
-        guild_id TEXT PRIMARY KEY, config JSONB NOT NULL,
-        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-      );
-      ALTER TABLE nexabot_mdt_settings ADD COLUMN IF NOT EXISTS version INTEGER NOT NULL DEFAULT 1;
-      CREATE TABLE IF NOT EXISTS nexabot_mdt_codes (
-        code_hash TEXT PRIMARY KEY, guild_id TEXT NOT NULL, user_id TEXT NOT NULL,
-        expires_at TIMESTAMPTZ NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS nexabot_mdt_codes_owner ON nexabot_mdt_codes(guild_id,user_id);
-      CREATE TABLE IF NOT EXISTS nexabot_mdt_sessions (
-        token_hash TEXT PRIMARY KEY, guild_id TEXT NOT NULL, user_id TEXT NOT NULL,
-        expires_at TIMESTAMPTZ NOT NULL, roblox_user_id TEXT NOT NULL DEFAULT ''
-      );
-      ALTER TABLE nexabot_mdt_sessions ADD COLUMN IF NOT EXISTS roblox_user_id TEXT NOT NULL DEFAULT '';
-      CREATE INDEX IF NOT EXISTS nexabot_mdt_sessions_owner ON nexabot_mdt_sessions(guild_id,user_id);
-      CREATE TABLE IF NOT EXISTS nexabot_mdt_records (
-        id BIGSERIAL PRIMARY KEY, guild_id TEXT NOT NULL, template_key TEXT NOT NULL,
-        title TEXT NOT NULL, fields JSONB NOT NULL, status TEXT NOT NULL,
-        approval_required BOOLEAN NOT NULL DEFAULT FALSE,
-        created_by TEXT NOT NULL, updated_by TEXT NOT NULL, reviewed_by TEXT,
-        review_reason TEXT, client_key TEXT NOT NULL, input_hash TEXT NOT NULL,
-        revision INTEGER NOT NULL DEFAULT 1, discord_state TEXT NOT NULL DEFAULT 'pending',
-        discord_channel_id TEXT, discord_message_id TEXT,
-        review_channel_id TEXT, review_message_id TEXT,
-        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-        UNIQUE(guild_id,created_by,client_key)
-      );
-      CREATE INDEX IF NOT EXISTS nexabot_mdt_records_guild ON nexabot_mdt_records(guild_id,id DESC);
-      CREATE INDEX IF NOT EXISTS nexabot_mdt_records_roblox
-        ON nexabot_mdt_records(guild_id,(fields->>'robloxId'),id DESC);
-      CREATE TABLE IF NOT EXISTS nexabot_mdt_history (
-        id BIGSERIAL PRIMARY KEY, guild_id TEXT NOT NULL,
-        record_id BIGINT NOT NULL REFERENCES nexabot_mdt_records(id) ON DELETE CASCADE,
-        revision INTEGER NOT NULL, actor_id TEXT NOT NULL, action TEXT NOT NULL,
-        snapshot JSONB NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-        UNIQUE(record_id,revision)
-      );
-      CREATE INDEX IF NOT EXISTS nexabot_mdt_history_lookup ON nexabot_mdt_history(guild_id,record_id,revision DESC);
-      CREATE OR REPLACE FUNCTION nexabot_mdt_version_history() RETURNS TRIGGER AS $mdt_history$
-      BEGIN
-        INSERT INTO nexabot_mdt_history(guild_id,record_id,revision,actor_id,action,snapshot)
-          VALUES(NEW.guild_id,NEW.id,NEW.revision,NEW.updated_by,
-            CASE WHEN TG_OP='INSERT' THEN 'create' WHEN NEW.status='archived' THEN 'archive'
-              WHEN NEW.reviewed_by IS NOT NULL THEN 'review' ELSE 'edit' END,
-            jsonb_build_object('title',NEW.title,'fields',NEW.fields,'status',NEW.status,
-              'reviewedBy',NEW.reviewed_by,'reviewReason',NEW.review_reason))
-          ON CONFLICT(record_id,revision) DO NOTHING;
-        RETURN NEW;
-      END;
-      $mdt_history$ LANGUAGE plpgsql;
-      DROP TRIGGER IF EXISTS nexabot_mdt_history_insert ON nexabot_mdt_records;
-      CREATE TRIGGER nexabot_mdt_history_insert AFTER INSERT ON nexabot_mdt_records
-        FOR EACH ROW EXECUTE FUNCTION nexabot_mdt_version_history();
-      DROP TRIGGER IF EXISTS nexabot_mdt_history_update ON nexabot_mdt_records;
-      CREATE TRIGGER nexabot_mdt_history_update AFTER UPDATE ON nexabot_mdt_records
-        FOR EACH ROW WHEN (OLD.revision IS DISTINCT FROM NEW.revision)
-        EXECUTE FUNCTION nexabot_mdt_version_history();
-      INSERT INTO nexabot_mdt_history(guild_id,record_id,revision,actor_id,action,snapshot,created_at)
-        SELECT guild_id,id,revision,updated_by,'import',jsonb_build_object('title',title,'fields',fields,'status',status,
-          'reviewedBy',reviewed_by,'reviewReason',review_reason),updated_at FROM nexabot_mdt_records
-        ON CONFLICT(record_id,revision) DO NOTHING;
-      INSERT INTO nexabot_schema_migrations(version,name)
-        VALUES(16,'nexa_21_reborn_mdt_history_support_operations') ON CONFLICT(version) DO NOTHING;
-      CREATE TABLE IF NOT EXISTS nexabot_mdt_provision_locks (
-        guild_id TEXT PRIMARY KEY, lease_token TEXT NOT NULL, expires_at TIMESTAMPTZ NOT NULL
-      );
-      CREATE TABLE IF NOT EXISTS nexabot_mdt_loader_links (
-        guild_id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, nonce TEXT NOT NULL,
-        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-      );
-      CREATE TABLE IF NOT EXISTS nexabot_mdt_scope (
-        scope_key TEXT PRIMARY KEY, guild_id TEXT NOT NULL
-      );
-      INSERT INTO nexabot_mdt_scope(scope_key,guild_id)
-        VALUES('belv','1517509643734221030') ON CONFLICT(scope_key) DO UPDATE SET guild_id=EXCLUDED.guild_id;
-      CREATE TABLE IF NOT EXISTS nexabot_mdt_discord (
-        guild_id TEXT PRIMARY KEY, state JSONB NOT NULL DEFAULT '{}'::jsonb,
-        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-      );
-      INSERT INTO nexabot_schema_migrations(version,name)
-      VALUES(14,'nexabot_20_3_0_mdt_members_discord_scope') ON CONFLICT(version) DO NOTHING;
-      INSERT INTO nexabot_schema_migrations(version,name)
-      VALUES(13,'nexabot_20_2_2_mdt_private_loader') ON CONFLICT(version) DO NOTHING;
-      INSERT INTO nexabot_schema_migrations(version,name)
-      VALUES(12,'nexabot_20_2_1_mdt_missing_channels_people') ON CONFLICT(version) DO NOTHING;
-      INSERT INTO nexabot_schema_migrations(version,name)
-      VALUES(11,'nexabot_20_2_belv_mdt') ON CONFLICT(version) DO NOTHING;
       CREATE TABLE IF NOT EXISTS nexabot_architect_deployments (
         id BIGSERIAL PRIMARY KEY,
         guild_id TEXT NOT NULL,

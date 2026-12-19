@@ -48,6 +48,11 @@ function communityPermissions(channel,settings) {
   const ids=settings.roles||{};
   const ignored=new Set([ids.staff,ids.dashboard,ids.shift,ids.bot].filter(Boolean));
   const configured=new Set([ids.human,ids.auto,ids.verified].filter(Boolean));
+  if (guild.id===require('./constants').SUPPORT_GUILD_ID) {
+    for (const role of roles.cache.values()) {
+      if (['🇭🇺 Magyar','🇬🇧 English'].includes(role.name)) configured.add(role.id);
+    }
+  }
   const common=[...(roles.cache?.values()||[])].filter(role=>
     !role.managed && !ignored.has(role.id) && !role.permissions?.any?.(PRIVILEGED) &&
     (configured.has(role.id) || GENERAL_ROLE.test(normalized(role.name)))

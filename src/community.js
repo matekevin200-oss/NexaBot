@@ -810,7 +810,7 @@ async function handleSelfRoleSelect(interaction) {
   await interaction.guild.roles.fetch();
   const config = getGuildConfig(interaction.guildId);
   const english = config.language === 'en';
-  const allowed = config.community.selfRoles;
+  const allowed = require('./support-languages').selfRoles(interaction.guild, config.community.selfRoles);
   if (!allowed.length) {
     return reportFailure(english ? '❌ No self-assignable roles are configured on this server.' : '❌ Nincsenek beállítva választható rangok ezen a szerveren.');
   }
@@ -864,7 +864,7 @@ async function handleRoleButton(interaction) {
   await interaction.deferUpdate();
   const reportFailure = (content) => interaction.followUp({ content, flags: EPHEMERAL });
   const roleId = interaction.customId.split(':')[1];
-  const allowed = getGuildConfig(interaction.guildId).community.selfRoles;
+  const allowed = require('./support-languages').selfRoles(interaction.guild, getGuildConfig(interaction.guildId).community.selfRoles);
   if (!allowed.includes(roleId)) return reportFailure('❌ Ez a rang már nem választható.');
 
   await interaction.guild.roles.fetch();
@@ -905,7 +905,7 @@ async function handleReactionRole(reaction, user, add) {
   if (!Array.isArray(roles)) return;
   const key = reaction.emoji.id || reaction.emoji.name;
   const mapping = roles.find((item) => item.emoji === key);
-  if (!mapping || !getGuildConfig(reaction.message.guild.id).community.selfRoles.includes(mapping.roleId)) return;
+  if (!mapping || !require('./support-languages').selfRoles(reaction.message.guild, getGuildConfig(reaction.message.guild.id).community.selfRoles).includes(mapping.roleId)) return;
   const member = await reaction.message.guild.members.fetch(user.id).catch(() => null);
   await reaction.message.guild.roles.fetch();
   const role = reaction.message.guild.roles.cache.get(mapping.roleId);

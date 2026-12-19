@@ -158,6 +158,9 @@ test('Autopilot limits context, scopes draft access, and uses approved active kn
   const supportGuild=require('../src/constants').SUPPORT_GUILD_ID;
   const supportConfig=config.getGuildConfig(supportGuild);
   await config.setGuildConfig(supportGuild,{...supportConfig,modules:{...supportConfig.modules,tickets:true}});
+  // The language gate is covered with a Discord guild fixture in support-languages.test.js.
+  // This scenario isolates consent on an already authorized support panel.
+  t.mock.method(require('../src/support-languages'),'canOpen',(interaction,type)=>interaction.guildId===supportGuild && type==='support');
   const submitOpening=async (customId,fields={})=>{
     await handleTicketOperations({customId,guildId:supportGuild,guild,
       fields:{getTextInputValue:()=>openingQuestion,...fields}},
