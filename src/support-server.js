@@ -158,7 +158,7 @@ const SUPPORT_CATEGORIES = Object.freeze([
     access: 'verified',
     channels: [
       ['general', '💬・general', 'chat', ['💬・általános']],
-      ['hungarianChat', '🇭🇺・hungarian-chat', 'chat', ['🌍・english-chat']],
+      ['hungarianChat', '💬・hu-beszélgetés', 'chat', ['🇭🇺・hungarian-chat','🌍・english-chat']],
       ['showcase', '🖼️・server-showcase', 'chat', ['🖼️・szerver-bemutatók']],
       ['botCommands', '🤖・bot-commands', 'chat', ['🤖・bot-parancsok']],
       ['giveaway', '🎉・giveaways', 'readonly', ['🎉・nyereményjáték']],
