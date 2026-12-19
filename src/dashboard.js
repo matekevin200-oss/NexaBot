@@ -4612,6 +4612,8 @@ async function upsertPanel(channel, botId, titlePrefix, payload) {
 }
 
 async function syncTicketPanels(guild, config, botUser) {
+  // The official server has two language-specific panels managed by support-languages.
+  if (guild.id === SUPPORT_GUILD_ID) return;
   if (!moduleEnabled(guild.id, 'tickets')) return;
   const channelIds=[...new Set([...(config.tickets.panelChannelIds||[]),config.channels.ticketPanel].filter(Boolean))];
   const errors=[];

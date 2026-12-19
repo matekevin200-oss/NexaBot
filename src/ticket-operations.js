@@ -62,6 +62,7 @@ function ticketLanguage(guild, config = getGuildConfig(guild.id), member) {
 function panelAllowsType(config, interaction, type, mode) {
   if (!moduleEnabled(interaction.guildId, 'tickets')) return false;
   if (mode === 'gateway') return require('./support-languages').canOpen(interaction,type);
+  if (interaction.guildId === SUPPORT_GUILD_ID) return false;
   const panelTypes = config.tickets.panelChannelTypes?.[interaction.channelId];
   if (Array.isArray(panelTypes)) return panelTypes.includes(type);
   return type === 'order' || config.tickets.enabledTypes.includes(type)

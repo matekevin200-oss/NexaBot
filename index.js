@@ -1350,6 +1350,7 @@ function ticketLanguage(guild, config = getGuildConfig(guild.id), member) {
 function panelAllowsType(config, interaction, type, mode) {
   if (!moduleEnabled(interaction.guildId, 'tickets')) return false;
   if (mode === 'gateway') return require('./support-languages').canOpen(interaction,type);
+  if (interaction.guildId === SUPPORT_GUILD_ID) return false;
   const panelTypes = config.tickets.panelChannelTypes?.[interaction.channelId];
   if (Array.isArray(panelTypes)) return panelTypes.includes(type);
   return type === 'order' || config.tickets.enabledTypes.includes(type)
@@ -14435,6 +14436,8 @@ async function upsertPanel(channel, botId, titlePrefix, payload) {
 }
 
 async function syncTicketPanels(guild, config, botUser) {
+  // The official server has two language-specific panels managed by support-languages.
+  if (guild.id === SUPPORT_GUILD_ID) return;
   if (!moduleEnabled(guild.id, 'tickets')) return;
   const channelIds=[...new Set([...(config.tickets.panelChannelIds||[]),config.channels.ticketPanel].filter(Boolean))];
   const errors=[];
@@ -32644,7 +32647,7 @@ const SUPPORT_CATEGORIES = Object.freeze([
     access: 'verified',
     channels: [
       ['general', '💬・general', 'chat', ['💬・általános']],
-      ['hungarianChat', '🇭🇺・hungarian-chat', 'chat', ['🌍・english-chat']],
+      ['hungarianChat', '💬・hu-beszélgetés', 'chat', ['🇭🇺・hungarian-chat','🌍・english-chat']],
       ['showcase', '🖼️・server-showcase', 'chat', ['🖼️・szerver-bemutatók']],
       ['botCommands', '🤖・bot-commands', 'chat', ['🤖・bot-parancsok']],
       ['giveaway', '🎉・giveaways', 'readonly', ['🎉・nyereményjáték']],
@@ -34486,7 +34489,7 @@ const huSections = [
     ['huSupport','🎧・Segítség HU','voice']
   ]],
   ['🇭🇺 • KÖZÖSSÉG', [
-    ['hungarianChat','🇭🇺・hungarian-chat','chat'],
+    ['hungarianChat','💬・hu-beszélgetés','chat'],
     ['huCommands','🤖・hu-parancsok','chat'],
     ['huVoice','🔊・Társalgó HU','voice']
   ]]
@@ -34580,7 +34583,7 @@ function localizedPanels(c) {
 }
 
 function hasControl(message,ids) {
-  return message.components?.some(row=>row.components?.some(c=>ids.includes(c.customId||c.custom_id)));
+  return message.components?.some(c=>ids.includes(c.customId||c.custom_id) || hasControl(c,ids));
 }
 async function upsert(channel, key, payload) {
   const {LEGACY_MANAGED_FOOTERS}=require('./support-server');
@@ -34597,9 +34600,24 @@ async function upsert(channel, key, payload) {
     (!controls.length || hasControl(old,[body.components[0].components[0].custom_id])) &&
     (!key.endsWith('Tickets') && key!=='ticketPanel' ||
       old.components[0].components[0].options?.map(x=>x.value).join(',')==='support,report,partnership,other');
-  const message = identical ? old : old ? await old.edit(body) : await channel.send(body);
-  if (key==='huTickets' || key==='ticketPanel') await require('./platform-panels').register(channel,message,payload);
-  return Number(!identical);
+  const design=require('./next-design');
+  const message = identical ? old : old ? await old.edit(design.prepareEdit(old,body,channel.guild.id)) : await channel.send(body);
+  let changed=Number(!identical);
+  if (key==='huTickets' || key==='ticketPanel') {
+    const registry=require('./platform-panels');
+    await registry.register(channel,message,payload);
+    // Keep previous Discord messages and links intact. Superseded bot panels
+    // should point to the current panel without offering obsolete categories.
+    for (const previous of recent.values()) {
+      if (previous.id===message.id || previous.author.id!==channel.guild.client.user.id || !registry.ticketPayload(previous)) continue;
+      const link='https://discord.com/channels/'+channel.guild.id+'/'+channel.id+'/'+message.id;
+      const linkPanel=key==='huTickets' ? info('🎫 Segítségkérés','[Nyisd meg az aktuális ticketpanelt]('+link+').')
+        : info('🎫 Need help?', '[Open the current support panel]('+link+').');
+      await previous.edit({...design.prepareEdit(previous,linkPanel,channel.guild.id),allowedMentions:{parse:[]}});
+      changed++;
+    }
+  }
+  return changed;
 }
 function safeRoles(roles) {
   for (const role of [roles.hungarian,roles.english]) {
@@ -34642,7 +34660,7 @@ async function handle(interaction) {
     if (languageOf(updated)!==lang) throw new Error('Language was not applied');
     const text=hu ? `🇭🇺 **Magyar csatornák bekapcsolva**\nKezdés <#${c.huWelcome.id}> · Szabályzat <#${c.huRules.id}> · Privát ticket <#${c.huTickets.id}>` :
       `🇬🇧 **English channels enabled**\nWelcome <#${c.welcome.id}> · Rules <#${c.rules.id}> · Private ticket <#${c.ticketPanel.id}>`;
-    return await interaction.editReply({content:text,allowedMentions:{parse:[]}});
+    return await interaction.editReply({embeds:[{description:text,color:hu?0x36b98a:0x5865f2}],allowedMentions:{parse:[]}});
   } finally { pending.delete(user.id); }
 }
 
@@ -34721,6 +34739,7 @@ async function install(guild) {
       }
       if (privateChannel(ch)) throw new Error('Protected support channel '+ch.id);
       if (ch.parentId!==parent.id) ch=await ch.setParent(parent.id,{lockPermissions:false,reason});
+      if (key==='hungarianChat' && ch.name!==title) ch=await ch.setName(title,reason);
       await apply(ch,'hu',mode);
       c[key]=ch;
     }
@@ -34776,6 +34795,8 @@ async function install(guild) {
   const rolesPanel=require('./community').rolePanel(guild,[roles.announcements.id,roles.beta.id],'button',
     {title:'🔔 Notification settings',description:'Toggle announcements or beta updates below.',instructions:'Click a button again to turn notifications off.',closing:'You can change your language in <#'+c.language.id+'>.'});
   stats.published+=await upsert(c.verification,'notifications',rolesPanel);
+  stats.huTicketPanel=c.huTickets.id;
+  stats.enTicketPanel=c.ticketPanel.id;
   await recordAudit('support_language_sync',{guildId:guild.id,metadata:stats});
   return stats;
 }

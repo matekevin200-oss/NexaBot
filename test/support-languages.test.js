@@ -64,7 +64,14 @@ test('Only the official guild uses the language gate. Existing members reset onc
   const fresh=member('fresh');
   assert.throws(()=>gate.sync({id:'another guild'}));
   const old=await channels.language.send({embeds:[],components:[{components:[{customId:'community_self_roles'}]}]});
+  const legacy=await channels.ticketPanel.send({flags:32768,embeds:[],components:[{type:17,components:[{type:1,components:[{custom_id:'ticket_type:purchase'}]}]}]});
   const result=await gate.sync(guild);
+  assert.ok(!JSON.stringify(legacy.components).includes('ticket_type:purchase'));
+  assert.ok(JSON.stringify(legacy.components).includes('Open the current support panel'));
+  assert.equal((await channels.ticketPanel.messages.fetch()).size,2);
+  const {syncTicketPanels}=require('../src/dashboard');
+  await syncTicketPanels(guild,{},guild.client.user);
+  assert.equal((await channels.ticketPanel.messages.fetch()).size,2);
   assert.equal(result.reset,1);
   assert.equal(result.hu,13);
   assert.equal(result.en,25);
@@ -91,7 +98,7 @@ test('Only the official guild uses the language gate. Existing members reset onc
   assert.ok(!channels.rules.permissionsFor(roles.english,false).has(P.SendMessages,false));
   assert.ok(channels.general.permissionsFor(roles.english,false).has(P.SendMessages,false));
   const click={guild,guildId:id,user:normal.user,channelId:channels.language.id,message:old,member:normal,
-    deferReply:async()=>{},editReply:async body=>body.content,reply:async()=>false};
+    deferReply:async()=>{},editReply:async body=>body.embeds[0].description,reply:async()=>false};
   assert.equal(await gate.handle({...click,customId:'support_lang:admin'}),false);
   assert.match(await gate.handle({...click,customId:'support_lang:hu'}),/Magyar/);
   const huTickets=guild.channels.cache.find(c=>c.name.includes('hu-ticket'));
