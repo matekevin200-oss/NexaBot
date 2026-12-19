@@ -166,9 +166,7 @@ function consentPath(guildId) {
 }
 
 function supportInvite() {
-  const invite = String(process.env.NEXA_SUPPORT_INVITE_URL || process.env.SUPPORT_SERVER_INVITE_URL || '').trim();
-  return /^https:\/\/(?:discord\.gg\/|discord\.com\/invite\/)[A-Za-z0-9-]+\/?$/.test(invite)
-    ? invite : 'https://discord.gg/6fjQFAVqNz';
+  return require('./support-hub').invite();
 }
 
 function renderTemplate(guild, owner, body, language) {

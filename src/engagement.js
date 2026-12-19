@@ -16,7 +16,7 @@ const {
   getModuleState,
   moduleEnabled
 } = require('./config');
-const { COLORS } = require('./constants');
+const { COLORS, SUPPORT_GUILD_ID } = require('./constants');
 const { baseEmbed, ephemeralError } = require('./utils');
 const { pick } = require('./i18n');
 const { recordAudit, recordError, recordUsage } = require('./telemetry');
@@ -353,7 +353,7 @@ async function handleStarboardReaction(reaction, user) {
   if (reaction.message.partial) await reaction.message.fetch().catch(() => null);
   const message = reaction.message;
   const guild = message.guild;
-  if (!guild || message.author?.bot || !moduleEnabled(guild.id, 'starboard')) return;
+  if (!guild || guild.id===SUPPORT_GUILD_ID || message.author?.bot || !moduleEnabled(guild.id, 'starboard')) return;
   const target = configuredChannel(guild, 'starboard');
   if (!target?.isTextBased() || message.channelId === target.id) return;
   const threshold = getGuildConfig(guild.id).community.starboardThreshold;

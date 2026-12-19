@@ -11090,7 +11090,7 @@ html body.nexa-v153 .home-feature:nth-child(3n){border-top:2px solid #54aecf}
 <a href="/network/events?lang=${pageLanguage}">${pageLanguage === 'en' ? 'Events' : 'Események'}</a>
 <a href="${privacyUrl}">${privacyLabel}</a>
 <a href="/terms?lang=${pageLanguage}">${pageLanguage === 'en' ? 'Terms' : 'Feltételek'}</a>
-<a href="https://discord.gg/6fjQFAVqNz" target="_blank" rel="noopener noreferrer">NEXA Support</a>
+<a href="${require('./support-hub').invite()}" target="_blank" rel="noopener noreferrer">NEXA Support</a>
 <a href="${PARTNER_DISCORD_URL}" target="_blank" rel="noopener noreferrer">${pageLanguage === 'en' ? 'Partner server: Gaming Community' : 'Társszerver: Gaming Community'}</a>
 </nav></footer>` : ''}`}<dialog id="n5-palette"><div class="n5-tools"><h2>${pageLanguage==='en'?'Find anything':'Keresés'}</h2><button type="button" class="btn secondary" data-n5-search-close>×</button></div><input type="search" aria-label="Search"><div class="n5-search-results" data-search-results></div></dialog><script src="/assets/nexa-dashboard.js?v=guild-activity-xp" defer></script><script src="/assets/nexa-next.js" defer></script><style id="nexa-final-design">
 /* NEXA NIGHTSHIFT — full product redesign */
@@ -11829,7 +11829,7 @@ function landing(client, session, language = 'hu', promoted = []) {
   const members = guilds.reduce((sum, guild) => sum + Number(guild.memberCount || 0), 0);
   const online = client.isReady?.() !== false;
   const dashboardHref = session ? '/dashboard' : '/login';
-  const supportUrl = 'https://discord.gg/6fjQFAVqNz';
+  const supportUrl = require('./support-hub').invite();
   const invite = escapeHtml(inviteUrl());
   const features = [
     ['security', t('Protection and moderation', 'Védelem és moderáció'), t('Automod, anti-raid and permission-based moderation. Review actions and security alerts in the logs.', 'Automod, anti-raid és jogosultsághoz kötött moderáció. A naplókban követheted az intézkedéseket és a biztonsági riasztásokat.'), ['Automod', 'Anti-Raid', t('Audit logs', 'Eseménynapló')]],
@@ -12299,7 +12299,7 @@ function nexaIntroduction() {
     '• NEXA AI és webes kezelőfelület',
     'NEXA meghívása: ' + inviteUrl(),
     'Webes kezelőfelület: ' + rootUrl(),
-    'NEXA Support: https://discord.gg/6fjQFAVqNz'
+    'NEXA Support: ' + require('./support-hub').invite()
   ].join('\n');
 }
 
@@ -13848,7 +13848,7 @@ function settingsPage(guild, config, session, saved = false, options = {}) {
   const enabledModules = Object.entries(config.modules).filter(([key]) => key !== 'bvi' && moduleEnabled(guild.id, key)).length + (rpEnabled ? 1 : 0);
   const icon = guildIcon(guild);
   if (guild.id === SUPPORT_GUILD_ID) {
-    const supportContent = `<div class="page-head server">${icon}<div class="server-body"><div class="section-kicker">OFFICIAL NEXA OPERATIONS</div><h1>NEXA Support Center <span class="badge ultimate">MANAGED</span></h1><div class="muted">The official NEXA Support server is isolated, owner-managed and restart-safe.</div></div><a class="btn secondary" href="/dashboard">← Szerverek</a></div>${saved ? '<div class="notice">✓ A Support Center automatikus ellenőrzése elkészült.</div>' : ''}<div class="stats"><div class="stat"><div class="stat-value">${guild.memberCount}</div><div class="stat-label">Tag</div></div><div class="stat"><div class="stat-value">2</div><div class="stat-label">Nyelv</div></div><div class="stat"><div class="stat-value">HU / EN</div><div class="stat-label">Nyelvválasztás</div></div><div class="stat"><div class="stat-value">SAFE</div><div class="stat-label">Restart audit</div></div></div><section class="card section ticket-center"><div class="section-kicker">NEXA SUPPORT GATEWAY</div><h2 class="section-title">🛰️ Felügyelt Support rendszer</h2><div class="notice">Belépéskor a nyelvválasztó fogadja a tagokat. A nyelv később is módosítható. A privát ticketeket csak a résztvevők és az ügyintézők látják.</div><div class="ticket-status-grid"><div><strong>Ticketek</strong><span>✓ Technikai segítség</span></div><div><strong>Ügytípusok</strong><span>✓ Hiba, partner</span></div><div><strong>Védelem</strong><span>✓ Anti-Raid + Anti-Nuke</span></div><div><strong>Nyelv</strong><span>✓ Magyar és angol</span></div></div><div class="ticket-flow"><span>① Nyelvválasztás</span><b>→</b><span>② Szabályzat és útmutató</span><b>→</b><span>③ Privát ticket</span><b>→</b><span>④ Napló és átirat</span></div></section><section class="card section"><h2>Fix Support ticket-típusok</h2><div class="module-grid"><div class="switch">🛠️ Technikai segítség</div><div class="switch">🧪 Hibajelentés</div><div class="switch">🤝 Partnerség</div><div class="switch">📨 Egyéb NEXA ügy</div></div><p class="help">Ezek kizárólag a hivatalos Support szerveren jelennek meg. A többi szerver saját ticket-típusait a saját Ticket Centerében állíthatja.</p></section>`;
+    const supportContent = `<div class="page-head server">${icon}<div class="server-body"><div class="section-kicker">OFFICIAL NEXA OPERATIONS</div><h1>NEXA Support Center <span class="badge ultimate">MANAGED</span></h1><div class="muted">NEXA Support · Magyar és angol ügyfélszolgálat</div></div><a class="btn secondary" href="/dashboard">← Szerverek</a></div>${saved ? '<div class="notice">✓ A Support Center automatikus ellenőrzése elkészült.</div>' : ''}<div class="stats"><div class="stat"><div class="stat-value">${guild.memberCount}</div><div class="stat-label">Tag</div></div><div class="stat"><div class="stat-value">2</div><div class="stat-label">Nyelv</div></div><div class="stat"><div class="stat-value">HU / EN</div><div class="stat-label">Nyelvválasztás</div></div><div class="stat"><div class="stat-value">SAFE</div><div class="stat-label">Restart audit</div></div></div><section class="card section ticket-center"><div class="section-kicker">NEXA SUPPORT GATEWAY</div><h2 class="section-title">🛰️ Felügyelt Support rendszer</h2><div class="notice">Belépéskor a nyelvválasztó fogadja a tagokat. Mindkét nyelven 13 csatorna, önkiszolgáló tudásbázis és külön ticketpanel érhető el. A nyelv később is módosítható. A privát ticketeket csak a résztvevők és az ügyintézők látják.</div><div class="ticket-status-grid"><div><strong>Ticketek</strong><span>✓ Technikai segítség</span></div><div><strong>Ügytípusok</strong><span>✓ Hiba, partner</span></div><div><strong>Védelem</strong><span>✓ Anti-Raid + Anti-Nuke</span></div><div><strong>Nyelv</strong><span>✓ Magyar és angol</span></div></div><div class="ticket-flow"><span>① Nyelvválasztás</span><b>→</b><span>② Szabályzat és útmutató</span><b>→</b><span>③ Privát ticket</span><b>→</b><span>④ Napló és átirat</span></div></section><section class="card section"><h2>Fix Support ticket-típusok</h2><div class="module-grid"><div class="switch">🛠️ Technikai segítség</div><div class="switch">🧪 Hibajelentés</div><div class="switch">🤝 Partnerség</div><div class="switch">📨 Egyéb NEXA ügy</div></div><p class="help">Ezek kizárólag a hivatalos Support szerveren jelennek meg. A többi szerver saját ticket-típusait a saját Ticket Centerében állíthatja.</p></section>`;
     return layout('NEXA Support Center', localizeControlCenterHtml(supportContent, language), session, config.branding, language);
   }
   const selectedPanelIds=config.tickets.panelChannelIds.length?config.tickets.panelChannelIds:[config.channels.ticketPanel].filter(Boolean);
@@ -14510,7 +14510,7 @@ async function syncConfiguredPanels(guild, config, botUser, options = {}) {
     if(config.branding.logoUrl)payload.embeds[0].setThumbnail(config.branding.logoUrl);
     await upsertPanel(channel,botUser.id,'🛡️ NEXA',payload);
   });
-  if (moduleEnabled(guild.id,'verification') && config.channels.verification) await attempt(async()=>{
+  if (guild.id!==SUPPORT_GUILD_ID && moduleEnabled(guild.id,'verification') && config.channels.verification) await attempt(async()=>{
     const channel=await findChannel(config.channels.verification);
     if(!channel?.isTextBased?.())throw Error('Configured verification channel unavailable');
     await upsertVerificationPanel(guild,channel,botUser.id);
@@ -16965,7 +16965,7 @@ const {
   getModuleState,
   moduleEnabled
 } = require('./config');
-const { COLORS } = require('./constants');
+const { COLORS, SUPPORT_GUILD_ID } = require('./constants');
 const { baseEmbed, ephemeralError } = require('./utils');
 const { pick } = require('./i18n');
 const { recordAudit, recordError, recordUsage } = require('./telemetry');
@@ -17302,7 +17302,7 @@ async function handleStarboardReaction(reaction, user) {
   if (reaction.message.partial) await reaction.message.fetch().catch(() => null);
   const message = reaction.message;
   const guild = message.guild;
-  if (!guild || message.author?.bot || !moduleEnabled(guild.id, 'starboard')) return;
+  if (!guild || guild.id===SUPPORT_GUILD_ID || message.author?.bot || !moduleEnabled(guild.id, 'starboard')) return;
   const target = configuredChannel(guild, 'starboard');
   if (!target?.isTextBased() || message.channelId === target.id) return;
   const threshold = getGuildConfig(guild.id).community.starboardThreshold;
@@ -17655,25 +17655,8 @@ const { captureDiscordSupportReply } = require('./web-support');
 const { captureTicketFirstResponse } = require('./ticket-operations');
 const { registerGuildMembershipNotifications } = require('./guild-membership');
 
-let cachedSupportInvite = null;
 async function getSupportInviteUrl(client) {
-  const configured = String(process.env.SUPPORT_SERVER_INVITE_URL || process.env.NEXA_SUPPORT_INVITE_URL || '').trim();
-  if (/^https:\/\/(?:discord\.gg\/[A-Za-z0-9-]+|discord\.com\/invite\/[A-Za-z0-9-]+)\/?$/i.test(configured)) return configured;
-  if (cachedSupportInvite) return cachedSupportInvite;
-  const supportGuild = client.guilds.cache.get(SUPPORT_GUILD_ID);
-  if (!supportGuild) return null;
-  const me = supportGuild.members.me || await supportGuild.members.fetchMe().catch(() => null);
-  if (!me) return null;
-  const candidates = [supportGuild.channels.cache.find(ch=>['🌐・language-selection','🌐・nyelvválasztás'].includes(ch.name)), supportGuild.systemChannel, ...supportGuild.channels.cache
-    .filter((channel) => [ChannelType.GuildText, ChannelType.GuildAnnouncement].includes(channel.type))
-    .sort((a, b) => Number(/support|üdv|welcome|általános|general|info/i.test(b.name)) - Number(/support|üdv|welcome|általános|general|info/i.test(a.name)) || a.rawPosition - b.rawPosition)
-    .values()];
-  for (const channel of candidates) {
-    if (!channel?.isTextBased?.() || !channel.permissionsFor(me)?.has(PermissionFlagsBits.CreateInstantInvite)) continue;
-    const invite = await channel.createInvite({ maxAge: 0, maxUses: 0, unique: false, reason: 'NEXA Support meghívó újonnan csatlakozott szerverekhez' }).catch(() => null);
-    if (invite?.url) { cachedSupportInvite = invite.url; return cachedSupportInvite; }
-  }
-  return null;
+  return require('./support-hub').invite();
 }
 
 function registerEvents(client) {
@@ -20241,9 +20224,7 @@ function consentPath(guildId) {
 }
 
 function supportInvite() {
-  const invite = String(process.env.NEXA_SUPPORT_INVITE_URL || process.env.SUPPORT_SERVER_INVITE_URL || '').trim();
-  return /^https:\/\/(?:discord\.gg\/|discord\.com\/invite\/)[A-Za-z0-9-]+\/?$/.test(invite)
-    ? invite : 'https://discord.gg/6fjQFAVqNz';
+  return require('./support-hub').invite();
 }
 
 function renderTemplate(guild, owner, body, language) {
@@ -23162,7 +23143,6 @@ const { buildChronoGuardCommand, startChronoGuardJobs } = require('./chronoguard
 const { buildAegisCommand } = require('./aegis');
 const { retireLegacyCommands } = require('./platform-update');
 const {
-  auditSupportServer,
   buildCiaSetupCommand,
   buildSupportSetupCommand,
   registerCiaCommandInOwnerGuilds,
@@ -23384,36 +23364,17 @@ client.once(Events.ClientReady, async (readyClient) => {
     readyClient.nexaCommandsReady=true;
     const supportGuild = readyClient.guilds.cache.get(SUPPORT_GUILD_ID);
     if (supportGuild) {
-      try {
-        const audit = auditSupportServer(supportGuild);
-        if (audit.complete) {
-          const reconcileLanguages = (attempt = 0) => {
-            require('./support-languages').sync(supportGuild).catch(async error => {
-              await recordError(error, { command: 'support_language_sync', guildId: SUPPORT_GUILD_ID });
-              if (attempt < 2 && !power.isPaused()) setTimeout(() => reconcileLanguages(attempt + 1), 30000 * (attempt + 1)).unref();
-            });
-          };
-          reconcileLanguages();
-          console.log(`A NEXA Support Center felismerve, újratelepítés kihagyva: ${SUPPORT_GUILD_ID}`);
-        } else {
-          const missing = [...audit.missingRoles, ...audit.missingCategories, ...audit.missingChannels];
-          console.warn(`A NEXA Support Center hiányos (${missing.length} elem), de az újraindítás biztonsági okból nem módosítja. Futtasd kézzel: /support-szerver javitas`);
-        }
-      } catch (supportError) {
-        console.error('A NEXA Support Center indítási ellenőrzése sikertelen:', supportError);
-        await recordError(supportError, { command: 'support_server_startup_audit', guildId: SUPPORT_GUILD_ID });
-      }
-    }
-    if (supportGuild) {
-      try {
-        const supportResources = require('./support-server').resolveSupportResources(supportGuild);
-        await require('./support-status').ensureSchema();
-        const statusPanel = await require('./support-status').publishPanel(supportResources.channels.ownerCenter, readyClient.user.id);
-        console.log(`NEXA állapotközlemény-panel ellenőrizve: ${statusPanel.created ? 'létrehozva' : 'frissítve'}`);
-      } catch (statusPanelError) {
-        console.error('A NEXA állapotközlemény-panel indítási ellenőrzése sikertelen:', statusPanelError);
-        await recordError(statusPanelError, { command: 'support_status_panel_startup', guildId: SUPPORT_GUILD_ID });
-      }
+      const reconcile = (attempt=0) => {
+        require('./support-hub').sync(supportGuild).then(async () => {
+          const {channels}=require('./support-server').resolveSupportResources(supportGuild);
+          await require('./support-status').ensureSchema();
+          await require('./support-status').publishPanel(channels.ownerCenter,readyClient.user.id);
+        }).catch(async error=>{
+          await recordError(error,{command:'support_hub_sync',guildId:SUPPORT_GUILD_ID});
+          if(attempt<2 && !power.isPaused()) setTimeout(()=>reconcile(attempt+1),30000*(attempt+1)).unref();
+        });
+      };
+      reconcile();
     }
     console.log(`NexaBot elindult: ${readyClient.user.tag}`);
     await require('./btk').seedCanonicalDataset().then((count) => {
@@ -23752,11 +23713,9 @@ const { handleTicketOperations, handleTicketCommand, ticketLanguage, ticketExtra
 const { canonicalCommandName } = require('./command-localizations');
 const {
   auditCiaServer,
-  auditSupportServer,
   isCiaInstallationComplete,
   refreshCiaAmericanRanks,
   repairCiaServer,
-  repairSupportServer,
   resolveSupportResources,
   setupCiaServer,
   setupSupportServer
@@ -24065,75 +24024,15 @@ async function handleCommand(interaction) {
     }
     const action = interaction.options.getSubcommand();
     if (action === 'ellenorzes') {
-      const audit = auditSupportServer(interaction.guild);
-      const verification = getModuleState(interaction.guildId, 'verification');
-      if (audit.complete && verification.enabled) {
-        return interaction.reply({ content: '✅ A teljes NEXA Support szerverstruktúra megtalálható, és a tagellenőrzés aktív.', flags: EPHEMERAL });
-      }
-      if (audit.complete) {
-        const reason = verification.remotelyDisabled
-          ? 'az Owner Center globális vészkapcsolója tiltja'
-          : verification.planAllowed
-            ? 'a szerver beállításaiban ki van kapcsolva'
-            : 'a szerver csomagja nem engedélyezi';
-        return interaction.reply({
-          content: `⚠️ A szerverstruktúra teljes, de a tagellenőrzés nem aktív, mert ${reason}.\nFuttasd: \`/support-szerver javitas\``,
-          flags: EPHEMERAL
-        });
-      }
-      const lines = [];
-      if (audit.missingRoles.length) lines.push(`**Hiányzó rangok:** ${audit.missingRoles.join(', ')}`);
-      if (audit.missingCategories.length) lines.push(`**Hiányzó kategóriák:** ${audit.missingCategories.join(', ')}`);
-      if (audit.missingChannels.length) lines.push(`**Hiányzó csatornák:** ${audit.missingChannels.join(', ')}`);
-      return interaction.reply({ content: `⚠️ A telepítés még nem teljes.\n${lines.join('\n')}`, flags: EPHEMERAL });
+      const current=require('./support-hub').current(interaction.guild);
+      return interaction.reply({flags:EPHEMERAL,content:current
+        ? `A NEXA Support elérhető. Nyelvválasztás <#${current.channels.language.id}>`
+        : 'A szerver ellenőrzése folyamatban van.'});
     }
     await interaction.deferReply({ flags: EPHEMERAL });
     try {
-      if (action === 'javitas') {
-        const repaired = await repairSupportServer(interaction.guild, interaction.client.user, interaction.user.id);
-        await recordAudit('support_server_repair', {
-          actorId: interaction.user.id,
-          guildId: interaction.guildId,
-          metadata: {
-            panels: repaired.published,
-            globalVerificationBlockRemoved: repaired.hadGlobalVerificationBlock
-          }
-        });
-        if (!repaired.verification.enabled) {
-          return interaction.editReply('❌ A javítás lefutott, de a tagellenőrzés még nem aktív. Nézd meg a Render naplót.');
-        }
-        return interaction.editReply(
-          `✅ **A NEXA Support rendszer kijavítva.**\n` +
-          `• Tagellenőrzés: aktív\n` +
-          `• Ellenőrzött rang és csatorna: beállítva\n` +
-          `• Panelek frissítve: ${repaired.published}\n` +
-          `${repaired.hadGlobalVerificationBlock ? '• Globális tagellenőrzési tiltás: eltávolítva\n' : ''}` +
-          `Most nyomd meg újra az **Ellenőrzés** gombot.`
-        );
-      }
-      if (action === 'panelek') {
-        const repaired = await repairSupportServer(interaction.guild, interaction.client.user, interaction.user.id);
-        return interaction.editReply(`✅ **${repaired.published} NEXA-panel és tájékoztató** frissítve magyar és angol nyelven.`);
-      }
-      if (action === 'nyelvek') {
-        const result = await require('./support-languages').sync(interaction.guild);
-        return interaction.editReply(`A nyelvválasztó itt érhető el <#${result.selector}>. ${result.hu} magyar és ${result.en} angol csatornát ellenőriztem.`);
-      }
-      const result = await setupSupportServer(interaction.guild, interaction.client.user, interaction.member);
-      await recordAudit('support_server_setup', {
-        actorId: interaction.user.id,
-        guildId: interaction.guildId,
-        metadata: { roles: result.roleCount, categories: result.categoryCount, channels: result.channelCount, panels: result.published }
-      });
-      return interaction.editReply(
-        `✅ **A NEXA Support szerver elkészült.**\n` +
-        `• ${result.roleCount} rang\n` +
-        `• ${result.categoryCount} kategória\n` +
-        `• ${result.channelCount} csatorna\n` +
-        `• ${result.published} panel és tájékoztató\n` +
-        `• Szigorú védelem aktiválva\n\n` +
-        `A Discord **Szerverbeállítások → Közösség engedélyezése** részét neked kell egyszer kézzel befejezned.`
-      );
+      const result=await require('./support-hub').sync(interaction.guild);
+      return interaction.editReply(`A NEXA Support ellenőrzése elkészült. ${result.hu} magyar és ${result.en} angol csatorna, ${result.roleCount} rang. Nyelvválasztás <#${result.selector}>`);
     } catch (error) {
       console.error('NEXA Support szerver telepítési hiba:', error);
       await recordError(error, { command: 'support-szerver', guildId: interaction.guildId, userId: interaction.user.id });
@@ -24939,7 +24838,7 @@ async function handleInteraction(interaction) {
     if (owner.maintenance && !isOwnerUser(interaction.user.id)) {
       return ephemeralError(interaction, owner.maintenanceMessage);
     }
-    if (String(interaction.customId || '').startsWith('support_lang:')) return await require('./support-languages').handle(interaction);
+    if (/^support_(?:lang|guide|pref):/.test(interaction.customId||'')) return await require('./support-languages').handle(interaction);
     if (String(interaction.customId || '').startsWith('voice_room:')) return await require('./voice-rooms').handleComponent(interaction);
     require('./next-design').load(interaction.guildId).catch(()=>null);require('./next-design').install(interaction);
     recordUsage('interaction', {
@@ -25402,37 +25301,6 @@ function ticketPanel(customDescription = null, language = 'hu', enabledTypes = n
   return { flags: MessageFlags.IsComponentsV2, components: [container], allowedMentions: { parse: [] } };
 }
 
-function supportTicketPanel(language = 'en') {
-  const embed = new EmbedBuilder()
-    .setColor(0x35d07f)
-    .setTitle(l(language, '🛰️ NEXA ügyfélszolgálat', '🛰️ NEXA Support'))
-    .setDescription(l(
-      language,
-      '**Hivatalos NEXA Bot ügyfélszolgálat**\n\nVálaszd ki, hogy technikai segítséget, hibajelentést vagy partnerségi ügyintézést kérsz. A beszélgetést csak te és az ügyintézők látjátok.',
-      '**Official NEXA Bot customer support**\n\nChoose technical support, bug reporting or partnership services. Only you and the NEXA Support Team can view the conversation.'
-    ))
-    .addFields(
-      { name: l(language, '🛠️ Technikai segítség', '🛠️ Technical support'), value: l(language, 'Bot, dashboard, beállítás vagy jogosultsági probléma.', 'Bot, dashboard, configuration or permission issues.'), inline: true },
-      { name: l(language, '🧪 Hibajelentés', '🧪 Bug report'), value: l(language, 'Írd le a hibát és a reprodukálás lépéseit.', 'Describe the issue and steps to reproduce it.'), inline: true },
-      { name: l(language, '🔒 Biztonsági figyelmeztetés', '🔒 Security notice'), value: l(language, 'Discord tokent, API-kulcsot, jelszót vagy bankkártyaadatot soha ne küldj.', 'Never send Discord tokens, API keys, passwords or payment-card data.') }
-    )
-    .setFooter({ text: l(language, 'NEXA Support • Hivatalos és bizalmas ügykezelés', 'NEXA Support • Official confidential case handling') });
-
-  const categories = row(new StringSelectMenuBuilder()
-    .setCustomId('support_ticket_category_select')
-    .setPlaceholder(l(language, 'NEXA ügytípus kiválasztása…', 'Select a NEXA support topic…'))
-    .addOptions([
-      { label: l(language, 'Technikai segítség', 'Technical support'), value: 'support', emoji: '🛠️' },
-      { label: l(language, 'Hibajelentés', 'Bug report'), value: 'report', emoji: '🧪' },
-      { label: l(language, 'Partnerség', 'Partnership'), value: 'partnership', emoji: '🤝' },
-      { label: l(language, 'Egyéb NEXA ügy', 'Other NEXA request'), value: 'other', emoji: '📨' }
-    ]));
-  const direct = row(
-    new ButtonBuilder().setCustomId('support_ticket_open').setLabel(l(language, 'Gyors technikai ticket', 'Quick technical ticket')).setEmoji('⚡').setStyle(ButtonStyle.Success)
-  );
-  return { embeds: [embed], components: [categories, direct] };
-}
-
 function applicationPanel() {
   const embed = new EmbedBuilder()
     .setColor(COLORS.primary)
@@ -25679,7 +25547,6 @@ function channelModal() {
 
 module.exports = {
   ticketPanel,
-  supportTicketPanel,
   applicationPanel,
   staffPanel,
   ticketControls,
@@ -32500,9 +32367,7 @@ const {
   setGuildConfig,
   getOwnerSettings,
   setOwnerSettings,
-  getModuleState,
-  dashboardUrl,
-  inviteUrl
+  getModuleState
 } = require('./config');
 const { ticketPanel, staffPanel } = require('./panels');
 const { verificationPanel } = require('./engagement');
@@ -32514,13 +32379,7 @@ const { localizeCommandJson } = require('./command-localizations');
 const { isBotOwner } = require('./config');
 const { CIA_KNOWLEDGE_PANELS, CIA_ROLE_DETAILS } = require('./cia-content');
 
-const SETUP_REASON = 'NEXA Bot official Support Server installer';
-const MANAGED_FOOTER = 'NEXA Support Setup • automatically managed message';
-const LEGACY_MANAGED_FOOTERS = new Set([
-  MANAGED_FOOTER,
-  'NEXA Support Setup • automatikusan kezelt üzenet'
-]);
-
+// Legacy names are read once to identify the original public rooms and preserve staff IDs.
 const SUPPORT_ROLES = Object.freeze([
   { key: 'owner', name: '👑 NEXA Owner', legacyNames: ['👑 NEXA Tulajdonos'], color: 0xf4b942, hoist: true, permissions: [PermissionFlagsBits.Administrator] },
   {
@@ -33087,352 +32946,6 @@ async function registerCiaCommandInOwnerGuilds({ rest, guilds, applicationId, ow
   return { registered, removed, failed };
 }
 
-function roleBySpec(guild, spec) {
-  const names = new Set([spec.name, ...(spec.legacyNames || [])]);
-  return guild.roles.cache.find((role) => names.has(role.name) && !role.managed);
-}
-
-async function ensureRole(guild, spec) {
-  const existing = roleBySpec(guild, spec);
-  const data = {
-    name: spec.name,
-    color: spec.color,
-    hoist: Boolean(spec.hoist),
-    mentionable: Boolean(spec.mentionable),
-    permissions: spec.permissions,
-    reason: SETUP_REASON
-  };
-  if (!existing) return guild.roles.create(data);
-  await existing.edit(data).catch(() => null);
-  return existing;
-}
-
-function staffWrite(roleId) {
-  return {
-    id: roleId,
-    allow: [
-      PermissionFlagsBits.ViewChannel,
-      PermissionFlagsBits.SendMessages,
-      PermissionFlagsBits.SendMessagesInThreads,
-      PermissionFlagsBits.ReadMessageHistory,
-      PermissionFlagsBits.EmbedLinks,
-      PermissionFlagsBits.AttachFiles,
-      PermissionFlagsBits.AddReactions,
-      PermissionFlagsBits.UseApplicationCommands,
-      PermissionFlagsBits.ManageMessages,
-      PermissionFlagsBits.ManageThreads
-    ]
-  };
-}
-
-function categoryPermissions(guild, roles, access) {
-  const everyone = guild.roles.everyone.id;
-  const muted = {
-    id: roles.muted.id,
-    deny: [
-      PermissionFlagsBits.SendMessages,
-      PermissionFlagsBits.SendMessagesInThreads,
-      PermissionFlagsBits.AddReactions,
-      PermissionFlagsBits.Speak
-    ]
-  };
-  const owner = staffWrite(roles.owner.id);
-  const management = staffWrite(roles.management.id);
-  const developer = staffWrite(roles.developer.id);
-  const support = staffWrite(roles.support.id);
-  if (access === 'public-readonly') {
-    return [
-      {
-        id: everyone,
-        allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory],
-        deny: [PermissionFlagsBits.SendMessages, PermissionFlagsBits.SendMessagesInThreads, PermissionFlagsBits.CreatePublicThreads, PermissionFlagsBits.CreatePrivateThreads]
-      },
-      support,
-      developer,
-      management,
-      owner,
-      muted
-    ];
-  }
-  if (access === 'verified') {
-    return [
-      { id: everyone, deny: [PermissionFlagsBits.ViewChannel] },
-      {
-        id: roles.verified.id,
-        allow: [
-          PermissionFlagsBits.ViewChannel,
-          PermissionFlagsBits.SendMessages,
-          PermissionFlagsBits.SendMessagesInThreads,
-          PermissionFlagsBits.ReadMessageHistory,
-          PermissionFlagsBits.EmbedLinks,
-          PermissionFlagsBits.AttachFiles,
-          PermissionFlagsBits.AddReactions,
-          PermissionFlagsBits.UseApplicationCommands,
-          PermissionFlagsBits.Connect,
-          PermissionFlagsBits.Speak
-        ]
-      },
-      support,
-      developer,
-      management,
-      owner,
-      muted
-    ];
-  }
-  if (access === 'staff' || access === 'tickets') {
-    return [
-      { id: everyone, deny: [PermissionFlagsBits.ViewChannel] },
-      support,
-      developer,
-      management,
-      owner,
-      muted
-    ];
-  }
-  return [
-    { id: everyone, deny: [PermissionFlagsBits.ViewChannel] },
-    owner,
-    { id: roles.management.id, deny: [PermissionFlagsBits.ViewChannel] },
-    { id: roles.developer.id, deny: [PermissionFlagsBits.ViewChannel] },
-    { id: roles.support.id, deny: [PermissionFlagsBits.ViewChannel] }
-  ];
-}
-
-async function ensureCategory(guild, spec, roles) {
-  const names = new Set([spec.name, ...(spec.legacyNames || [])]);
-  const existing = guild.channels.cache.find((channel) => channel.type === ChannelType.GuildCategory && names.has(channel.name));
-  const overwrites = categoryPermissions(guild, roles, spec.access);
-  if (!existing) {
-    return guild.channels.create({
-      name: spec.name,
-      type: ChannelType.GuildCategory,
-      permissionOverwrites: overwrites,
-      reason: SETUP_REASON
-    });
-  }
-  if (existing.name !== spec.name) await existing.setName(spec.name, SETUP_REASON);
-  await existing.permissionOverwrites.set(overwrites, SETUP_REASON);
-  return existing;
-}
-
-const SUPPORT_CHANNEL_TOPICS = Object.freeze({
-  welcome: 'Official NEXA welcome and onboarding information.',
-  rules: 'Official NEXA Support server rules and safety requirements.',
-  verification: 'Optional verification and notification roles.',
-  language: 'Válassz nyelvet • Choose your language',
-  announcements: 'Official NEXA service announcements.',
-  updates: 'Release notes, product changes and beta updates.',
-  status: 'NEXA bot, web, database and service status.',
-  about: 'What NEXA Bot is and what it manages.',
-  features: 'NEXA platform capability overview.',
-  guide: 'Start here when configuring NEXA Bot for a server.',
-  commands: 'Important slash commands and command help.',
-  dashboard: 'Web dashboard access and configuration guidance.',
-  links: 'Official NEXA links only.',
-  faq: 'Frequently asked questions and common fixes.',
-  ticketPanel: 'Open a private NEXA Support ticket.',
-  help: 'General public help. Use a private ticket for sensitive cases.',
-  bugs: 'Public bug reporting without tokens, secrets or personal data.',
-  suggestions: 'Product suggestions and feature requests.',
-  feedback: 'Community feedback about NEXA Bot and support.',
-  general: 'General NEXA community chat.',
-  hungarianChat: 'Hungarian-language community chat.',
-  showcase: 'Community server showcase under the published rules.',
-  botCommands: 'Safe public bot command testing.',
-  giveaway: 'Official NEXA giveaways and results.',
-  staffChat: 'Private NEXA Support Team coordination.',
-  staffTasks: 'Private operational task board for NEXA staff.',
-  ticketLogs: 'Ticket lifecycle and transcript log.',
-  moderationLogs: 'Moderation audit log.',
-  securityLogs: 'Security, Anti-Raid and Anti-Nuke event log.',
-  errorLogs: 'Internal error and incident log.',
-  memberLogs: 'Member join, leave and identity event log.',
-  reports: 'Internal escalations and staff reports.',
-  staffAnnouncements: 'Draft and review announcements before publishing.',
-  discordUpdates: 'Discord platform and community-system updates.',
-  ownerCenter: 'Private NEXA owner coordination. Web Owner Center access is separately controlled.',
-  ownerLogs: 'Owner-only audit events.',
-  criticalAlerts: 'Critical NEXA infrastructure and security alerts.',
-  developerTest: 'Private controlled testing for new NEXA features.'
-});
-
-async function ensureChannel(guild, category, channelSpec, roles) {
-  const [key, name, mode, legacyNames = []] = channelSpec;
-  const type = mode === 'voice' ? ChannelType.GuildVoice : ChannelType.GuildText;
-  const names = new Set([name, ...legacyNames]);
-  let channel = guild.channels.cache.find((item) => item.type === type && names.has(item.name));
-  if (!channel) {
-    channel = await guild.channels.create({ name, type, parent: category.id, reason: SETUP_REASON });
-  } else {
-    if (channel.name !== name) await channel.setName(name, SETUP_REASON);
-    if (channel.parentId !== category.id) {
-      await channel.setParent(category.id, { lockPermissions: true, reason: SETUP_REASON });
-    }
-  }
-  await channel.lockPermissions().catch(() => null);
-  if (type === ChannelType.GuildText && SUPPORT_CHANNEL_TOPICS[key] && channel.topic !== SUPPORT_CHANNEL_TOPICS[key]) {
-    await channel.setTopic(SUPPORT_CHANNEL_TOPICS[key], SETUP_REASON).catch(() => null);
-  }
-  if (mode === 'readonly' && /SUPPORT/.test(category.name)) {
-    await channel.permissionOverwrites.edit(roles.verified.id, {
-      ViewChannel: true,
-      ReadMessageHistory: true,
-      SendMessages: false,
-      SendMessagesInThreads: false,
-      CreatePublicThreads: false,
-      CreatePrivateThreads: false,
-      AddReactions: false
-    }, { reason: SETUP_REASON });
-  }
-  if (key === 'hungarianChat') {
-    await channel.permissionOverwrites.edit(roles.verified.id, {
-      ViewChannel: false
-    }, { reason: SETUP_REASON });
-    await channel.permissionOverwrites.edit(roles.hungarian.id, {
-      ViewChannel: true,
-      SendMessages: true,
-      SendMessagesInThreads: true,
-      ReadMessageHistory: true,
-      EmbedLinks: true,
-      AttachFiles: true,
-      AddReactions: true
-    }, { reason: SETUP_REASON });
-  }
-  return [key, channel];
-}
-
-function infoEmbed(title, description, color = COLORS.primary, fields = []) {
-  return new EmbedBuilder()
-    .setColor(color)
-    .setTitle(title)
-    .setDescription(description)
-    .addFields(fields)
-    .setFooter({ text: MANAGED_FOOTER })
-    .setTimestamp();
-}
-
-function publicRoot() {
-  return dashboardUrl().replace(/\/dashboard\/?$/, '');
-}
-
-function legacyStaticPanels() {
-  const root = publicRoot();
-  return {
-    welcome: [infoEmbed(
-      '👋 Üdvözlünk a NEXA Bot hivatalos szerverén!',
-      'Itt segítséget kérhetsz, hibát jelenthetsz, ötletet küldhetsz és követheted a NEXA Bot fejlesztését.\n\n**Kezdés:**\n1. Olvasd el a `📜・szabályzat` csatornát.\n2. Ellenőrizd magad a `✅・ellenőrzés` csatornában.\n3. Válaszd ki a nyelvedet a `🌐・nyelvválasztás` csatornában.\n4. Ha segítség kell, nyiss ticketet a `🎫・ticket-nyitás` csatornában.\n\n🇬🇧 Read the rules, verify yourself, select your language and open a ticket if you need assistance.'
-    )],
-    rules: [infoEmbed(
-      '📜 NEXA Bot | Support — Szabályzat',
-      '**1.** Tiszteld a tagokat és a munkatársakat. Zaklatás, gyűlöletbeszéd és személyeskedés tilos.\n\n' +
-      '**2.** Tilos a spam, flood, indokolatlan pingelés és a beszélgetések szándékos zavarása.\n\n' +
-      '**3.** Reklámot, meghívót vagy külső linket csak engedéllyel küldhetsz.\n\n' +
-      '**4.** Tilos kártékony, csaló, NSFW vagy jogellenes tartalom megosztása.\n\n' +
-      '**5.** Ne adj ki tokent, API-kulcsot, jelszót vagy más bizalmas adatot. A staff soha nem kéri ezeket.\n\n' +
-      '**6.** Hibajelentésnél adj pontos leírást, és csak személyes adat nélküli képet vagy naplórészletet küldj.\n\n' +
-      '**7.** A ticketeket rendeltetésszerűen használd; az indokolatlan vagy ismételt ticketnyitás büntethető.\n\n' +
-      '**8.** Ne próbáld kijátszani a bot védelmét, jogosultságait vagy korlátozásait.\n\n' +
-      '**9.** Tartsd be a Discord Felhasználási feltételeit és Közösségi irányelveit.\n\n' +
-      '**10.** Staffintézkedés ellen kulturáltan, ticketben kérhetsz felülvizsgálatot.\n\n' +
-      '🇬🇧 Be respectful, do not spam, advertise, share harmful content or expose secrets. Use tickets responsibly and follow Discord rules.\n\n' +
-      '**A szerveren maradással elfogadod a szabályzatot.**',
-      COLORS.warning
-    )],
-    announcements: [infoEmbed('📢 Hivatalos bejelentések', 'Ebben a csatornában jelennek meg a NEXA Bot fontos hírei, karbantartásai és szolgáltatási közleményei. Az értesítésekhez válaszd a `📢 Értesítések` rangot a nyelvválasztó panelen.')],
-    updates: [infoEmbed('📰 NEXA frissítések', 'Az új verziók változáslistája, biztonsági javításai és új funkciói itt jelennek meg. A bétatesztekhez válaszd a `🧪 Béta értesítések` rangot.')],
-    status: [infoEmbed('📊 NEXA rendszerállapot', '🟢 **Discord bot:** online\n🟢 **Webes dashboard:** elérhető\n🟢 **Owner Center:** védett\n\nÉlő állapot és kezelőfelület: ' + root, COLORS.success)],
-    about: [infoEmbed('🤖 Ismerd meg a NEXA Botot', 'A **NEXA Bot** egy magyar alapértelmezésű, angolra is átváltható Discord-kezelőplatform. Moderációt, automatikus védelmet, ticketeket, naplózást, közösségi funkciókat és modern webes kezelőfelületet biztosít több szerver számára.\n\n🇬🇧 NEXA Bot is a multilingual Discord management platform with moderation, security, tickets, logging, community tools and a modern web dashboard.')],
-    features: [infoEmbed('✨ Mit tud a NEXA Bot?', '🛡️ Moderáció és ügyazonosítós naplózás\n🚨 Automod, anti-raid és anti-nuke védelem\n🎫 Kategóriás ticketek és HTML-transcript\n👋 Üdvözlés, búcsúzás és automatikus rangok\n🎭 Gombos és választómenüs rangok\n⭐ XP-, szint- és ranglistarendszer\n🎉 Nyereményjátékok\n🧩 Egyedi parancsok\n📊 Részletes esemény- és biztonsági naplók\n✨ NEXA AI engedélyhez kötve\n🌐 Szerverenkénti webes kezelőfelület\n👑 Elkülönített Owner Center')],
-    guide: [infoEmbed('📖 Gyors kezdés', '**1.** Hívd meg a botot a hivatalos linkkel.\n**2.** A NEXA rangját helyezd a kezelendő rangok fölé.\n**3.** Használd a `/beallitas` parancsot.\n**4.** Válaszd ki a szerveredet a webes kezelőfelületen.\n**5.** Kapcsold be a szükséges modulokat, és válaszd ki a csatornákat és rangokat.\n**6.** Teszteld a beállításokat egy normál taggal.')],
-    commands: [infoEmbed('⌨️ Fontos parancsok', '`/help` – interaktív súgó\n`/beallitas` – webes kezelőfelület\n`/ban`, `/kick`, `/timeout`, `/warn` – moderáció\n`/hitelesites panel` – ellenőrzőpanel\n`/rangpanel` – választható rangok\n`/nyeremenyjatek` – nyereményjáték\n`/nexa kerdes` – NEXA AI, ha engedélyezve van\n`/vedelem statusz` – védelem állapota\n\nA teljes lista a `/help` paranccsal érhető el.')],
-    dashboard: [infoEmbed('🧭 Webes kezelőfelület', `A szerver beállításait a NEXA webes dashboardján kezelheted:\n\n${root}/dashboard\n\nDiscorddal jelentkezz be, majd válaszd ki azt a szervert, amelynek tulajdonosa vagy, vagy ahol megfelelő kezelési jogosultságod van.`)],
-    links: [infoEmbed('🔗 Hivatalos NEXA linkek', `🌐 **Weboldal:** ${root}\n🧭 **Dashboard:** ${root}/dashboard\n🤖 **Bot meghívása:** ${inviteUrl()}\n📜 **Adatvédelem:** ${root}/privacy\n⚖️ **Felhasználási feltételek:** ${root}/terms\n\nCsak az itt közzétett hivatkozások tekinthetők hivatalosnak.`)],
-    faq: [infoEmbed('❓ Gyakori kérdések', '**Hol állíthatom be a botot?**\nA `/beallitas` paranccsal megnyitható webes dashboardon.\n\n**Miért nem látom a szerveremet?**\nCsak azt látod, ahol megfelelő jogosultságod van, és a NEXA Bot is bent van.\n\n**Miért nem működik egy moderációs művelet?**\nA NEXA rangjának a kezelendő tag rangja fölött kell lennie.\n\n**Elkérheti a staff a tokenemet?**\nNem. Tokent, API-kulcsot vagy jelszót soha ne adj át senkinek.')],
-    help: [infoEmbed('🧩 Segítségkérés használata', 'Rövid, általános kérdéseket itt is feltehetsz. Összetett, biztonsági vagy személyes adatot érintő ügyhöz nyiss privát ticketet.\n\nÍrd le: mit szerettél volna csinálni, mi történt helyette, melyik funkció érintett, és van-e hibaazonosító.')],
-    bugs: [infoEmbed('🐞 Hibajelentés sablon', '**Hiba rövid neve:**\n**Érintett funkció:**\n**Mi történt:**\n**Mit vártál helyette:**\n**Megismétlés lépései:**\n**Szerverazonosító:**\n**Időpont:**\n**Kép vagy hibaazonosító:**\n\n⚠️ Tokent, API-kulcsot, jelszót és személyes adatot ne küldj!')],
-    suggestions: [infoEmbed('💡 Ötletküldési sablon', '**Ötlet neve:**\n**Milyen problémát oldana meg:**\n**Hogyan működjön:**\n**Kik használnák:**\n**Opcionális kép vagy példa:**\n\nA tagok kulturáltan értékelhetik és továbbfejleszthetik az ötletet.')],
-    feedback: [infoEmbed('⭐ Visszajelzések', 'Írd le, melyik NEXA funkciót használtad, mi működött jól, min lehetne javítani, és hány pontot adnál 1–5 között. Személyes adatot vagy bizalmas naplót ne ossz meg nyilvánosan.')],
-    general: [infoEmbed('💬 NEXA közösség', 'Beszélgess kulturáltan a botról, Discord-szerverekről és közösségépítésről. A segítségkéréseket a támogatási csatornákba küldd.')],
-    english: [infoEmbed('🌍 English chat', 'Welcome to the English NEXA community channel. Ask general questions here or open a private ticket for account, security or server-specific support.')],
-    showcase: [infoEmbed('🖼️ Szerverbemutatók szabályai', 'Saját Discord-szerveredet csak rövid leírással, legfeljebb egy meghívóval és naponta legfeljebb egyszer mutathatod be. Tiltott vagy megtévesztő szerver reklámozása azonnali törlést von maga után.')],
-    botCommands: [infoEmbed('🤖 Botparancsok', 'A publikus NEXA parancsokat ebben a csatornában próbálhatod ki. Ne spamelj, és ne indíts moderációs vagy biztonsági tesztet engedély nélkül.')],
-    giveaway: [infoEmbed('🎉 Nyereményjátékok', 'A hivatalos NEXA nyereményjátékok itt jelennek meg. A bot vagy a staff soha nem kér jelszót, tokent vagy előzetes fizetést egy nyeremény átvételéhez.')],
-    staffChat: [infoEmbed('🔒 Staff működési szabályzat', '1. Minden tagot pártatlanul és tisztelettel kezelünk.\n2. Bizalmas ticketet vagy naplót nem osztunk meg illetéktelennel.\n3. Intézkedéshez pontos indok és szükség esetén bizonyíték kell.\n4. Jogosultságot csak a feladathoz szükséges mértékben használunk.\n5. Biztonsági eseményt azonnal jelezni kell a Vezetőségnek.\n6. Tokent, API-kulcsot és személyes adatot tilos staffcsatornába másolni.\n7. Kétséges ügyben intézkedés előtt vezetői segítséget kérünk.', COLORS.danger)],
-    staffTasks: [infoEmbed('📋 Staff feladatsablon', '**Feladat:**\n**Felelős:**\n**Prioritás:** alacsony / közepes / magas / kritikus\n**Határidő:**\n**Állapot:** tervezett / folyamatban / ellenőrzés / kész\n**Megjegyzés:**')],
-    reports: [infoEmbed('📨 Belső jelentések', 'Ide kerüljenek a staff által továbbított visszaélések, biztonsági és moderációs esetek. Minden bejegyzés tartalmazza az érintett felhasználó azonosítóját, az időpontot, a rövid tényállást és az ellenőrizhető bizonyítékot.')],
-    staffAnnouncements: [infoEmbed('📢 Közleménykészítés', 'A közleményt közzététel előtt ellenőrizze egy vezető. Legyen benne egyértelmű cím, rövid összefoglaló, pontos időpont és szükség esetén az értesítendő rang. A kész közlemény a `📢・bejelentések` csatornába kerül.')],
-    ownerCenter: [infoEmbed('👑 NEXA Owner Center', `A globális Owner Center kizárólag a bot elsődleges tulajdonosának és az általa külön engedélyezett kezelőknek érhető el.\n\nMegnyitás: ${root}/owner\n\nAz Owner jogosultságot ne helyettesítsd hagyományos Discord-ranggal.`, COLORS.warning)],
-    developerTest: [infoEmbed('🧪 Fejlesztői tesztcsatorna', 'Új panelek és parancsok ellenőrzése itt történjen. Éles moderációs, raid- vagy anti-nuke tesztet csak külön tesztszerveren végezz!')]
-  };
-}
-
-function staticPanels() {
-  const root = publicRoot();
-  return {
-    welcome: [infoEmbed(
-      '👋 Welcome to the official NEXA Bot server!',
-      'Get support, report bugs, submit ideas and follow NEXA Bot development here.\n\n**Start here:**\n1. Read `📜・rules`.\n2. Visit `📖・getting-started` for setup instructions.\n3. Ask a general question in `🧩・help` or open a private ticket in `🎫・open-ticket`.\n\nChange languages at any time in `🌐・language-selection`.'
-    )],
-    rules: [infoEmbed(
-      '📜 NEXA Bot | Support — Rules',
-      '**1.** Treat every member and staff member with respect. Harassment, hate speech and personal attacks are prohibited.\n\n' +
-      '**2.** Spam, flooding, unnecessary mentions and intentionally disrupting conversations are prohibited.\n\n' +
-      '**3.** Advertising, invites and external links require staff permission.\n\n' +
-      '**4.** Malicious, fraudulent, NSFW or illegal content is strictly prohibited.\n\n' +
-      '**5.** Never share tokens, API keys, passwords or other secrets. NEXA staff will never ask for them.\n\n' +
-      '**6.** Bug reports must include accurate details without exposing personal or confidential information.\n\n' +
-      '**7.** Use tickets responsibly. Duplicate or abusive tickets may result in moderation.\n\n' +
-      '**8.** Do not attempt to bypass bot protections, permissions or restrictions.\n\n' +
-      '**9.** Follow the Discord Terms of Service and Community Guidelines.\n\n' +
-      '**10.** Staff actions may be appealed respectfully through a private ticket.\n\n' +
-      '**By remaining on this server, you agree to these rules.**',
-      COLORS.warning
-    )],
-    announcements: [infoEmbed('📢 Official announcements', 'Important NEXA Bot news, maintenance notices and service announcements appear here. Select the `📢 Announcements` role in `✅・verification` to receive notifications.')],
-    updates: [infoEmbed('📰 NEXA updates', 'Release notes, security fixes and newly released features are published here. Select `🧪 Beta Updates` if you want beta notifications.')],
-    status: [infoEmbed('📊 NEXA system status', `🟢 **Discord bot:** online\n🟢 **Web dashboard:** available\n🟢 **Owner Center:** protected\n\nLive website and dashboard: ${root}`, COLORS.success)],
-    about: [infoEmbed('🤖 About NEXA Bot', 'NEXA Bot is a multilingual Discord management platform for community, gaming, support, creator and large public servers. It combines moderation, security, tickets, logging, community tools and a modern web dashboard. English is the default language; Hungarian remains available.')],
-    features: [infoEmbed('✨ NEXA Bot features', '🛡️ Moderation with persistent Case IDs\n🚨 Automod, anti-raid and anti-nuke protection\n🎫 Category-based tickets and HTML transcripts\n👋 Welcome, goodbye and automatic roles\n🎭 Button and select-menu role panels\n⭐ XP, levels and leaderboards\n🎉 Giveaways\n🧩 Custom commands\n📊 Detailed event and security logs\n✨ Permission-controlled NEXA AI\n🌐 Per-server web dashboard\n👑 Isolated Owner Center')],
-    guide: [infoEmbed('📖 Getting started', '**1.** Invite NEXA Bot using the official link.\n**2.** Move the NEXA Bot role above every role it must manage.\n**3.** Run `/beallitas` to open the dashboard.\n**4.** Select your server.\n**5.** Enable the required modules and select their channels and roles.\n**6.** Test the configuration using a normal member account.')],
-    commands: [infoEmbed('⌨️ Important commands', '`/help` — interactive help\n`/beallitas` — web dashboard\n`/ban`, `/kick`, `/timeout`, `/warn` — moderation\n`/hitelesites panel` — verification panel\n`/rangpanel` — self-role panel\n`/nyeremenyjatek` — giveaway\n`/nexa kerdes` — NEXA AI when enabled\n`/vedelem statusz` — security status\n\nUse `/help` for the complete command browser.')],
-    dashboard: [infoEmbed('🧭 Web dashboard', `Manage each server through the NEXA dashboard:\n\n${root}/dashboard\n\nSign in with Discord, then select a server that you own or have permission to manage.`)],
-    links: [infoEmbed('🔗 Official NEXA links', `🌐 **Website:** ${root}\n🧭 **Dashboard:** ${root}/dashboard\n🤖 **Invite NEXA Bot:** ${inviteUrl()}\n📜 **Privacy Policy:** ${root}/privacy\n⚖️ **Terms of Service:** ${root}/terms\n\nOnly links published here should be treated as official.`)],
-    faq: [infoEmbed('❓ Frequently asked questions', '**Where can I configure the bot?**\nOpen the web dashboard with `/beallitas`.\n\n**Why is my server missing?**\nYou only see servers where NEXA Bot is present and you have management permission.\n\n**Why did a moderation action fail?**\nThe NEXA Bot role must be above the affected member and role.\n\n**Will staff ever request my token?**\nNo. Never give anyone a token, API key or password.')],
-    help: [infoEmbed('🧩 Asking for help', 'Use this channel for short, general questions. Open a private ticket for complex, security-sensitive or account-specific issues.\n\nInclude what you tried, what happened, what you expected, the affected feature and any safe error ID.')],
-    bugs: [infoEmbed('🐞 Bug report template', '**Short title:**\n**Affected feature:**\n**What happened:**\n**Expected result:**\n**Steps to reproduce:**\n**Server ID:**\n**Date and time:**\n**Screenshot or error ID:**\n\n⚠️ Never include tokens, API keys, passwords or personal information.')],
-    suggestions: [infoEmbed('💡 Suggestion template', '**Suggestion name:**\n**Problem it solves:**\n**How it should work:**\n**Who would use it:**\n**Optional screenshot or example:**\n\nMembers may discuss and improve suggestions respectfully.')],
-    feedback: [infoEmbed('⭐ Feedback', 'Tell us which NEXA feature you used, what worked well, what could improve and your rating from 1 to 5. Do not post personal data or confidential logs publicly.')],
-    general: [infoEmbed('💬 NEXA community', 'The main community language is English. Discuss NEXA Bot, Discord servers and community management respectfully. Use the support channels for help requests.')],
-    hungarianChat: [infoEmbed('🇭🇺 Magyar közösségi chat', 'Ebben a csatornában magyarul beszélgethetsz és kérhetsz általános segítséget. A privát vagy biztonsági ügyekhez nyiss ticketet. A `🇭🇺 Magyar` rang továbbra is kiválasztható a nyelvválasztó panelen.')],
-    showcase: [infoEmbed('🖼️ Server showcase rules', 'You may showcase your own Discord server with a short description and no more than one invite, at most once per day. Prohibited or deceptive servers are removed immediately.')],
-    botCommands: [infoEmbed('🤖 Bot commands', 'Test public NEXA commands here. Do not spam and never run moderation, raid or anti-nuke tests without explicit authorization.')],
-    giveaway: [infoEmbed('🎉 Giveaways', 'Official NEXA giveaways appear here. The bot and staff will never request a password, token or advance payment to deliver a prize.')],
-    staffChat: [infoEmbed('🔒 Staff operating policy', '1. Treat every member impartially and respectfully.\n2. Never share confidential tickets or logs with unauthorized people.\n3. Every action requires a clear reason and evidence when appropriate.\n4. Use permissions only for assigned duties.\n5. Report security incidents to Management immediately.\n6. Never paste tokens, API keys or personal data into staff channels.\n7. Ask Management before acting when a case is unclear.', COLORS.danger)],
-    staffTasks: [infoEmbed('📋 Staff task template', '**Task:**\n**Owner:**\n**Priority:** low / medium / high / critical\n**Deadline:**\n**Status:** planned / in progress / review / completed\n**Notes:**')],
-    reports: [infoEmbed('📨 Internal reports', 'Use this channel for staff escalations involving abuse, moderation and security. Include the affected user ID, exact time, a concise factual summary and verifiable evidence.')],
-    staffAnnouncements: [infoEmbed('📢 Announcement drafts', 'A manager must review announcements before publication. Include a clear title, concise summary, exact time and the notification role when needed. Publish approved posts in `📢・announcements`.')],
-    ownerCenter: [infoEmbed('👑 NEXA Owner Center', `The global Owner Center is restricted to the primary bot owner and explicitly authorized operators.\n\nOpen: ${root}/owner\n\nOwner access must never be replaced with a normal Discord role.`, COLORS.warning)],
-    developerTest: [infoEmbed('🧪 Developer test channel', 'Test new panels and commands here. Run live moderation, raid or anti-nuke tests only on a separate authorized test server.')]
-  };
-}
-
-async function clearManagedMessages(channel, botId) {
-  if (!channel?.isTextBased()) return;
-  const messages = await channel.messages.fetch({ limit: 50 }).catch(() => null);
-  if (!messages) return;
-  const managed = messages.filter((message) =>
-    message.author.id === botId && message.embeds.some((embed) => LEGACY_MANAGED_FOOTERS.has(embed.footer?.text))
-  );
-  for (const message of managed.values()) await message.delete().catch(() => null);
-}
-
-async function sendStaticPanel(channel, embeds, botId) {
-  if (!channel?.isTextBased() || !embeds?.length) return 0;
-  await clearManagedMessages(channel, botId);
-  for (const embed of embeds) await channel.send({ embeds: [embed], allowedMentions: { parse: [] } });
-  return embeds.length;
-}
-
 async function replaceInteractivePanel(channel, botId, matcher, payload) {
   if (!channel?.isTextBased()) return 0;
   const messages = await channel.messages.fetch({ limit: 50 }).catch(() => null);
@@ -33441,31 +32954,6 @@ async function replaceInteractivePanel(channel, botId, matcher, payload) {
   const message=await channel.send({ ...payload, allowedMentions: { parse: [] } });
   await require('./platform-panels').register(channel,message,payload);
   return 1;
-}
-
-async function publishSupportPanels(guild, channels, roles, botUser) {
-  const panels = staticPanels();
-  let published = 0;
-  for (const [key, embeds] of Object.entries(panels)) {
-    if (channels[key]) published += await sendStaticPanel(channels[key], embeds, botUser.id);
-  }
-  published += await replaceInteractivePanel(
-    channels.verification,
-    botUser.id,
-    (message) => message.components.some((row) => row.components.some((component) => component.customId === 'engagement_verify')),
-    verificationPanel('en')
-  );
-  published += (await require('./support-languages').sync(guild)).published;
-  await require('./support-status').ensureSchema();
-  published += Number((await require('./support-status').publishPanel(channels.ownerCenter, botUser.id)).created);
-  return published;
-}
-
-async function applyRolePositions(guild, roles) {
-  const botTop = guild.members.me?.roles.highest.position || guild.roles.highest.position;
-  const ordered = SUPPORT_ROLES.map((spec) => roles[spec.key]).filter(Boolean);
-  const positions = ordered.map((role, index) => ({ role, position: Math.max(1, botTop - index - 1) }));
-  await guild.roles.setPositions(positions).catch(() => null);
 }
 
 function ciaRoleBySpec(guild, spec) {
@@ -34176,259 +33664,21 @@ async function repairCiaServer(guild, botUser, ownerMember) {
   return setupCiaServer(guild, botUser, ownerMember, { repair: true });
 }
 
-async function setupSupportServer(guild, botUser, ownerMember) {
-  if (guild?.id !== SUPPORT_GUILD_ID) {
-    throw new Error(`A NEXA Support rendszer kizárólag ezen a szerveren telepíthető: ${SUPPORT_GUILD_ID}`);
-  }
-  const roles = {};
-  for (const spec of SUPPORT_ROLES) roles[spec.key] = await ensureRole(guild, spec);
-  await applyRolePositions(guild, roles);
-  if (ownerMember && !ownerMember.roles.cache.has(roles.owner.id)) {
-    await ownerMember.roles.add(roles.owner, SETUP_REASON);
-  }
-
-  const categories = {};
-  const channels = {};
-  for (const categorySpec of SUPPORT_CATEGORIES) {
-    const category = await ensureCategory(guild, categorySpec, roles);
-    categories[categorySpec.key] = category;
-    for (const channelSpec of categorySpec.channels) {
-      const [key, channel] = await ensureChannel(guild, category, channelSpec, roles);
-      channels[key] = channel;
-    }
-    const orderedChildren = categorySpec.channels
-      .map(([key], position) => channels[key] ? ({ channel: channels[key].id, position }) : null)
-      .filter(Boolean);
-    if (orderedChildren.length) await guild.channels.setPositions(orderedChildren).catch(() => null);
-  }
-  const orderedCategories = SUPPORT_CATEGORIES
-    .map((spec, position) => categories[spec.key] ? ({ channel: categories[spec.key].id, position }) : null)
-    .filter(Boolean);
-  if (orderedCategories.length) await guild.channels.setPositions(orderedCategories).catch(() => null);
-
-
-  const config = JSON.parse(JSON.stringify(getGuildConfig(guild.id)));
-  config.language = 'en';
-  config.commandLanguage = 'en';
-  Object.assign(config.modules, {
-    protection: true,
-    moderation: true,
-    tickets: true,
-    welcome: true,
-    suggestions: true,
-    customCommands: true,
-    reactionRoles: true,
-    giveaways: true,
-    logging: true,
-    verification: true,
-    reminders: true,
-    levels: false,
-    shift: false,
-    ai: false,
-    bvi: false
-  });
-  Object.assign(config.channels, {
-    securityLogs: channels.securityLogs.id,
-    logs: channels.moderationLogs.id,
-    controlCenter: channels.ownerCenter.id,
-    ticketPanel: channels.ticketPanel.id,
-    ticketCategory: categories.tickets.id,
-    moderationPanel: channels.staffChat.id,
-    welcome: channels.welcome.id,
-    goodbye: channels.memberLogs.id,
-    warnings: channels.moderationLogs.id,
-    suggestions: channels.suggestions.id,
-    announcements: channels.announcements.id,
-    verification: channels.verification.id
-  });
-  Object.assign(config.roles, {
-    staff: roles.support.id,
-    auto: roles.verified.id,
-    human: roles.verified.id,
-    dashboard: roles.management.id,
-    verified: roles.verified.id
-  });
-  config.community.selfRoles = [roles.announcements.id, roles.beta.id];
-  config.messages.welcome = '👋 Welcome to the official NEXA Bot server, {tag}! Read the rules, then complete verification.';
-  config.messages.goodbye = '👋 {username} has left the NEXA Bot community.';
-  config.messages.ticket = 'Select a category and NEXA Bot will create a private support channel.';
-  Object.assign(config.protection, {
-    sensitivity: 'strict',
-    spam: true,
-    flood: true,
-    massMention: true,
-    invites: true,
-    links: true,
-    scamLinks: true,
-    capsSpam: true,
-    emojiSpam: true,
-    repeatedMessage: true,
-    raidDetection: true,
-    freshAccounts: true,
-    antiNuke: true,
-    channelGuard: true,
-    roleGuard: true,
-    moderationGuard: true,
-    webhookGuard: true,
-    deleteMessages: true,
-    warn: true,
-    timeout: true,
-    kick: true,
-    ban: true,
-    lockdown: true
-  });
-  config.protection.whitelistRoles = [roles.owner.id, roles.management.id, roles.developer.id, roles.support.id];
-  config.protection.whitelistChannels = [channels.staffChat.id, channels.developerTest.id];
-  await setGuildConfig(guild.id, config);
-
-  const published = await publishSupportPanels(guild, channels, roles, botUser);
-  return {
-    roles,
-    categories,
-    channels,
-    published,
-    roleCount: Object.keys(roles).length,
-    categoryCount: Object.keys(categories).length,
-    channelCount: Object.keys(channels).length
-  };
-}
-
 function resolveSupportResources(guild) {
-  const roles = Object.fromEntries(SUPPORT_ROLES.map((spec) => [spec.key, roleBySpec(guild, spec)]));
-  const missingRole = Object.entries(roles).find(([, role]) => !role);
-  if (missingRole) {
-    throw new Error(`Hiányzó kezelt rang: ${missingRole[0]}. Futtasd előbb a /support-szerver telepites parancsot.`);
-  }
-
-  const channels = {};
-  for (const category of SUPPORT_CATEGORIES) {
-    for (const [key, name, mode, legacyNames = []] of category.channels) {
-      const names = new Set([name, ...legacyNames]);
-      channels[key] = guild.channels.cache.find((channel) =>
-        names.has(channel.name) && channel.type === (mode === 'voice' ? ChannelType.GuildVoice : ChannelType.GuildText)
-      );
-      if (!channels[key]) {
-        throw new Error(`Hiányzó kezelt csatorna: ${name}. Futtasd előbb a /support-szerver telepites parancsot.`);
-      }
-    }
-  }
-  const ticketCategory = guild.channels.cache.find((channel) =>
-    channel.type === ChannelType.GuildCategory && ['━━━ 04 • TICKETS ━━━', '━━━ TICKETS ━━━', '━━━ TICKETEK ━━━'].includes(channel.name)
-  );
-  if (!ticketCategory) {
-    throw new Error('Hiányzik a TICKETEK kategória. Futtasd előbb a /support-szerver telepites parancsot.');
-  }
-  return { roles, channels, ticketCategory };
+  const result=require('./support-hub').current(guild);
+  if (!result) throw new Error('NEXA Support is still starting.');
+  return result;
 }
-
-async function repairSupportServer(guild, botUser, actorId) {
-  if (guild?.id !== SUPPORT_GUILD_ID) {
-    throw new Error(`A NEXA Support rendszer kizárólag ezen a szerveren javítható: ${SUPPORT_GUILD_ID}`);
-  }
-  let resources;
-  let rebuilt = null;
-  try {
-    resources = resolveSupportResources(guild);
-  } catch (_missingResourceError) {
-    const actorMember = actorId ? await guild.members.fetch(actorId).catch(() => null) : null;
-    rebuilt = await setupSupportServer(guild, botUser, actorMember);
-    resources = resolveSupportResources(guild);
-  }
-  const { roles, channels, ticketCategory } = resources;
-  await applyRolePositions(guild, roles);
-
-  const config = JSON.parse(JSON.stringify(getGuildConfig(guild.id)));
-  config.language = 'en';
-  Object.assign(config.modules, {
-    tickets: true,
-    welcome: true,
-    reactionRoles: true,
-    logging: true,
-    verification: true,
-    reminders: true
-  });
-  Object.assign(config.channels, {
-    logs: channels.moderationLogs.id,
-    ticketPanel: channels.ticketPanel.id,
-    ticketCategory: ticketCategory.id,
-    welcome: channels.welcome.id,
-    goodbye: channels.memberLogs.id,
-    announcements: channels.announcements.id,
-    verification: channels.verification.id
-  });
-  Object.assign(config.roles, {
-    staff: roles.support.id,
-    auto: roles.verified.id,
-    human: roles.verified.id,
-    dashboard: roles.management.id,
-    verified: roles.verified.id
-  });
-  config.community.selfRoles = [roles.announcements.id, roles.beta.id];
-  config.messages.welcome = '👋 Welcome to the official NEXA Bot server, {tag}! Read the rules, then complete verification.';
-  config.messages.goodbye = '👋 {username} has left the NEXA Bot community.';
-  config.messages.ticket = 'Select a category and NEXA Bot will create a private support channel.';
-  Object.assign(config.protection, {
-    sensitivity: 'strict',
-    spam: true,
-    flood: true,
-    massMention: true,
-    invites: true,
-    links: true,
-    scamLinks: true,
-    capsSpam: true,
-    emojiSpam: true,
-    repeatedMessage: true,
-    raidDetection: true,
-    freshAccounts: true,
-    antiNuke: true,
-    channelGuard: true,
-    roleGuard: true,
-    moderationGuard: true,
-    webhookGuard: true,
-    deleteMessages: true,
-    warn: true,
-    timeout: true,
-    kick: true,
-    ban: true,
-    lockdown: true
-  });
-  await setGuildConfig(guild.id, config);
-
-  const ownerSettings = getOwnerSettings();
-  const hadGlobalVerificationBlock = ownerSettings.remoteDisabledModules.includes('verification');
-  if (hadGlobalVerificationBlock) {
-    ownerSettings.remoteDisabledModules = ownerSettings.remoteDisabledModules.filter((key) => key !== 'verification');
-    await setOwnerSettings(ownerSettings);
-  }
-
-  const published = await publishSupportPanels(guild, channels, roles, botUser);
-  return {
-    ...(rebuilt || {}),
-    published,
-    verification: getModuleState(guild.id, 'verification'),
-    hadGlobalVerificationBlock,
-    recreatedMissingResources: Boolean(rebuilt)
-  };
+async function setupSupportServer(guild) {
+  return require('./support-hub').sync(guild);
 }
-
+async function repairSupportServer(guild) {
+  const result=await setupSupportServer(guild);
+  return {...result,verification:getModuleState(guild.id,'verification')};
+}
 function auditSupportServer(guild) {
-  const missingRoles = SUPPORT_ROLES.filter((spec) => !roleBySpec(guild, spec)).map((spec) => spec.name);
-  const missingCategories = SUPPORT_CATEGORIES.filter((spec) => {
-    const names = new Set([spec.name, ...(spec.legacyNames || [])]);
-    return !guild.channels.cache.some((channel) => channel.type === ChannelType.GuildCategory && names.has(channel.name));
-  }).map((spec) => spec.name);
-  const missingChannels = SUPPORT_CATEGORIES.flatMap((category) => category.channels)
-    .filter(([, name, mode, legacyNames = []]) => {
-      const names = new Set([name, ...legacyNames]);
-      return !guild.channels.cache.some((channel) => names.has(channel.name) && channel.type === (mode === 'voice' ? ChannelType.GuildVoice : ChannelType.GuildText));
-    })
-    .map(([, name]) => name);
-  return {
-    missingRoles,
-    missingCategories,
-    missingChannels,
-    complete: !missingRoles.length && !missingCategories.length && !missingChannels.length
-  };
+  const hub=require('./support-hub').current(guild);
+  return {complete:Boolean(hub),missingRoles:[],missingCategories:[],missingChannels:hub?[]:['NEXA Support']};
 }
 
 module.exports = {
@@ -34437,8 +33687,6 @@ module.exports = {
   CIA_ROLES,
   CIA_INSTALLATION_VERSION,
   ciaStaticPanels,
-  MANAGED_FOOTER,
-  LEGACY_MANAGED_FOOTERS,
   SUPPORT_GUILD_ID,
   SUPPORT_CATEGORIES,
   SUPPORT_ROLES,
@@ -34448,7 +33696,6 @@ module.exports = {
   buildSupportSetupCommand,
   isCiaInstallationComplete,
   isCiaInstallerFinalized,
-  publishSupportPanels,
   refreshCiaAmericanRanks,
   repairCiaServer,
   repairSupportServer,
@@ -34456,23 +33703,167 @@ module.exports = {
   registerCiaCommandInOwnerGuilds,
   registerSupportCommandInOwnerGuilds,
   setupCiaServer,
-  setupSupportServer,
-  staticPanels
+  setupSupportServer
 };
 
 },
-"src/support-languages.js": function(module, exports, require) {
+"src/support-directory.js": function(module, exports, require) {
 'use strict';
-const { ChannelType, PermissionFlagsBits: P, MessageFlags, ButtonStyle } = require('discord.js');
+const { ChannelType: T, ButtonStyle } = require('discord.js');
 const { SUPPORT_GUILD_ID } = require('./constants');
-const { dbQuery } = require('./config');
-const { recordAudit } = require('./telemetry');
+const { dashboardUrl, inviteUrl } = require('./config');
 
-const reason = 'NEXA Support • Magyar / English';
-const marker = 'NEXA Support • HU / EN';
-const staff = ['owner', 'management', 'developer', 'support'];
-const publicSections = ['start','nexa','support','community'];
-const languages = { hu: '🇭🇺 Magyar', en: '🇬🇧 English' };
+// Each row defines both translations. A new channel must have both labels and the same access mode.
+const sections = [
+  ['01', 'Kezdés', 'Start here', [
+    ['readonly','huWelcome','kezdőlap','welcome','start-here','Az első lépések és a hivatalos NEXA-linkek.','First steps and official NEXA links.'],
+    ['readonly','huRules','szabályzat','rules','rules','A közösség szabályai és a fellebbezés menete.','Community rules and how to appeal a decision.'],
+    ['readonly','huNews','közlemények','announcements','announcements','Kiadások, karbantartások és szolgáltatási hírek.','Releases, maintenance and service notices.'],
+    ['readonly','huPreferences','értesítések','verification','notifications','Válaszd ki, miről kérsz értesítést.','Manage your notification preferences.']
+  ]],
+  ['02','Ügyfélszolgálat','Support',[
+    ['readonly','huTickets','privát-ügyintézés','ticketPanel','open-a-ticket','Nyiss privát ügyet a NEXA csapatánál.','Open a private case with the NEXA team.'],
+    ['readonly','huFaq','tudásbázis','faq','knowledge-base','Válassz témát a lépésenkénti útmutatókhoz.','Choose a topic for step-by-step help.'],
+    ['chat','huHelp','segítség','help','help','Nyilvános segítségkérés. Ne küldj személyes adatot.','Public questions about NEXA. Keep personal information private.'],
+    ['chat','huBugs','hibajelentések','bugs','bug-reports','Írd le, mit csináltál, mit vártál és mi történt.','Share reproduction steps, the expected result and what happened.'],
+    ['voice','huSupport','Hangos segítség','supportVoice1','Voice support']
+  ]],
+  ['03','Közösség','Community',[
+    ['chat','hungarianChat','beszélgetés','general','general','Beszélgess a többi NEXA-felhasználóval.','Meet other community members.'],
+    ['chat','huIdeas','javaslatok','suggestions','suggestions','Egy ötlet egy üzenetben, lehetőleg példával.','Share one idea per message with an example.'],
+    ['chat','huCommands','botparancsok','botCommands','bot-commands','A /help megmutatja a nyilvános parancsokat.','Use /help to find public commands.'],
+    ['voice','huVoice','Társalgó','lounge','Lounge']
+  ]]
+];
+const types={category:T.GuildCategory,readonly:T.GuildText,chat:T.GuildText,voice:T.GuildVoice};
+const layout=[{key:'language',name:'nyelv・language',mode:'readonly',type:T.GuildText,lang:null,topic:'Válassz nyelvet a folytatáshoz. • Choose your language to continue.'}];
+for (const lang of ['hu','en']) {
+  const hu=lang==='hu';
+  for(const [number,left,right,items] of sections) {
+    const parent=lang+number;
+    layout.push({key:parent,name:`${lang.toUpperCase()}  ${number}  ·  ${hu?left:right}`,lang,type:T.GuildCategory,mode:'category'});
+    for (const [mode,huKey,huName,enKey,enName,huTopic,enTopic] of items) {
+      layout.push({key:hu?huKey:enKey,name:hu?huName:enName,mode,type:types[mode],lang,parent,topic:hu?huTopic:enTopic});
+    }
+  }
+}
+
+const roleDesign={
+  owner:['NEXA  ·  Owner',0xf3bd62], management:['NEXA  ·  Management',0xb99bff],
+  developer:['NEXA  ·  Engineering',0x719ff8], support:['NEXA  ·  Support',0x39c8b2],
+  tester:['Quality Assurance',0x95ace5], partner:['Community Partner',0xd39b70],
+  supporter:['Community Contributor',0x96b7bf], verified:['Member',0x9caec2],
+  announcements:['Product News',0], beta:['Beta Updates',0],
+  hungarian:['HU  ·  Magyar',0], english:['EN  ·  English',0], muted:['Restricted',0x7d8590]
+};
+const privateNames={
+  tickets:'90  ·  Private tickets',staff:'91  ·  Team operations',owner:'92  ·  Administration',
+  staffChat:'team-chat', staffTasks:'case-handover', reports:'internal-reports',staffAnnouncements:'announcement-drafts',
+  ticketLogs:'ticket-log',moderationLogs:'moderation-log',securityLogs:'security-log',errorLogs:'error-log',
+  memberLogs:'member-log',discordUpdates:'discord-updates',staffVoice:'Team room',
+  ownerCenter:'owner-console',ownerLogs:'owner-audit',criticalAlerts:'critical-alerts',developerTest:'staging'
+};
+const blue=0x5a82f6, green=0x24b7a3, amber=0xe3aa52;
+const row=(...components)=>({type:1,components});
+const button=(custom_id,label,style=ButtonStyle.Secondary,emoji)=>({type:2,custom_id,label,style,...(emoji?{emoji:{name:emoji}}:{})});
+const external=(label,url)=>({type:2,style:ButtonStyle.Link,label,url});
+const jump=(label,ch)=>external(label,`https://discord.com/channels/${SUPPORT_GUILD_ID}/${ch.id}`);
+function panel(title,description,{fields=[],components=[],color=blue,footer='NEXA Support'}={}) {
+  return {embeds:[{title,description,fields,color,footer:{text:footer}}],components,allowedMentions:{parse:[]}};
+}
+const field=(name,value)=>({name,value});
+function faq(hu) {
+  return hu ? [
+    ['Telepítés és jogosultságok','A meghívás után a Discord szerverbeállításaiban helyezd a NEXA rangját a kezelendő rangok fölé. A webes kezelőfelületen válaszd ki a szervert, állítsd be a csatornákat, majd mentsd a változtatásokat.'],
+    ['Nem látom a szerveremet','Ellenőrizd, hogy a megfelelő Discord-fiókkal jelentkeztél be, a NEXA tagja a szervernek, és van szerverkezelési jogod. Jelentkezz ki a kezelőfelületről, majd lépj vissza.'],
+    ['XP és jutalomrangok','A Szintek részen kapcsold be az XP-t. Állítsd be az üzenetek, reakciók, hangcsatornában töltött idő és képernyőmegosztás értékeit. Rendeld a rangokat a kívánt szintekhez. A NEXA csak a saját rangja alatti rangokat tudja kiosztani.'],
+    ['Zene és hang','Lépj be egy hangcsatornába, majd a zenei panel keresőjébe írd be az előadót és a címet. Ha nincs hang, ellenőrizd a bot csatlakozási és beszédjogát, valamint a helyi hangerőt.'],
+    ['Ticketek beállítása','A kezelőfelületen válassz ticketpanel-csatornát, privát kategóriát és ügyintézői rangot. Ellenőrizd, hogy a bot kezelhet csatornákat, majd nyiss egy próbaügyet normál tagként.']
+  ] : [
+    ['Installation and permissions','Invite NEXA, then move its role above the roles it will manage in Discord server settings. Select your server on the dashboard, choose the channels and save your changes.'],
+    ['My server is missing','Check that you signed in with the right Discord account, NEXA is in your server and you have Manage Server permission. Sign out of the dashboard and back in.'],
+    ['XP and level rewards','Enable XP under Levels. Set rewards for messages, reactions, voice time and screen sharing. Assign a role to each milestone. NEXA can only grant roles below its own.'],
+    ['Music and sound','Join a voice channel, open the music search and enter the artist and song title. If there is no sound, check Connect and Speak permissions for NEXA and the local volume.'],
+    ['Setting up tickets','Choose a ticket panel channel, a private category and a support role in the dashboard. Check that NEXA can manage channels and open a test case as a regular member.']
+  ];
+}
+function directory(c) {
+  const result={language:panel('NEXA Support','**Válassz nyelvet  /  Choose your language**',{
+    fields:[field('Magyar','A Magyar gombbal megnyílik a magyar ügyfélszolgálat, a tudásbázis és a közösség. Itt később is válthatsz.'),
+      field('English','Select English for the support desk, knowledge base and community. You can switch languages here at any time.')],
+    components:[row(button('support_lang:hu','Magyar',1,'🇭🇺'),button('support_lang:en','English',1,'🇬🇧'))],
+    footer:'NEXA  /  HU  ·  EN'
+  })};
+  for (const lang of ['hu','en']) {
+    const hu=lang==='hu';
+    const t=(a,b)=>hu?a:b;
+    const dest=t({start:'huWelcome',rules:'huRules',news:'huNews',prefs:'huPreferences',desk:'huTickets',faq:'huFaq',help:'huHelp',bugs:'huBugs',ideas:'huIdeas',general:'hungarianChat'},
+      {start:'welcome',rules:'rules',news:'announcements',prefs:'verification',desk:'ticketPanel',faq:'faq',help:'help',bugs:'bugs',ideas:'suggestions',general:'general'});
+    const ref=key=>'<#'+c[dest[key]].id+'>';
+    const card=(key,title,description,options={})=>{
+      result[dest[key]]=panel(title,description,{footer:'NEXA Support  /  '+lang.toUpperCase(),...options});
+    };
+    card('start',t('Üdv a NEXA ügyfélszolgálatán!','Welcome to NEXA Support'),
+      t(`Első lépésként olvasd el a szabályzatot ${ref('rules')}. A nyelvet itt tudod módosítani <#${c.language.id}>.`,
+        `Start with ${ref('rules')}. You can change your language in <#${c.language.id}>.`),{
+      fields:[
+        field(t('01   Beállítások','01   Setup'),t(`A ${ref('faq')} lépésről lépésre segít a telepítésben. A frissítéseket itt követheted ${ref('news')}.`,`Browse ${ref('faq')} for setup guides and follow ${ref('news')} for updates.`)),
+        field(t('02   Segítségkérés','02   Get help'),t(`Nyilvános kérdést itt tehetsz fel ${ref('help')}. Személyes ügyhöz nyiss privát ticketet.`,`Ask general questions in ${ref('help')}. Open a private ticket for account-specific issues.`)),
+        field(t('03   Közösség','03   Community'),t(`Csatlakozz a beszélgetéshez ${ref('general')}, vagy küldj egy ötletet ${ref('ideas')}.`,`Join ${ref('general')} or share an idea in ${ref('ideas')}.`))
+      ],
+      components:[row(jump(t('Tudásbázis','Knowledge base'),c[dest.faq]),jump(t('Privát ticket','Open a ticket'),c[dest.desk])),
+        row(external(t('Kezelőfelület','Dashboard'),dashboardUrl()),external(t('Bot meghívása','Invite NEXA'),inviteUrl()))]
+    });
+    card('rules',t('Közösségi szabályzat','Community rules'),t('A szabályok a szöveges és a hangcsatornákban is érvényesek.','These rules apply to both text and voice channels.'),{
+      color:amber,fields:[
+        field(t('01   Tisztelet','01   Respect'),t('Tilos a zaklatás, a gyűlöletbeszéd, a személyeskedés, a spam és a kéretlen említés.','No harassment, hate speech, personal attacks, spam or unsolicited mentions.')),
+        field(t('02   Biztonság','02   Safety'),t('Ne ossz meg jelszót, tokent, API-kulcsot vagy személyes adatot. A stáb sem kér ilyet. Tilos a csalás, a káros, korhatáros vagy jogellenes tartalom és a védelem kijátszása.','Never share passwords, tokens, API keys or personal data. Staff will never ask for them. Scams, harmful, adult or illegal content and bypassing protections are prohibited.')),
+        field(t('03   Hivatkozások','03   Links'),t('Reklámot, meghívót és külső hivatkozást csak a stáb engedélyével küldj.','Advertising, invitations and external links require staff approval.')),
+        field(t('04   Ügyintézés','04   Support'),t(`Egy ügyhöz egy ticketet nyiss. A hibát pontosan, bizalmas adatok nélkül írd le. Moderátori döntést privát ügyben kérhetsz felülvizsgálni ${ref('desk')}.`,`Open one ticket per issue. Report bugs accurately without confidential details. Appeal moderation decisions in private via ${ref('desk')}.`)),
+        field('Discord',t('Tartsd be a Discord felhasználási feltételeit és közösségi irányelveit.','Follow the Discord Terms of Service and Community Guidelines.'))
+      ],components:[row(external(t('Irányelvek','Guidelines'),'https://discord.com/guidelines'),jump(t('Értesítések','Notifications'),c[dest.prefs]))]
+    });
+    card('news',t('NEXA közlemények','NEXA announcements'),t('Itt jelennek meg a fontos fejlesztések, a karbantartási hírek és a szolgáltatási közlemények.','Follow this channel for release news, maintenance and service updates.'),{
+      components:[row(jump(t('Értesítések beállítása','Notification preferences'),c[dest.prefs]))]
+    });
+    card('prefs',t('Értesítéseim','My notifications'),t('Válassz témát az értesítési rang be- vagy kikapcsolásához. A nyelvi beállításod ettől nem változik.','Choose a topic to toggle its notification role. Your language choice stays the same.'),{
+      components:[row(button('support_pref:'+lang+':announcements',t('NEXA hírek','Product news')),button('support_pref:'+lang+':beta',t('Bétaverziók','Beta updates')))]
+    });
+    card('faq',t('Miben segíthetünk?','How can we help?'),t('Válassz egy témát. A rövid útmutatót csak te látod.','Choose a topic below. Only you can see your step-by-step guide.'),{
+      components:[row({type:3,custom_id:'support_guide:'+lang,placeholder:t('Téma kiválasztása','Choose a topic'),options:faq(hu).map(([label],i)=>({label,value:String(i)}))}),
+        row(jump(t('Nem oldódott meg?','Still need help?'),c[dest.desk]),external(t('Kezelőfelület','Dashboard'),dashboardUrl()))]
+    });
+    card('desk',t('Privát ügyintézés','Private support'),t('Válassz ügytípust, majd írd le a kérdésed. Egy privát csatornát nyitunk neked és az ügyintézőknek.','Choose a category and describe your issue. A private channel will open for you and the support team.'),{
+      color:green,fields:[
+        field(t('Mit érdemes megadni?','What to include'),t('Az érintett funkció, a szerver azonosítója és a hiba pontos szövege.','The affected feature, your server ID and the exact error message.')),
+        field(t('Bizalmas adatok','Sensitive information'),t('Jelszót, tokent és API-kulcsot privát ügyben se küldj.','Never send passwords, tokens or API keys, even in a private ticket.'))
+      ],components:[row({type:3,custom_id:'support_ticket_category_select',placeholder:t('Ügytípus kiválasztása','Choose a category'),options:[
+        {label:t('Technikai segítség','Technical support'),value:'support'},{label:t('Hibajelentés','Bug report'),value:'report'},
+        {label:t('Partnerség','Partnership'),value:'partnership'},{label:t('Egyéb kérdés','Other request'),value:'other'}
+      ]}),row(button('support_ticket_open',t('Technikai segítséget kérek','Get technical support'),1),jump(t('Tudásbázis','Knowledge base'),c[dest.faq]))]
+    });
+    card('help',t('Kérdezz a közösségtől','Ask the community'),t(`Írd meg, mit próbáltál, és hol akadtál el. A csatorna nyilvános. Személyes ügyet itt nyithatsz ${ref('desk')}.`,`Describe what you tried and where you got stuck. This is a public channel. For personal issues, use ${ref('desk')}.`));
+    card('bugs',t('Hibajelentés','Report a bug'),t('Melyik funkciót használtad? Milyen lépésekkel ismételhető meg a hiba? Mit vártál és mi történt helyette? A képernyőképről takard ki az azonosítókat.','Which feature did you use? How can we reproduce the issue? What did you expect to see and what happened instead? Redact identifiers from screenshots.'),{components:[row(jump(t('Bizalmas bejelentés','Confidential report'),c[dest.desk]))]});
+    card('ideas',t('Javasolj fejlesztést','Suggest an improvement'),t('Mi okoz nehézséget? Írd le, hogyan oldanád meg, és mutass egy példát. Ha van már hasonló ötlet, folytasd az alatta indított beszélgetést.','What problem would this solve? Describe your suggestion and give an example. If a similar idea exists, join that conversation.'));
+  }
+  return result;
+}
+module.exports={layout,roleDesign,privateNames,directory,faq,jump,panel,row};
+
+},
+"src/support-hub.js": function(module, exports, require) {
+'use strict';
+const {ChannelType:T,PermissionFlagsBits:P}=require('discord.js');
+const {SUPPORT_GUILD_ID}=require('./constants');
+const {layout,roleDesign,privateNames,directory}=require('./support-directory');
+const config=require('./config');
+const {recordAudit}=require('./telemetry');
+const crypto=require('node:crypto');
+const reason='NEXA Support • 2026 directory';
+const active=new Map();
+const live=new Map();
+const legacyGate='1556226970982023201';
+const privateKeys=['owner','staff','tickets'];
 const huSections = [
   ['🇭🇺 • KEZDÉS', [
     ['huWelcome','👋・hu-üdvözlünk','readonly'],
@@ -34494,19 +33885,323 @@ const huSections = [
     ['huVoice','🔊・Társalgó HU','voice']
   ]]
 ];
+
+const {query}=require('./platform-core');
+const roleKeys=['owner','management','developer','support'];
+const privateTopic=ch=>/^nexabot-(?:ticket|web-support)/i.test(ch.topic||'');
+const visible=(ch,role)=>Boolean(ch.permissionsFor(role,false)?.has(P.ViewChannel,false));
+const keyOf=ch=>({id:ch.id,name:ch.name,type:ch.type,parent:ch.parentId||null});
+const viewable=(ch,guild,roles)=>[guild.roles.everyone,roles.hungarian,roles.english,roles.verified].some(role=>visible(ch,role));
+const legacyName=(name,aliases=[])=>ch=>[name,...aliases].includes(ch.name);
+const texts=mode=>mode==='voice'?T.GuildVoice:T.GuildText;
+const byIds=(mapping,cache)=>Object.fromEntries(Object.entries(mapping).map(([k,id])=>[k,cache.get(id)]));
+const requireOk=(ok,label)=>{if(!ok)throw new Error('Support hub • '+label);};
+function current(guild) { return guild?.id===SUPPORT_GUILD_ID ? live.get(guild.id) : null; }
+function invite() { return live.get(SUPPORT_GUILD_ID)?.invite || 'https://discord.gg/6fjQFAVqNz'; }
+
+function one(items,test,label) {
+  const found=[...items.values()].filter(test);
+  requireOk(found.length===1,'expected one '+label+', found '+found.length);
+  return found[0];
+}
+function inventory(guild) {
+  const {SUPPORT_CATEGORIES,SUPPORT_ROLES}=require('./support-server');
+  const channels=guild.channels.cache;
+  requireOk(guild.id===SUPPORT_GUILD_ID && channels.has(legacyGate),'original selector missing');
+  const state={roles:{},private:{},legacy:[],rooms:{},panels:{},complete:false};
+  for (const spec of SUPPORT_ROLES) {
+    const role=one(guild.roles.cache,r=>!r.managed && legacyName(spec.name,spec.legacyNames)(r),spec.key);
+    state.roles[spec.key]=role.id;
+  }
+  const settings=config.getGuildConfig(guild.id);
+  requireOk(settings.roles.staff===state.roles.support && settings.roles.dashboard===state.roles.management,'staff configuration changed');
+  const record=ch=>state.legacy.push(keyOf(ch));
+  for (const spec of SUPPORT_CATEGORIES) {
+    const parent=one(channels,ch=>ch.type===T.GuildCategory && legacyName(spec.name,spec.legacyNames)(ch),spec.key);
+    const internal=privateKeys.includes(spec.key);
+    if(internal)state.private[spec.key]=parent.id;else record(parent);
+    for(const [key,name,mode,aliases] of spec.channels) {
+      if(key==='hungarianChat')continue;
+      const ch=one(channels,ch=>ch.type===texts(mode) && legacyName(name,aliases)(ch) &&
+        (key==='language'?ch.id===legacyGate:ch.parentId===parent.id),key);
+      if(internal)state.private[key]=ch.id;else record(ch);
+    }
+  }
+  for(const [name,children] of huSections) {
+    const parent=one(channels,ch=>ch.type===T.GuildCategory && ch.name===name,name);
+    record(parent);
+    for(const [key,title,mode] of children) {
+      record(one(channels,ch=>ch.type===texts(mode) && ch.name===title && ch.parentId===parent.id,key));
+    }
+  }
+  requireOk(state.private.tickets===settings.channels.ticketCategory && state.legacy.length===46,'legacy inventory incomplete');
+  return state;
+}
+async function checkpoint(state) {
+  await query(`INSERT INTO nexabot_support_directory(guild_id,data) VALUES($1,$2::jsonb)
+    ON CONFLICT(guild_id) DO UPDATE SET data=excluded.data,updated_at=now()`,[SUPPORT_GUILD_ID,JSON.stringify(state)]);
+}
+function protectedChannels(guild,state,registered) {
+  const ids=new Set([...Object.values(state.private),...registered]);
+  const categoryIds=privateKeys.map(key=>state.private[key]);
+  for(const ch of guild.channels.cache.values()) {
+    if(privateTopic(ch)||categoryIds.includes(ch.parentId))ids.add(ch.id);
+  }
+  return ids;
+}
+async function registeredTickets(guild) {
+  const result=await query(`SELECT channel_id FROM nexabot_tickets WHERE guild_id=$1
+    UNION SELECT channel_id FROM nexabot_web_support_tickets WHERE channel_id IS NOT NULL`,[guild.id]);
+  return result.rows.map(row=>row.channel_id);
+}
+function verifyLegacy(guild,state,roles,protectedIds) {
+  const retained=new Set([...Object.values(state.rooms),...protectedIds]);
+  for(const original of state.legacy) {
+    const ch=guild.channels.cache.get(original.id);
+    if(!ch)continue;
+    requireOk(ch.guild.id===SUPPORT_GUILD_ID && !retained.has(ch.id) && !privateTopic(ch) && !ch.nsfw &&
+      ch.type===original.type && ch.name===original.name && (ch.parentId||null)===original.parent &&
+      viewable(ch,guild,roles),'protected or changed room '+ch.id);
+  }
+}
+function signature(ch) {
+  return JSON.stringify([...ch.permissionOverwrites.cache.entries()].map(([id,e])=>[id,String(e.allow.bitfield),String(e.deny.bitfield)]).sort());
+}
+async function arrangeTeam(guild,state,roles,report) {
+  for(const [key,role] of Object.entries(roles)) {
+    const [name,color]=roleDesign[key],hoist=roleKeys.includes(key);
+    requireOk(role && !role.managed && role.id!==guild.id,'unavailable role '+key);
+    if(!role.editable){report.skippedRoles.push(key);continue;}
+    if(role.name!==name || role.colors?.primaryColor!==color || role.hoist!==hoist) {
+      const updated=await role.edit({name,colors:{primaryColor:color},hoist,reason});
+      requireOk(updated.permissions.bitfield===role.permissions.bitfield,'role permission drift '+key);
+      roles[key]=updated;
+      report.rolesUpdated++;
+    }
+  }
+  // Retain every existing role ID and the positions of all privileged or external roles.
+  const team=Object.keys(roleDesign).filter(k=>!roleKeys.includes(k)).map(k=>roles[k])
+    .filter(r=>r.editable && r.permissions.bitfield===0n);
+  const slots=team.map(r=>r.position).sort((a,b)=>b-a);
+  if(team.some((r,i)=>r.position!==slots[i]))await guild.roles.setPositions(team.map((r,i)=>({role:r.id,position:slots[i]})));
+  for(const [key,id] of Object.entries(state.private)) {
+    const ch=guild.channels.cache.get(id);
+    requireOk(ch && !privateTopic(ch),'missing internal area '+key);
+    if(ch.name!==privateNames[key]) {
+      await ch.setName(privateNames[key],reason);
+      report.internalRenamed++;
+    }
+  }
+}
+async function provision(guild,state,roles,report) {
+  const {permissions,matches}=require('./support-languages');
+  const c={};
+  for(const spec of layout) {
+    const entries=permissions(guild,roles,spec.lang,spec.mode==='category'?'readonly':spec.mode);
+    const parent=spec.parent?c[spec.parent].id:null;
+    let ch=guild.channels.cache.get(state.rooms[spec.key]);
+    if(!ch) {
+      // Only resume a lost create response if the unique name, parent and complete ACL match.
+      const collision=[...guild.channels.cache.values()].filter(r=>r.name===spec.name && r.type===spec.type && (r.parentId||null)===parent);
+      requireOk(!collision.length || (collision.length===1 && matches(collision[0],entries) && !state.complete && !privateTopic(collision[0])),'name conflict '+spec.key);
+      ch=collision[0] || await guild.channels.create({name:spec.name,type:spec.type,parent:parent||undefined,topic:spec.topic,
+        permissionOverwrites:entries,rateLimitPerUser:spec.mode==='chat'?3:undefined,reason});
+      state.rooms[spec.key]=ch.id;
+      await checkpoint(state);
+      report.created++;
+    }
+    requireOk(ch.type===spec.type && !privateTopic(ch) && !ch.nsfw && (ch.parentId||null)===parent,'unexpected channel '+spec.key);
+    if(!matches(ch,entries))await ch.permissionOverwrites.set(entries,reason);
+    c[spec.key]=ch;
+  }
+  const positions=[];
+  for(const type of [T.GuildCategory,T.GuildText,T.GuildVoice]) {
+    const ordered=layout.filter(spec=>spec.type===type).map(spec=>c[spec.key]);
+    if(type===T.GuildCategory)ordered.push(...['tickets','staff','owner'].map(k=>guild.channels.cache.get(state.private[k])));
+    ordered.forEach((ch,position)=>positions.push({channel:ch.id,position}));
+  }
+  if(report.created || !state.complete)await guild.channels.setPositions(positions);
+  await guild.channels.fetch();
+  return byIds(state.rooms,guild.channels.cache);
+}
+function checkAccess(guild,c,roles) {
+  const {permissions,matches}=require('./support-languages');
+  for(const spec of layout) {
+    const ch=c[spec.key],lang=spec.lang;
+    requireOk(ch && matches(ch,permissions(guild,roles,lang,spec.mode==='category'?'readonly':spec.mode))
+      && visible(ch,guild.roles.everyone)===!lang && visible(ch,roles.verified)===!lang
+      && visible(ch,roles.hungarian)===(lang!=='en') && visible(ch,roles.english)===(lang!=='hu')
+      && roleKeys.every(k=>visible(ch,roles[k])),'visibility check failed '+spec.key);
+  }
+}
+async function publish(guild,state,c,report) {
+  for(const [key,payload] of Object.entries(directory(c))) {
+    const ch=c[key],old=state.panels[key];
+    const hash=crypto.createHash('sha256').update(JSON.stringify(payload)).digest('hex');
+    let message=old?.channel===ch.id ? await ch.messages.fetch({message:old.id,force:true}).catch(error=>{
+      if(Number(error.code)!==10008)throw error;
+    }):null;
+    if(message) {
+      requireOk(message.author.id===guild.client.user.id,'foreign panel '+key);
+      if(old.hash!==hash) {message=await message.edit(payload);report.published++;}
+    } else {
+      message=await ch.send({...payload,nonce:crypto.createHash('sha256').update('nexa-directory:'+ch.id+':'+(old?.id||'new')).digest('hex').slice(0,24),enforceNonce:true});
+      report.published++;
+    }
+    state.panels[key]={id:message.id,hash,channel:ch.id};
+    if(old?.id!==message.id || old?.hash!==hash)await checkpoint(state);
+    if(['huTickets','ticketPanel'].includes(key))await require('./platform-panels').register(ch,message,payload);
+  }
+}
+async function wire(guild,state,c,roles) {
+  const raw=(await query('SELECT config FROM nexabot_guild_configs WHERE guild_id=$1',[guild.id])).rows[0]?.config;
+  requireOk(raw,'settings unavailable');
+  const previous=config.sanitizeConfig(guild.id,raw);
+  const updated=JSON.parse(JSON.stringify(previous));
+  Object.assign(updated.channels,{announcements:c.announcements.id,verification:c.verification.id,welcome:c.welcome.id,
+    ticketPanel:c.ticketPanel.id,suggestions:c.suggestions.id,starboard:null});
+  updated.modules.starboard=false;
+  updated.tickets.panelChannelIds=[c.ticketPanel.id,c.huTickets.id];
+  updated.tickets.panelChannelTypes={};
+  updated.tickets.panelDescriptions={};
+  updated.community.selfRoles=[roles.announcements.id,roles.beta.id];
+  if(JSON.stringify(previous)!==JSON.stringify(updated))await config.setGuildConfig(guild.id,updated,{expectedConfig:raw});
+  const saved=config.getGuildConfig(guild.id);
+  requireOk(saved.channels.ticketPanel===c.ticketPanel.id && saved.channels.ticketCategory===state.private.tickets && saved.roles.staff===roles.support.id,'settings verification failed');
+  const oldIds=new Set(state.legacy.map(x=>x.id));
+  const options={};
+  if(guild.name!=='NEXA Support')options.name='NEXA Support';
+  if(oldIds.has(guild.rulesChannelId))options.rulesChannel=c.language.id;
+  if(oldIds.has(guild.publicUpdatesChannelId))options.publicUpdatesChannel=state.private.discordUpdates;
+  if(oldIds.has(guild.safetyAlertsChannelId))options.safetyAlertsChannel=state.private.criticalAlerts;
+  if(oldIds.has(guild.systemChannelId))options.systemChannel=null;
+  if(oldIds.has(guild.afkChannelId))options.afkChannel=null;
+  if(Object.keys(options).length)await guild.edit({...options,reason});
+  const url=await c.language.createInvite({maxAge:0,maxUses:0,unique:false,reason});
+  requireOk(/^https:\/\/discord\.gg\/[a-z0-9_-]+$/i.test(url.url),'invalid invite');
+  state.invite=url.url;
+  await checkpoint(state);
+}
+
+async function retire(guild,state,roles,report) {
+  const protectedIds=protectedChannels(guild,state,await registeredTickets(guild));
+  verifyLegacy(guild,state,roles,protectedIds);
+  const old=state.legacy;
+  requireOk(new Set(old.map(x=>x.id)).size===46 && old.some(x=>x.id===legacyGate),'invalid legacy selection');
+  const rooms=old.filter(item=>item.type!==T.GuildCategory);
+  const categories=old.filter(item=>item.type===T.GuildCategory);
+  for(const entry of [...rooms,...categories]) {
+    const ch=guild.channels.cache.get(entry.id);
+    if(!ch)continue;
+    if(ch.type===T.GuildCategory && guild.channels.cache.some(child=>child.parentId===ch.id && !child.isThread?.())) {
+      report.retained.push(ch.id);continue;
+    }
+    // Never broaden the frozen, guild-scoped allowlist, including during retries.
+    requireOk(ch.guild.id===SUPPORT_GUILD_ID && ch.name===entry.name && ch.type===entry.type &&
+      (ch.parentId||null)===entry.parent && !protectedIds.has(ch.id) && !privateTopic(ch) && viewable(ch,guild,roles) &&
+      ch.id!==guild.rulesChannelId && ch.id!==guild.publicUpdatesChannelId,'unexpected legacy room '+entry.id);
+    await ch.delete(reason);
+    report.removed++;
+  }
+  await query('DELETE FROM nexabot_public_panels WHERE guild_id=$1 AND channel_id=ANY($2::text[])',[guild.id,rooms.map(item=>item.id)]);
+}
+async function run(guild) {
+  await guild.channels.fetch();
+  await guild.roles.fetch();
+  await query('CREATE TABLE IF NOT EXISTS nexabot_support_directory (guild_id TEXT PRIMARY KEY,data JSONB NOT NULL,updated_at TIMESTAMPTZ NOT NULL DEFAULT now())');
+  const saved=await query('SELECT data FROM nexabot_support_directory WHERE guild_id=$1',[guild.id]);
+  const state=saved.rows[0]?.data || inventory(guild);
+  const roles=byIds(state.roles,guild.roles.cache);
+  requireOk(Object.values(state.rooms).every(id=>!Object.values(state.private).includes(id) && !state.legacy.some(ch=>ch.id===id)),'overlapping room assignments');
+  const gate=require('./support-languages');
+  gate.safeRoles(roles);
+  const report={first:!state.complete,rolesUpdated:0,skippedRoles:[],internalRenamed:0,created:0,published:0,removed:0,retained:[],
+    hu:layout.filter(s=>s.lang==='hu'&&s.parent).length,en:layout.filter(s=>s.lang==='en'&&s.parent).length,roleCount:Object.keys(roles).length};
+  const protectedIds=protectedChannels(guild,state,await registeredTickets(guild));
+  requireOk(Object.values(state.rooms).every(id=>!protectedIds.has(id)),'reserved ticket room');
+  const guard=new Map();
+  for(const id of protectedIds) {
+    const ch=guild.channels.cache.get(id);
+    if(ch)guard.set(id,signature(ch));
+  }
+  if(!state.complete) {
+    verifyLegacy(guild,state,roles,protectedIds);
+    await checkpoint(state);
+    await recordAudit('support_hub_preflight',{guildId:guild.id,metadata:{legacy:state.legacy.length,protected:guard.size}});
+  }
+  await arrangeTeam(guild,state,roles,report);
+  const c=await provision(guild,state,roles,report);
+  checkAccess(guild,c,roles);
+  await publish(guild,state,c,report);
+  if(!state.complete || report.created || !state.invite)await wire(guild,state,c,roles);
+  const privateChannels=byIds(state.private,guild.channels.cache);
+  live.set(guild.id,{channels:{...privateChannels,...c},roles,ticketCategory:privateChannels.tickets,invite:state.invite});
+  report.selector=c.language.id;
+  report.huDesk=c.huTickets.id;
+  report.enDesk=c.ticketPanel.id;
+  report.protected=guard.size;
+  const assertPrivate=()=>{
+    for(const [id,acl] of guard) {
+      const ch=guild.channels.cache.get(id);
+      requireOk(ch && signature(ch)===acl,'private permissions changed '+id);
+    }
+  };
+  if(!state.complete) {
+    await guild.channels.fetch();
+    assertPrivate();
+    checkAccess(guild,byIds(state.rooms,guild.channels.cache),roles);
+    await recordAudit('support_hub_ready',{guildId:guild.id,metadata:{...report}});
+    await retire(guild,state,roles,report);
+    await guild.channels.fetch();
+    assertPrivate();
+    checkAccess(guild,byIds(state.rooms,guild.channels.cache),roles);
+    report.legacyRemaining=state.legacy.filter(item=>guild.channels.cache.has(item.id)).map(x=>x.id);
+    requireOk(report.legacyRemaining.every(id=>report.retained.includes(id)),'incomplete channel retirement');
+    state.complete=true;
+    await checkpoint(state);
+  }
+  const known=new Set([...Object.values(state.rooms),...protectedIds]);
+  report.extra=[...guild.channels.cache.values()].filter(ch=>!known.has(ch.id)&&!privateTopic(ch)&&
+    !ch.isThread?.() && viewable(ch,guild,roles)).map(ch=>({id:ch.id,name:ch.name,type:ch.type,parent:ch.parentId})).slice(0,20);
+  await recordAudit('support_hub_sync',{guildId:guild.id,metadata:report});
+  return report;
+}
+function sync(guild) {
+  requireOk(guild?.id===SUPPORT_GUILD_ID,'official NEXA Support server only');
+  if (!active.has(guild.id)) active.set(guild.id,require('./ticket-operations').withTicketLease('official-support-hub:'+guild.id,()=>run(guild))
+    .finally(()=>active.delete(guild.id)));
+  return active.get(guild.id);
+}
+module.exports={sync,current,invite,huSections};
+
+},
+"src/support-languages.js": function(module, exports, require) {
+'use strict';
+const { PermissionFlagsBits: P, MessageFlags } = require('discord.js');
+const { SUPPORT_GUILD_ID } = require('./constants');
+
+const reason = 'NEXA Support • Magyar / English';
+const {roleDesign,panel,row,faq,jump}=require('./support-directory');
+const hub=require('./support-hub');
+const staff=['owner','management','developer','support'];
+const languages={hu:'🇭🇺 Magyar',en:'🇬🇧 English'};
 const pending = new Set();
-const active = new Map();
-const links = new Map();
+
 
 function languageOf(member) {
   if (member?.guild?.id !== SUPPORT_GUILD_ID) return null;
-  const names = new Set([...member.roles.cache.values()].map(role=>role.name));
-  const found = Object.keys(languages).filter(key=>names.has(languages[key]));
+  const roles=hub.current(member.guild)?.roles;
+  const found=['hu','en'].filter(key=>{
+    const slot=key==='hu'?'hungarian':'english';
+    return roles ? member.roles.cache.has(roles[slot].id) : [...member.roles.cache.values()].some(r=>[languages[key],roleDesign[slot][0]].includes(r.name));
+  });
   return found.length === 1 ? found[0] : null;
 }
 function selfRoles(guild, ids) {
   if (guild.id !== SUPPORT_GUILD_ID) return ids;
-  return ids.filter(id=>!Object.values(languages).includes(guild.roles.cache.get(id)?.name));
+  const roles=hub.current(guild)?.roles;
+  return ids.filter(id=>![roles?.hungarian.id,roles?.english.id].includes(id)
+    && ![...Object.values(languages),roleDesign.hungarian[0],roleDesign.english[0]].includes(guild.roles.cache.get(id)?.name));
 }
 function isStaff(member, roles) {
   return member.user.bot || member.id === member.guild.ownerId || member.permissions.has(P.Administrator)
@@ -34514,7 +34209,7 @@ function isStaff(member, roles) {
 }
 function canOpen(interaction,type) {
   if (interaction.guildId !== SUPPORT_GUILD_ID || !['support','report','partnership','other'].includes(type)) return false;
-  const channels = links.get(interaction.guildId);
+  const channels = hub.current(interaction.guild)?.channels;
   if (!channels) return false;
   const lang = languageOf(interaction.member);
   if (interaction.channelId !== channels.huTickets.id && interaction.channelId !== channels.ticketPanel.id) return false;
@@ -34547,78 +34242,6 @@ function matches(channel,entries) {
     return current && current.allow.bitfield===allow && current.deny.bitfield===deny;
   });
 }
-function privateChannel(ch) {
-  return Boolean(ch.nsfw || /^nexabot-(?:ticket|web-support)/i.test(ch.topic||''));
-}
-function gatePanel() {
-  return {
-    embeds:[{title:'🇭🇺 Nyelvválasztás  •  🇬🇧 Choose your language',color:0x7366e5,
-      description:'**Magyar**\nKattints a Magyar gombra a szabályzathoz, a közösségi csatornákhoz és a segítségkéréshez. Itt bármikor nyelvet válthatsz.\n\n**English**\nSelect English to see the rules, community channels and support desk. Come back here to change languages at any time.',
-      footer:{text:marker}}],
-    components:[{type:1,components:Object.keys(languages).map(key=>({
-      type:2,style:ButtonStyle.Primary,custom_id:'support_lang:'+key,
-      label:key==='hu'?'Magyar':'English',emoji:{name:key==='hu'?'🇭🇺':'🇬🇧'}
-    }))}]
-  };
-}
-function info(title,description) {
-  return {embeds:[{title,description,color:0x7366e5,footer:{text:marker}}],components:[]};
-}
-function localizedPanels(c) {
-  const root = require('./config').dashboardUrl().split('/dashboard')[0];
-  return {
-    huWelcome:info('👋 Üdv a NEXA közösségében!',`Először olvasd el a szabályzatot itt <#${c.huRules.id}>.\n\n**Most állítod be a botot?**\nKezdd az útmutatóval <#${c.huGuide.id}>. A gyakori kérdésekre itt találsz választ <#${c.huFaq.id}>.\n\n**Segítségre van szükséged?**\nÁltalános kérdések <#${c.huHelp.id}>\nPrivát ügyek <#${c.huTickets.id}>\nKözösségi beszélgetés <#${c.hungarianChat.id}>\n\nNyelvet itt válthatsz <#${c.language.id}>.`),
-    huRules:info('📜 A NEXA Support szabályzata',`**1.** Tiszteld a tagokat és a stábot. Tilos a zaklatás, a gyűlöletbeszéd és a személyeskedés.\n**2.** Kerüld a spamelést, a felesleges említéseket és a beszélgetések megzavarását.\n**3.** Reklámot, meghívót és külső hivatkozást csak a stáb engedélyével küldj.\n**4.** Tilos a káros, megtévesztő, korhatáros vagy jogellenes tartalom.\n**5.** Jelszót, tokent és API-kulcsot soha ne küldj. A stáb sem kér ilyet.\n**6.** A hibát pontosan, személyes vagy bizalmas adatok nélkül írd le.\n**7.** Egy ügyhöz egy ticketet nyiss. A visszaélés szankciót vonhat maga után.\n**8.** Tilos kijátszani a védelmet és a jogosultságokat.\n**9.** Tartsd be a Discord felhasználási feltételeit és közösségi irányelveit.\n**10.** Moderátori döntést privát ticketben, kulturáltan kérhetsz felülvizsgálni <#${c.huTickets.id}>.\n\nA szerveren maradással elfogadod a szabályokat.`),
-    huGuide:info('📖 Az első öt perc',`**1.** [Hívd meg a NEXÁ-t](${require('./config').inviteUrl()}) a szerveredre.\n**2.** A Discord ranglistáján tedd a NEXA rangját a kezelendő rangok fölé.\n**3.** A [kezelőfelületen](${root}/dashboard) jelentkezz be Discorddal, és válaszd ki a szerveredet.\n**4.** Kapcsold be a kívánt funkciókat, válassz csatornákat és rangokat, majd mentsd a beállításokat.\n**5.** Próbáld ki egy normál taggal is. Ha elakadsz, írj ide <#${c.huHelp.id}>.`),
-    huFaq:info('❓ Gyakori kérdések',`**Miért nem látom a szerveremet?**\nEllenőrizd, hogy a bot már bent van, és van szerverkezelési jogod.\n\n**Miért nem ad rangot?**\nA NEXA rangja legyen a jutalomrangok fölött, és legyen jogosultsága rangokat kezelni.\n\n**Hol állíthatom be az XP-t?**\nA webes szintrendszerben külön értéket adhatsz az üzeneteknek, a reakcióknak, a hangcsatornában töltött időnek és a képernyőmegosztásnak.\n\n**Hol kérhetek privát segítséget?**\nNyiss ticketet itt <#${c.huTickets.id}>.`),
-    huNews:info('📢 NEXA hírek','A NEXA funkciói jelenleg ingyenesen használhatók. A nyelvválasztóban bármikor átválthatsz az angol és a magyar csatornák között.'),
-    huHelp:info('🧩 Segítségkérés',`Írd meg, melyik funkciót használod, mit próbáltál, és mi történt. Bizalmas ügyben nyiss privát ticketet <#${c.huTickets.id}>.`),
-    huBugs:info('🐞 Hibajelentés','Írd le röviden a hibát, a lépéseket, a várt és a tényleges eredményt. Add meg a hiba idejét és az esetleges hibaazonosítót. Képernyőképről takard ki a személyes adatokat.'),
-    huIdeas:info('💡 Milyen funkciót szeretnél?', 'Írd le, mire használnád, hogyan működne, és kinek segítene. Érdemes egy konkrét példát is adni.'),
-    huCommands:info('🤖 Botparancsok','A `/help` megmutatja az elérhető parancsokat. A `/beallitas` megnyitja a webes kezelőfelületet. Itt kipróbálhatod a nyilvános parancsokat.'),
-    huTickets:require('./panels').supportTicketPanel('hu'),
-    ticketPanel:require('./panels').supportTicketPanel('en'),
-    welcome:info('👋 Welcome to NEXA Support',`Read <#${c.rules.id}> first. Start with <#${c.guide.id}> or browse <#${c.faq.id}>.\n\n**Need help?**\nAsk in <#${c.help.id}> or open a private ticket in <#${c.ticketPanel.id}>. Never share passwords or tokens.\n\n**Join the community**\nSay hello in <#${c.general.id}>. You can switch languages in <#${c.language.id}> at any time.`)
-  };
-}
-
-function hasControl(message,ids) {
-  return message.components?.some(c=>ids.includes(c.customId||c.custom_id) || hasControl(c,ids));
-}
-async function upsert(channel, key, payload) {
-  const {LEGACY_MANAGED_FOOTERS}=require('./support-server');
-  const controls = key==='language' ? ['community_self_roles','support_lang:hu'] :
-    key==='notifications' ? [payload.components[0].components[0].data.custom_id,'community_self_roles'] :
-    ['ticketPanel','huTickets'].includes(key) ? ['support_ticket_open','support_ticket_category_select'] : [];
-  const recent = await channel.messages.fetch({limit:50});
-  const old = recent.find(m=>m.author.id===channel.guild.client.user.id &&
-    (hasControl(m,controls) || (!controls.length && m.embeds.some(e=>e.footer?.text===marker ||
-      (key==='welcome' && LEGACY_MANAGED_FOOTERS.has(e.footer?.text))))));
-  const body=JSON.parse(JSON.stringify({...payload,allowedMentions:{parse:[]}}));
-  const identical=old && old.embeds[0]?.title===body.embeds[0]?.title &&
-    old.embeds[0]?.description===body.embeds[0]?.description &&
-    (!controls.length || hasControl(old,[body.components[0].components[0].custom_id])) &&
-    (!key.endsWith('Tickets') && key!=='ticketPanel' ||
-      old.components[0].components[0].options?.map(x=>x.value).join(',')==='support,report,partnership,other');
-  const design=require('./next-design');
-  const message = identical ? old : old ? await old.edit(design.prepareEdit(old,body,channel.guild.id)) : await channel.send(body);
-  let changed=Number(!identical);
-  if (key==='huTickets' || key==='ticketPanel') {
-    const registry=require('./platform-panels');
-    await registry.register(channel,message,payload);
-    // Keep previous Discord messages and links intact. Superseded bot panels
-    // should point to the current panel without offering obsolete categories.
-    for (const previous of recent.values()) {
-      if (previous.id===message.id || previous.author.id!==channel.guild.client.user.id || !registry.ticketPayload(previous)) continue;
-      const link='https://discord.com/channels/'+channel.guild.id+'/'+channel.id+'/'+message.id;
-      const linkPanel=key==='huTickets' ? info('🎫 Segítségkérés','[Nyisd meg az aktuális ticketpanelt]('+link+').')
-        : info('🎫 Need help?', '[Open the current support panel]('+link+').');
-      await previous.edit({...design.prepareEdit(previous,linkPanel,channel.guild.id),allowedMentions:{parse:[]}});
-      changed++;
-    }
-  }
-  return changed;
-}
 function safeRoles(roles) {
   for (const role of [roles.hungarian,roles.english]) {
     if (!role.editable || role.managed || role.permissions.bitfield!==0n) {
@@ -34635,13 +34258,15 @@ async function clearOld(member,roles,reset) {
 }
 async function onJoin(member) {
   if (member.guild.id!==SUPPORT_GUILD_ID || member.user.bot) return;
-  const {roles}=require('./support-server').resolveSupportResources(member.guild);
+  const roles=hub.current(member.guild)?.roles;
+  if (!roles) return;
   await clearOld(member,roles,true);
 }
 async function handle(interaction) {
   const {guild,user,customId}=interaction;
+  if (/^support_(?:guide|pref):/.test(customId)) return handleDirectory(interaction);
   const lang=/^support_lang:(hu|en)$/.exec(customId)?.[1];
-  const c=links.get(guild?.id);
+  const c=hub.current(guild)?.channels;
   if (!lang || guild?.id!==SUPPORT_GUILD_ID || !c || interaction.channelId!==c.language.id ||
       interaction.message?.author?.id!==guild.client.user.id || pending.has(user.id)) {
     return interaction.reply({flags:MessageFlags.Ephemeral,content:'Próbáld újra a nyelvválasztóban. • Please try the language selector again.'});
@@ -34664,143 +34289,32 @@ async function handle(interaction) {
   } finally { pending.delete(user.id); }
 }
 
-function sync(guild) {
-  if (guild?.id!==SUPPORT_GUILD_ID) throw new Error('Official NEXA Support server only');
-  if (!active.has(guild.id)) active.set(guild.id,install(guild).finally(()=>active.delete(guild.id)));
-  return active.get(guild.id);
+async function handleDirectory(interaction) {
+  const match=/^support_(guide|pref):(hu|en)(?::(announcements|beta))?$/.exec(interaction.customId);
+  const resources=hub.current(interaction.guild);
+  const reply=payload=>interaction.reply({...payload,flags:MessageFlags.Ephemeral});
+  if (!resources || !match || interaction.message?.author?.id!==interaction.guild.client.user.id)
+    return reply({content:'Nyisd meg az aktuális panelt. • Use the current panel.'});
+  const [,kind,lang,key]=match,hu=lang==='hu',{channels:c,roles}=resources;
+  const source=kind==='guide'?(hu?c.huFaq:c.faq):(hu?c.huPreferences:c.verification);
+  if (source.id!==interaction.channelId || (languageOf(interaction.member)!==lang && !isStaff(interaction.member,roles)))
+    return reply({content:'Válassz nyelvet. • Choose your language.'});
+  if (kind==='guide') {
+    const item=faq(hu)[Number(interaction.values?.[0])];
+    if (!item) return reply({content:'Ismeretlen téma. • Unknown topic.'});
+    return reply(panel(item[0],item[1],{components:[row(jump(hu?'Privát ügyintézés':'Private support',hu?c.huTickets:c.ticketPanel))]}));
+  }
+  const role=roles[key];
+  if (!role?.editable || role.managed || role.permissions.bitfield!==0n) return reply({content:'Nem érhető el. • Unavailable.'});
+  await interaction.deferReply({flags:MessageFlags.Ephemeral});
+  const member=await interaction.guild.members.fetch({user:interaction.user.id,force:true});
+  const had=member.roles.cache.has(role.id);
+  if (had) await member.roles.remove(role.id,reason);
+  else await member.roles.add(role.id,reason);
+  const label=hu ? (key==='announcements'?'NEXA hírek':'Bétaverziók') : role.name;
+  return interaction.editReply(panel(label,hu ? had?'Értesítések kikapcsolva.':'Értesítések bekapcsolva.' : had?'Notifications off.':'Notifications on.'));
 }
-async function install(guild) {
-  const {resolveSupportResources,SUPPORT_CATEGORIES}=require('./support-server');
-  await guild.channels.fetch();
-  await guild.roles.fetch();
-  const {roles,channels:c}=resolveSupportResources(guild);
-  safeRoles(roles);
-  const known = new Map(), sections = new Map(), protectedParents = new Set();
-  for (const spec of SUPPORT_CATEGORIES) {
-    const category=guild.channels.cache.find(ch=>ch.type===ChannelType.GuildCategory && [spec.name,...(spec.legacyNames||[])].includes(ch.name));
-    if (!category) throw new Error('Missing support category '+spec.key);
-    if (!publicSections.includes(spec.key)) { protectedParents.add(category.id); continue; }
-    sections.set(spec.key,category);
-    for (const [key] of spec.channels) {
-      const ch=c[key];
-      const moved=key==='hungarianChat' && ch.parent?.name===huSections[2][0];
-      if (privateChannel(ch) || (!moved && ch.parentId!==category.id && !(key==='language' && !ch.parentId)))
-        throw new Error('Unexpected parent or protected channel '+ch.id);
-    }
-  }
-  await dbQuery('CREATE TABLE IF NOT EXISTS nexabot_support_language_gate (guild_id TEXT PRIMARY KEY, installed_at TIMESTAMPTZ NOT NULL DEFAULT NOW())');
-  const state=await dbQuery('SELECT guild_id FROM nexabot_support_language_gate WHERE guild_id=$1',[guild.id]);
-  if (!state) throw new Error('NEXA language migration requires persistent storage');
-  const first=!state.rowCount;
-  const stats={first,selector:c.language.id,reset:0,created:0,changed:0,published:0,hu:0,en:0,uncovered:[],mismatches:[]};
-  const policy=(lang,mode)=>permissions(guild,roles,lang,mode);
-  const apply=async(ch,lang,mode)=>{
-    const entries=policy(lang,mode);
-    if (!matches(ch,entries)) {
-      await ch.permissionOverwrites.set(entries,reason);
-      stats.changed++;
-    }
-    known.set(ch.id,lang);
-    if (lang && ch.type!==ChannelType.GuildCategory) stats[lang]++;
-  };
-  // Move the existing selector to the very top, retaining its message history.
-  if (c.language.parentId) c.language=await c.language.setParent(null,{lockPermissions:false,reason});
-  await apply(c.language,null,'readonly');
-  if (first) {
-    await c.language.setPosition(0,{reason});
-    await c.language.setTopic('Válassz nyelvet • Choose your language',reason);
-  }
-  let after;
-  do {
-    const members=await guild.members.list({limit:1000,after});
-    for (const member of members.values()) stats.reset+=await clearOld(member,roles,first);
-    after=members.size===1000 ? members.last().id : null;
-  } while (after);
-  for (const spec of SUPPORT_CATEGORIES.filter(s=>publicSections.includes(s.key))) {
-    await apply(sections.get(spec.key),'en',spec.access==='verified'?'chat':'readonly');
-    for (const [key,,mode] of spec.channels) {
-      if (key!=='language' && key!=='hungarianChat') await apply(c[key],'en',mode);
-    }
-  }
-  for (const [name,items] of huSections) {
-    let parent=guild.channels.cache.find(ch=>ch.type===ChannelType.GuildCategory && ch.name===name);
-    const kind=items.every(item=>item[2]==='readonly')?'readonly':'chat';
-    if (!parent) {
-      parent=await guild.channels.create({name,type:ChannelType.GuildCategory,permissionOverwrites:policy('hu',kind),reason});
-      stats.created++;
-    }
-    await apply(parent,'hu',kind);
-    for (const [key,title,mode] of items) {
-      const type=mode==='voice'?ChannelType.GuildVoice:ChannelType.GuildText;
-      let ch=c[key] || guild.channels.cache.find(x=>x.name===title && x.type===type && x.parentId===parent.id);
-      if (!ch) {
-        ch=await guild.channels.create({name:title,type,parent:parent.id,permissionOverwrites:policy('hu',mode),reason});
-        stats.created++;
-      }
-      if (privateChannel(ch)) throw new Error('Protected support channel '+ch.id);
-      if (ch.parentId!==parent.id) ch=await ch.setParent(parent.id,{lockPermissions:false,reason});
-      if (key==='hungarianChat' && ch.name!==title) ch=await ch.setName(title,reason);
-      await apply(ch,'hu',mode);
-      c[key]=ch;
-    }
-  }
-  // Only restrict channels that are already generally readable. Never turn
-  // a staff area, existing ticket or an unknown private room into a public room.
-  for (const ch of guild.channels.cache.values()) {
-    if (known.has(ch.id) || protectedParents.has(ch.id) || protectedParents.has(ch.parentId)
-        || privateChannel(ch) || ch.isThread?.() || !ch.permissionsFor) continue;
-    const visible=role=>ch.permissionsFor(role,false)?.has(P.ViewChannel,false);
-    if (!visible(guild.roles.everyone) && !visible(roles.verified)) continue;
-    const lang=known.get(ch.parentId) || (/🇭🇺|^hu[-・]/.test(ch.name)?'hu':'en');
-    const entries=new Map();
-    for (const perm of ch.permissionOverwrites.cache.values()) {
-      entries.set(perm.id,{id:perm.id,type:perm.type,allow:perm.allow.bitfield,deny:perm.deny.bitfield});
-    }
-    const change=(role,show)=>{
-      const entry=entries.get(role.id)||{id:role.id,type:0,allow:0n,deny:0n};
-      if (show) {entry.allow|=P.ViewChannel;entry.deny&=~P.ViewChannel;}
-      else {entry.deny|=P.ViewChannel;entry.allow&=~P.ViewChannel;}
-      entries.set(role.id,entry);
-    };
-    for (const key of staff) if (visible(roles[key])) change(roles[key],true);
-    change(guild.roles.everyone,false);
-    change(roles.verified,false);
-    change(roles.hungarian,lang==='hu');
-    change(roles.english,lang==='en');
-    await ch.permissionOverwrites.set([...entries.values()],reason);
-    stats.changed++;
-    known.set(ch.id,lang);
-  }
-  await guild.channels.fetch();
-  for (const ch of guild.channels.cache.values()) {
-    if (ch.isThread?.() || !ch.permissionsFor) continue;
-    const visible=role=>Boolean(ch.permissionsFor(role,false)?.has(P.ViewChannel,false));
-    if (known.has(ch.id)) {
-      const lang=known.get(ch.id);
-      if (visible(guild.roles.everyone)!==!lang || visible(roles.verified)!==!lang ||
-          visible(roles.hungarian)!==(lang!=='en') || visible(roles.english)!==(lang!=='hu')) stats.mismatches.push(ch.id);
-    } else if (!privateChannel(ch) && !protectedParents.has(ch.id) && !protectedParents.has(ch.parentId)
-      && (visible(guild.roles.everyone) || visible(roles.verified))) stats.uncovered.push(ch.id);
-  }
-  if (stats.mismatches.length) {
-    await recordAudit('support_language_mismatch',{guildId:guild.id,metadata:stats});
-    throw new Error('Language visibility check failed for '+stats.mismatches.join(','));
-  }
-  stats.published+=await upsert(c.language,'language',gatePanel());
-  if (first) await dbQuery('INSERT INTO nexabot_support_language_gate(guild_id) VALUES($1) ON CONFLICT DO NOTHING',[guild.id]);
-  links.set(guild.id,c);
-  await recordAudit('support_language_permissions',{guildId:guild.id,metadata:stats});
-  const panels=localizedPanels(c);
-  for (const [key,payload] of Object.entries(panels)) stats.published+=await upsert(c[key],key,payload);
-  const rolesPanel=require('./community').rolePanel(guild,[roles.announcements.id,roles.beta.id],'button',
-    {title:'🔔 Notification settings',description:'Toggle announcements or beta updates below.',instructions:'Click a button again to turn notifications off.',closing:'You can change your language in <#'+c.language.id+'>.'});
-  stats.published+=await upsert(c.verification,'notifications',rolesPanel);
-  stats.huTicketPanel=c.huTickets.id;
-  stats.enTicketPanel=c.ticketPanel.id;
-  await recordAudit('support_language_sync',{guildId:guild.id,metadata:stats});
-  return stats;
-}
-module.exports={sync,handle,onJoin,canOpen,languageOf,selfRoles};
+module.exports={sync:hub.sync,handle,onJoin,canOpen,languageOf,selfRoles,permissions,matches,safeRoles,clearOld};
 
 },
 "src/support-status.js": function(module, exports, require) {
@@ -36497,14 +36011,24 @@ const crypto=require('node:crypto');
 const {PermissionFlagsBits}=require('discord.js');
 const core=require('./platform-core');
 const {SUPPORT_GUILD_ID}=require('./constants');
-let nextMissingChannelAttempt=0;
 async function publish(client,manifest=require('./release-manifest')){
  if(manifest.visibility!=='public')return{skipped:true};if(manifest.supportAnnouncement!==true)return{skipped:true,reason:'Only releases marked as major are announced on Support.'};if(!/^\d+\.\d+\.\d+$/.test(manifest.version)||!Array.isArray(manifest.notes)||!manifest.notes.length||manifest.notes.length>12||manifest.notes.some(n=>!(typeof n==='string'&&n.length<=250)&&!(n&&typeof n==='object'&&typeof n.hu==='string'&&n.hu.length<=250&&typeof n.en==='string'&&n.en.length<=250)))core.fail(400,'Invalid public release manifest.');
  const guild=client.guilds.cache.get(SUPPORT_GUILD_ID);if(!guild)return{waiting:true};const existing=(await core.query('SELECT * FROM nexabot_public_releases WHERE version=$1',[manifest.version])).rows[0];if(existing&&existing.status!=='waiting')return{status:existing.status};if(existing?.next_attempt_at&&new Date(existing.next_attempt_at)>Date.now())return{waiting:true};
- await guild.channels.fetch();const channel=[...guild.channels.cache.values()].find(c=>['📰・updates','📰・frissítések'].includes(c.name));if(!channel?.isTextBased?.()){if(Date.now()>=nextMissingChannelAttempt){nextMissingChannelAttempt=Date.now()+300000;await require('./telemetry').recordError(new Error('Support updates channel missing; public release announcement is waiting.'),{command:'public_release_waiting',guildId:guild.id});}return{waiting:true,reason:'Support updates channel missing; no replacement channel created.'};}
- const bot=await guild.members.fetchMe();if(!channel.permissionsFor(bot)?.has([PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.EmbedLinks]))return{waiting:true,reason:'Missing updates channel permissions.'};
+ const resources=require('./support-hub').current(guild);
+ if(!resources)return{waiting:true};
+ const {announcements:channel,huNews}=resources.channels;
+ const bot=await guild.members.fetchMe();if(![channel,huNews].every(ch=>ch?.permissionsFor(bot)?.has([PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.EmbedLinks])))return{waiting:true,reason:'Missing updates channel permissions.'};
  const hash=crypto.createHash('sha256').update(JSON.stringify(manifest)).digest('hex');const row=(await core.query("INSERT INTO nexabot_public_releases(version,payload_hash,guild_id,channel_id,status) VALUES($1,$2,$3,$4,'sending') ON CONFLICT(version) DO UPDATE SET status='sending',channel_id=EXCLUDED.channel_id WHERE nexabot_public_releases.status='waiting' RETURNING *",[manifest.version,hash,guild.id,channel.id])).rows[0];if(!row)return{claimed:false};
- try{await require('./next-design').load(guild.id);const payload=require('./next-design').announcement('release',manifest.title||('NEXA '+manifest.version+' · Termékfrissítés / Product update'),manifest.notes,guild.id);const m=await channel.send({...payload,nonce:hash.slice(0,24),enforceNonce:true});await core.query("UPDATE nexabot_public_releases SET status='sent',message_id=$1,sent_at=NOW() WHERE version=$2",[m.id,manifest.version]);return{sent:true,messageId:m.id};}
+ try{
+  const post=async(ch,language)=>{
+   const notes=manifest.notes.map(n=>typeof n==='string'?(language==='hu'?n:null):n[language]).filter(Boolean);
+   const payload=require('./support-directory').panel('NEXA '+manifest.version,
+     notes.length?notes.map(n=>'• '+n).join('\n'):'[Read the release notes]('+require('./config').dashboardUrl().replace(/\/dashboard$/,'/changelog?lang=en')+')');
+   return ch.send({...payload,nonce:hash.slice(0,20)+language,enforceNonce:true});
+  };
+  const m=await post(channel,'en');
+  await post(huNews,'hu');
+  await core.query("UPDATE nexabot_public_releases SET status='sent',message_id=$1,sent_at=NOW() WHERE version=$2",[m.id,manifest.version]);return{sent:true,messageId:m.id};}
  catch(error){const definite=[50001,50013].includes(Number(error.code));await core.query("UPDATE nexabot_public_releases SET status=$3,error=$1,next_attempt_at=NOW()+INTERVAL '5 minutes' WHERE version=$2",[String(error.message).slice(0,500),manifest.version,definite?'waiting':'uncertain']).catch(()=>null);await require('./telemetry').recordError(error,{command:'public_release_announcement',guildId:guild.id});return{status:definite?'waiting':'uncertain'};}
 }
 module.exports={publish};
@@ -38109,7 +37633,7 @@ function communityPermissions(channel,settings) {
   const configured=new Set([ids.human,ids.auto,ids.verified].filter(Boolean));
   if (guild.id===require('./constants').SUPPORT_GUILD_ID) {
     for (const role of roles.cache.values()) {
-      if (['🇭🇺 Magyar','🇬🇧 English'].includes(role.name)) configured.add(role.id);
+      if (['🇭🇺 Magyar','🇬🇧 English','HU  ·  Magyar','EN  ·  English'].includes(role.name)) configured.add(role.id);
     }
   }
   const common=[...(roles.cache?.values()||[])].filter(role=>

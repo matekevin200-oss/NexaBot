@@ -19,25 +19,8 @@ const { captureDiscordSupportReply } = require('./web-support');
 const { captureTicketFirstResponse } = require('./ticket-operations');
 const { registerGuildMembershipNotifications } = require('./guild-membership');
 
-let cachedSupportInvite = null;
 async function getSupportInviteUrl(client) {
-  const configured = String(process.env.SUPPORT_SERVER_INVITE_URL || process.env.NEXA_SUPPORT_INVITE_URL || '').trim();
-  if (/^https:\/\/(?:discord\.gg\/[A-Za-z0-9-]+|discord\.com\/invite\/[A-Za-z0-9-]+)\/?$/i.test(configured)) return configured;
-  if (cachedSupportInvite) return cachedSupportInvite;
-  const supportGuild = client.guilds.cache.get(SUPPORT_GUILD_ID);
-  if (!supportGuild) return null;
-  const me = supportGuild.members.me || await supportGuild.members.fetchMe().catch(() => null);
-  if (!me) return null;
-  const candidates = [supportGuild.channels.cache.find(ch=>['🌐・language-selection','🌐・nyelvválasztás'].includes(ch.name)), supportGuild.systemChannel, ...supportGuild.channels.cache
-    .filter((channel) => [ChannelType.GuildText, ChannelType.GuildAnnouncement].includes(channel.type))
-    .sort((a, b) => Number(/support|üdv|welcome|általános|general|info/i.test(b.name)) - Number(/support|üdv|welcome|általános|general|info/i.test(a.name)) || a.rawPosition - b.rawPosition)
-    .values()];
-  for (const channel of candidates) {
-    if (!channel?.isTextBased?.() || !channel.permissionsFor(me)?.has(PermissionFlagsBits.CreateInstantInvite)) continue;
-    const invite = await channel.createInvite({ maxAge: 0, maxUses: 0, unique: false, reason: 'NEXA Support meghívó újonnan csatlakozott szerverekhez' }).catch(() => null);
-    if (invite?.url) { cachedSupportInvite = invite.url; return cachedSupportInvite; }
-  }
-  return null;
+  return require('./support-hub').invite();
 }
 
 function registerEvents(client) {

@@ -10,8 +10,14 @@ const {once}=require('node:events');
 function fixture(){
   const guild={id,ownerId:'owner',client:{user:{id:'bot'}},channels:{cache:new Collection(),fetch:async()=>{}},roles:{cache:new Collection(),fetch:async()=>{}}};
   const roles={},channels={},members=new Collection();
+  guild.roles.setPositions=async data=>data.forEach(item=>{guild.roles.cache.get(item.role).position=item.position;});
+  guild.channels.setPositions=async data=>data.forEach(item=>{guild.channels.cache.get(item.channel).position=item.position;});
+  guild.edit=async data=>Object.assign(guild,data);
+  guild.deletions=[];
   for(const spec of [...SUPPORT_ROLES,{key:'everyone',name:'@everyone',permissions:[P.ViewChannel]}]){
     const role={id:spec.key==='everyone'?id:String(100000000000000000n+BigInt(guild.roles.cache.size)),name:spec.name,permissions:new Bits(spec.permissions),editable:true,guild};
+    role.position=20-guild.roles.cache.size;
+    role.edit=async function(data){assert.equal(data.permissions,undefined);Object.assign(this,data);return this;};
     guild.roles.cache.set(role.id,role);roles[spec.key]=role;
   }
   guild.roles.everyone=roles.everyone;
@@ -25,9 +31,12 @@ function fixture(){
   let next=100000000000000000n;
   function channel({name,type,parent,permissionOverwrites=[]}){
     const messages=new Collection(),cache=new Collection();
-    const ch={name,id:String(++next),guild,type,parentId:parent, get parent(){return guild.channels.cache.get(this.parentId);},
+    const ch={name,id:name==='🌐・language-selection'?'1556226970982023201':String(++next),guild,type,parentId:parent,
+      async setName(value){this.name=value;return this;},
+      async delete(){guild.deletions.push(this.id);guild.channels.cache.delete(this.id);},
+      async createInvite(){return {url:'https://discord.gg/newSupport'};}, get parent(){return guild.channels.cache.get(this.parentId);},
       async setParent(value){this.parentId=value;return this;},async setPosition(){},async setTopic(topic){this.topic=topic;},
-      permissionsFor:GuildChannel.prototype.rolePermissions, messages:{fetch:async()=>messages},
+      permissionsFor:GuildChannel.prototype.rolePermissions, messages:{fetch:async opts=>opts?.message?messages.get(opts.message):messages},
       async send(body){const msg={id:String(++next),author:guild.client.user,...body,async edit(change){Object.assign(this,change);return this;}};
         messages.set(msg.id,msg);return msg;},
       permissionOverwrites:{cache,async set(list){
@@ -44,47 +53,83 @@ function fixture(){
   guild.channels.create=async data=>channel(data);
   for(const spec of SUPPORT_CATEGORIES){
     const cat=channel({name:spec.name,type:ChannelType.GuildCategory});
-    for(const [key,name,mode] of spec.channels)channels[key]=channel({name,parent:cat.id,type:mode==='voice'?ChannelType.GuildVoice:ChannelType.GuildText});
+    if (spec.key==='tickets')channels.ticketCategory=cat;
+    for(const [key,name,mode] of spec.channels)if(key!=='hungarianChat')channels[key]=channel({name,parent:key==='language'?null:cat.id,type:mode==='voice'?ChannelType.GuildVoice:ChannelType.GuildText});
+  }
+  for(const [name,items] of require('../src/support-hub').huSections) {
+    const cat=channel({name,type:ChannelType.GuildCategory});
+    for(const [key,label,mode] of items)channels[key]=channel({name:label,parent:cat.id,type:mode==='voice'?ChannelType.GuildVoice:ChannelType.GuildText});
+
   }
   for(const key of ['staffChat','ownerCenter']) channels[key].permissionOverwrites.cache.set(id,{allow:new Bits(0n),deny:new Bits(P.ViewChannel)});
   const ticket=channel({name:'ticket-123',type:ChannelType.GuildText});
   ticket.topic='nexabot-ticket|test|support';
+  const settings=config.getGuildConfig(id);
+  Object.assign(settings.roles,{staff:roles.support.id,dashboard:roles.management.id});
+  Object.assign(settings.channels,{ticketCategory:channels.ticketCategory.id,verification:channels.verification.id,ticketPanel:channels.ticketPanel.id});
   return {guild,roles,channels,member,ticket};
 }
-test('Only the official guild uses the language gate. Existing members reset once, private channels and staff are preserved.', async t=>{
-  let installed=false;
-  t.mock.method(config,'dbQuery',async sql=>{
-    if(sql.startsWith('INSERT INTO nexabot_support_language_gate'))installed=true;
-    return {rowCount:installed?1:0};
+function storage(t,registered=[]) {
+  let state;
+  t.mock.method(config,'dbQuery',async (sql,args=[])=>{
+    if(sql.startsWith('INSERT INTO nexabot_support_directory'))state=JSON.parse(args[1]);
+    if(sql.startsWith('SELECT data FROM nexabot_support_directory'))return {rows:state?[{data:structuredClone(state)}]:[]};
+    if(sql.startsWith('SELECT channel_id FROM nexabot_tickets'))return {rows:registered.map(channel_id=>({channel_id}))};
+    if(sql.startsWith('SELECT config FROM nexabot_guild_configs'))return {rows:[{config:config.getGuildConfig(id)}]};
+    return {rowCount:1,rows:[]};
   });
-  t.mock.method(require('../src/platform-panels'),'register',async()=>{});
+  return ()=>state;
+}
+test('An unexpected private ticket or log in the former public list aborts the cutover',async t=>{
+  const {guild,channels}=fixture(),registered=[channels.help.id];
+  storage(t,registered);
   const gate=require('../src/support-languages');
-  const {guild,member,roles,channels,ticket}=fixture();
+  await assert.rejects(gate.sync(guild),/protected or changed/);
+  registered.length=0;
+  channels.help.topic='nexabot-web-support|27|user';
+  await assert.rejects(gate.sync(guild),/protected or changed/);
+  channels.help.topic=null;
+  channels.help.permissionOverwrites.cache.set(id,{allow:new Bits(0n),deny:new Bits(P.ViewChannel)});
+  await assert.rejects(gate.sync(guild),/protected or changed/);
+  assert.deepEqual(guild.deletions,[]);
+});
+test('Cutover resumes after interrupted panel publication, preserving privacy and all existing language choices',async t=>{
+  const hub=require('../src/support-hub'),gate=require('../src/support-languages');
+  const {guild,member,roles,channels:old,ticket}=fixture();
+  const state=storage(t,[ticket.id]);
   const normal=member('normal','verified','english','partner'),staff=member('staff','support','hungarian');
   const fresh=member('fresh');
   assert.throws(()=>gate.sync({id:'another guild'}));
-  const old=await channels.language.send({embeds:[],components:[{components:[{customId:'community_self_roles'}]}]});
-  const legacy=await channels.ticketPanel.send({flags:32768,embeds:[],components:[{type:17,components:[{type:1,components:[{custom_id:'ticket_type:purchase'}]}]}]});
+  const before=old.ticketPanel.id;
+  const registry=require('../src/platform-panels');
+  const mocked=t.mock.method(registry,'register',async()=>{throw new Error('test outage');});
+  await assert.rejects(gate.sync(guild),/test outage/);
+  assert.equal(guild.deletions.length,0);
+  assert.equal(config.getGuildConfig(id).channels.ticketPanel,before);
+  mocked.mock.restore();
   const result=await gate.sync(guild);
-  assert.ok(!JSON.stringify(legacy.components).includes('ticket_type:purchase'));
-  assert.ok(JSON.stringify(legacy.components).includes('Open the current support panel'));
-  assert.equal((await channels.ticketPanel.messages.fetch()).size,2);
-  const {syncTicketPanels}=require('../src/dashboard');
-  await syncTicketPanels(guild,{},guild.client.user);
-  assert.equal((await channels.ticketPanel.messages.fetch()).size,2);
-  assert.equal(result.reset,1);
   assert.equal(result.hu,13);
-  assert.equal(result.en,25);
-  assert.equal(installed,true);
-  assert.deepEqual(result.mismatches,[]);
+  assert.equal(result.en,13);
+  assert.equal(result.removed,46);
+  assert.equal(state().complete,true);
+  assert.equal(hub.invite(),'https://discord.gg/newSupport');
+  const {channels}=hub.current(guild);
+  assert.equal((await channels.huTickets.messages.fetch()).size,1);
+  assert.equal((await channels.ticketPanel.messages.fetch()).size,1);
+  assert.equal(config.getGuildConfig(id).channels.ticketPanel,channels.ticketPanel.id);
+  assert.equal(config.getGuildConfig(id).channels.ticketCategory,old.ticketCategory.id);
+  assert.equal(config.getGuildConfig(id).modules.starboard,false);
+  assert.equal(channels.staffChat,old.staffChat);
+  assert.equal(channels.ownerCenter,old.ownerCenter);
   assert.equal(channels.staffChat.permissionOverwrites.cache.size,1);
   assert.equal(channels.ownerCenter.permissionOverwrites.cache.size,1);
+  assert.ok(guild.channels.cache.has(ticket.id));
   assert.equal(ticket.permissionOverwrites.cache.size,0);
-  assert.equal(gate.languageOf(normal),null);
+  assert.equal(gate.languageOf(normal),'en');
   assert.equal(gate.languageOf(staff),'hu');
   assert.equal(gate.languageOf(fresh),null);
-  assert.equal((await channels.language.messages.fetch()).size,1);
-  assert.equal(old.components[0].components[0].custom_id,'support_lang:hu');
+  const selector=(await channels.language.messages.fetch()).first();
+  assert.equal(selector.components[0].components[0].custom_id,'support_lang:hu');
   assert.deepEqual(gate.selfRoles(guild,[roles.hungarian.id,roles.english.id,roles.beta.id]),[roles.beta.id]);
   const visible=(ch,role)=>ch.permissionsFor(role,false).has(P.ViewChannel,false);
   assert.ok(visible(channels.language,roles.everyone));
@@ -97,19 +142,21 @@ test('Only the official guild uses the language gate. Existing members reset onc
   assert.ok(visible(channels.hungarianChat,roles.support));
   assert.ok(!channels.rules.permissionsFor(roles.english,false).has(P.SendMessages,false));
   assert.ok(channels.general.permissionsFor(roles.english,false).has(P.SendMessages,false));
-  const click={guild,guildId:id,user:normal.user,channelId:channels.language.id,message:old,member:normal,
+  const click={guild,guildId:id,user:normal.user,channelId:channels.language.id,message:selector,member:normal,
     deferReply:async()=>{},editReply:async body=>body.embeds[0].description,reply:async()=>false};
   assert.equal(await gate.handle({...click,customId:'support_lang:admin'}),false);
   assert.match(await gate.handle({...click,customId:'support_lang:hu'}),/Magyar/);
-  const huTickets=guild.channels.cache.find(c=>c.name.includes('hu-ticket'));
-  assert.ok(gate.canOpen({...click,channelId:huTickets.id},'support'));
+  assert.ok(gate.canOpen({...click,channelId:channels.huTickets.id},'support'));
   assert.ok(!gate.canOpen({...click,channelId:channels.ticketPanel.id},'support'));
-  assert.ok(!gate.canOpen({...click,channelId:huTickets.id},'purchase'));
+  assert.ok(!gate.canOpen({...click,channelId:channels.huTickets.id},'purchase'));
   assert.equal(gate.languageOf(normal),'hu');
-  const {ticketLanguage}=require('../src/ticket-operations');
-  assert.equal(ticketLanguage(guild,{language:'en'},normal),'hu');
+  const guide=await gate.handle({...click,channelId:channels.huFaq.id,customId:'support_guide:hu',values:['2'],reply:async p=>p});
+  assert.equal(guide.flags,64);
+  assert.match(guide.embeds[0].title,/XP/);
+  assert.match(await gate.handle({...click,channelId:channels.huPreferences.id,customId:'support_pref:hu:beta'}),/bekapcsolva/);
+  assert.ok(normal.roles.cache.has(roles.beta.id));
   const rerun=await gate.sync(guild);
-  assert.equal(rerun.reset+rerun.changed+rerun.created+rerun.published,0);
+  assert.equal(rerun.removed+rerun.created+rerun.published+rerun.rolesUpdated,0);
   assert.equal(gate.languageOf(normal),'hu');
   assert.match(await gate.handle({...click,customId:'support_lang:en'}),/English/);
   assert.equal(gate.languageOf(normal),'en');

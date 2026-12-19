@@ -117,11 +117,9 @@ const { handleTicketOperations, handleTicketCommand, ticketLanguage, ticketExtra
 const { canonicalCommandName } = require('./command-localizations');
 const {
   auditCiaServer,
-  auditSupportServer,
   isCiaInstallationComplete,
   refreshCiaAmericanRanks,
   repairCiaServer,
-  repairSupportServer,
   resolveSupportResources,
   setupCiaServer,
   setupSupportServer
@@ -430,75 +428,15 @@ async function handleCommand(interaction) {
     }
     const action = interaction.options.getSubcommand();
     if (action === 'ellenorzes') {
-      const audit = auditSupportServer(interaction.guild);
-      const verification = getModuleState(interaction.guildId, 'verification');
-      if (audit.complete && verification.enabled) {
-        return interaction.reply({ content: '✅ A teljes NEXA Support szerverstruktúra megtalálható, és a tagellenőrzés aktív.', flags: EPHEMERAL });
-      }
-      if (audit.complete) {
-        const reason = verification.remotelyDisabled
-          ? 'az Owner Center globális vészkapcsolója tiltja'
-          : verification.planAllowed
-            ? 'a szerver beállításaiban ki van kapcsolva'
-            : 'a szerver csomagja nem engedélyezi';
-        return interaction.reply({
-          content: `⚠️ A szerverstruktúra teljes, de a tagellenőrzés nem aktív, mert ${reason}.\nFuttasd: \`/support-szerver javitas\``,
-          flags: EPHEMERAL
-        });
-      }
-      const lines = [];
-      if (audit.missingRoles.length) lines.push(`**Hiányzó rangok:** ${audit.missingRoles.join(', ')}`);
-      if (audit.missingCategories.length) lines.push(`**Hiányzó kategóriák:** ${audit.missingCategories.join(', ')}`);
-      if (audit.missingChannels.length) lines.push(`**Hiányzó csatornák:** ${audit.missingChannels.join(', ')}`);
-      return interaction.reply({ content: `⚠️ A telepítés még nem teljes.\n${lines.join('\n')}`, flags: EPHEMERAL });
+      const current=require('./support-hub').current(interaction.guild);
+      return interaction.reply({flags:EPHEMERAL,content:current
+        ? `A NEXA Support elérhető. Nyelvválasztás <#${current.channels.language.id}>`
+        : 'A szerver ellenőrzése folyamatban van.'});
     }
     await interaction.deferReply({ flags: EPHEMERAL });
     try {
-      if (action === 'javitas') {
-        const repaired = await repairSupportServer(interaction.guild, interaction.client.user, interaction.user.id);
-        await recordAudit('support_server_repair', {
-          actorId: interaction.user.id,
-          guildId: interaction.guildId,
-          metadata: {
-            panels: repaired.published,
-            globalVerificationBlockRemoved: repaired.hadGlobalVerificationBlock
-          }
-        });
-        if (!repaired.verification.enabled) {
-          return interaction.editReply('❌ A javítás lefutott, de a tagellenőrzés még nem aktív. Nézd meg a Render naplót.');
-        }
-        return interaction.editReply(
-          `✅ **A NEXA Support rendszer kijavítva.**\n` +
-          `• Tagellenőrzés: aktív\n` +
-          `• Ellenőrzött rang és csatorna: beállítva\n` +
-          `• Panelek frissítve: ${repaired.published}\n` +
-          `${repaired.hadGlobalVerificationBlock ? '• Globális tagellenőrzési tiltás: eltávolítva\n' : ''}` +
-          `Most nyomd meg újra az **Ellenőrzés** gombot.`
-        );
-      }
-      if (action === 'panelek') {
-        const repaired = await repairSupportServer(interaction.guild, interaction.client.user, interaction.user.id);
-        return interaction.editReply(`✅ **${repaired.published} NEXA-panel és tájékoztató** frissítve magyar és angol nyelven.`);
-      }
-      if (action === 'nyelvek') {
-        const result = await require('./support-languages').sync(interaction.guild);
-        return interaction.editReply(`A nyelvválasztó itt érhető el <#${result.selector}>. ${result.hu} magyar és ${result.en} angol csatornát ellenőriztem.`);
-      }
-      const result = await setupSupportServer(interaction.guild, interaction.client.user, interaction.member);
-      await recordAudit('support_server_setup', {
-        actorId: interaction.user.id,
-        guildId: interaction.guildId,
-        metadata: { roles: result.roleCount, categories: result.categoryCount, channels: result.channelCount, panels: result.published }
-      });
-      return interaction.editReply(
-        `✅ **A NEXA Support szerver elkészült.**\n` +
-        `• ${result.roleCount} rang\n` +
-        `• ${result.categoryCount} kategória\n` +
-        `• ${result.channelCount} csatorna\n` +
-        `• ${result.published} panel és tájékoztató\n` +
-        `• Szigorú védelem aktiválva\n\n` +
-        `A Discord **Szerverbeállítások → Közösség engedélyezése** részét neked kell egyszer kézzel befejezned.`
-      );
+      const result=await require('./support-hub').sync(interaction.guild);
+      return interaction.editReply(`A NEXA Support ellenőrzése elkészült. ${result.hu} magyar és ${result.en} angol csatorna, ${result.roleCount} rang. Nyelvválasztás <#${result.selector}>`);
     } catch (error) {
       console.error('NEXA Support szerver telepítési hiba:', error);
       await recordError(error, { command: 'support-szerver', guildId: interaction.guildId, userId: interaction.user.id });
@@ -1304,7 +1242,7 @@ async function handleInteraction(interaction) {
     if (owner.maintenance && !isOwnerUser(interaction.user.id)) {
       return ephemeralError(interaction, owner.maintenanceMessage);
     }
-    if (String(interaction.customId || '').startsWith('support_lang:')) return await require('./support-languages').handle(interaction);
+    if (/^support_(?:lang|guide|pref):/.test(interaction.customId||'')) return await require('./support-languages').handle(interaction);
     if (String(interaction.customId || '').startsWith('voice_room:')) return await require('./voice-rooms').handleComponent(interaction);
     require('./next-design').load(interaction.guildId).catch(()=>null);require('./next-design').install(interaction);
     recordUsage('interaction', {

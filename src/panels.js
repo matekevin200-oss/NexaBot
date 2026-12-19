@@ -120,37 +120,6 @@ function ticketPanel(customDescription = null, language = 'hu', enabledTypes = n
   return { flags: MessageFlags.IsComponentsV2, components: [container], allowedMentions: { parse: [] } };
 }
 
-function supportTicketPanel(language = 'en') {
-  const embed = new EmbedBuilder()
-    .setColor(0x35d07f)
-    .setTitle(l(language, '🛰️ NEXA ügyfélszolgálat', '🛰️ NEXA Support'))
-    .setDescription(l(
-      language,
-      '**Hivatalos NEXA Bot ügyfélszolgálat**\n\nVálaszd ki, hogy technikai segítséget, hibajelentést vagy partnerségi ügyintézést kérsz. A beszélgetést csak te és az ügyintézők látjátok.',
-      '**Official NEXA Bot customer support**\n\nChoose technical support, bug reporting or partnership services. Only you and the NEXA Support Team can view the conversation.'
-    ))
-    .addFields(
-      { name: l(language, '🛠️ Technikai segítség', '🛠️ Technical support'), value: l(language, 'Bot, dashboard, beállítás vagy jogosultsági probléma.', 'Bot, dashboard, configuration or permission issues.'), inline: true },
-      { name: l(language, '🧪 Hibajelentés', '🧪 Bug report'), value: l(language, 'Írd le a hibát és a reprodukálás lépéseit.', 'Describe the issue and steps to reproduce it.'), inline: true },
-      { name: l(language, '🔒 Biztonsági figyelmeztetés', '🔒 Security notice'), value: l(language, 'Discord tokent, API-kulcsot, jelszót vagy bankkártyaadatot soha ne küldj.', 'Never send Discord tokens, API keys, passwords or payment-card data.') }
-    )
-    .setFooter({ text: l(language, 'NEXA Support • Hivatalos és bizalmas ügykezelés', 'NEXA Support • Official confidential case handling') });
-
-  const categories = row(new StringSelectMenuBuilder()
-    .setCustomId('support_ticket_category_select')
-    .setPlaceholder(l(language, 'NEXA ügytípus kiválasztása…', 'Select a NEXA support topic…'))
-    .addOptions([
-      { label: l(language, 'Technikai segítség', 'Technical support'), value: 'support', emoji: '🛠️' },
-      { label: l(language, 'Hibajelentés', 'Bug report'), value: 'report', emoji: '🧪' },
-      { label: l(language, 'Partnerség', 'Partnership'), value: 'partnership', emoji: '🤝' },
-      { label: l(language, 'Egyéb NEXA ügy', 'Other NEXA request'), value: 'other', emoji: '📨' }
-    ]));
-  const direct = row(
-    new ButtonBuilder().setCustomId('support_ticket_open').setLabel(l(language, 'Gyors technikai ticket', 'Quick technical ticket')).setEmoji('⚡').setStyle(ButtonStyle.Success)
-  );
-  return { embeds: [embed], components: [categories, direct] };
-}
-
 function applicationPanel() {
   const embed = new EmbedBuilder()
     .setColor(COLORS.primary)
@@ -397,7 +366,6 @@ function channelModal() {
 
 module.exports = {
   ticketPanel,
-  supportTicketPanel,
   applicationPanel,
   staffPanel,
   ticketControls,
