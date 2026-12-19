@@ -233,13 +233,17 @@ function isAiMessage(message, config) {
   return Boolean(config.channels.ai && channelId === config.channels.ai);
 }
 
+function messageXpWait(guildId, userId, now = Date.now()) {
+  return Math.max(0, Math.ceil(((xpCooldowns.get(xpKey(guildId, userId)) || 0) - now) / 1000));
+}
+
 async function handleMessageXp(message) {
   if (!message.guild || message.author.bot || message.webhookId || !moduleEnabled(message.guild.id, 'levels')) return;
   const config = getGuildConfig(message.guild.id);
   if (!config.community.activityXp.messages || isAiMessage(message, config)) return;
   const key = xpKey(message.guild.id, message.author.id);
   const now = Date.now();
-  if ((xpCooldowns.get(key) || 0) > now) return;
+  if (messageXpWait(message.guild.id, message.author.id, now)) return;
   xpCooldowns.set(key, now + config.community.xpCooldownSeconds * 1000);
   const amount = crypto.randomInt(config.community.xpMin, config.community.xpMax + 1);
   const result = await xpStore.message(message.guild.id, message.author.id, amount);
@@ -1051,7 +1055,7 @@ async function handleTempVoice(oldState, newState) {
 module.exports = { safeSelfRole,
   communityCommands,
   handleCommunityCommand,
-  handleMessageXp,
+  handleMessageXp, messageXpWait, isAiMessage, xpProgress: xpStore.progress,
   handleVoiceXp,
   handleReactionXp,
   handleAutoResponse,

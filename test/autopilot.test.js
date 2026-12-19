@@ -132,8 +132,11 @@ test('Autopilot limits context, scopes draft access, and uses approved active kn
   assert.match(sent[1].content,/Miben segíthetek/);
   await db.query(`INSERT INTO nexabot_ticket_messages(guild_id,ticket_id,author_id,content,discord_message_id)
       VALUES($1,1,$2,'A beállítási segítség kell.','message-open')`,[guildId,outsider]);
-  await automatic.enqueue(guildId,'message-open');
-  await automatic.tick(client);
+  // A new message starts processing without waiting for platform-jobs.
+  const instantClient={...client,isReady:()=>true};
+  await automatic.enqueue(guildId,'message-open',instantClient);
+  await automatic.enqueue(guildId,'message-open',instantClient);
+  for (let n=0;n<100 && sent.length<3;n++) await new Promise(resolve=>setTimeout(resolve,30));
   assert.match(sent[2].content,/Nyisd meg a beállításlapot/);
   await automatic.enqueue(guildId,'message-open');
   await automatic.tick(client);

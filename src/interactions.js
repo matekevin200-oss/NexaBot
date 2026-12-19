@@ -260,6 +260,7 @@ async function createTicketPrepared(interaction,type,details,options) {
   try{await require('./next-design').load(guild.id);controlMessage=await channel.send(require('./next-design').ticket(savedTicket.rows[0],guild,[ticketControls(language,guild.id),ticketExtraControls('open',policy,language)],interaction.user));
   await dbQuery("UPDATE nexabot_tickets SET control_message_id=$1,discord_state='synced' WHERE channel_id=$2",[controlMessage.id,channel.id]);
   }catch(error){await dbQuery("UPDATE nexabot_tickets SET discord_state='failed' WHERE channel_id=$1",[channel.id]).catch(()=>null);await recordError(error,{command:'ticket_open_controls',guildId:guild.id,userId:interaction.user.id}).catch(()=>null);return interaction.editReply(`A ticket és a kérés mentve van: ${channel}. A vezérlőket a ticket-staff a /ticket javitas paranccsal állíthatja helyre.`);}
+  if (started) autopilot.wake(interaction.client);
   await recordAudit('ticket_open', { actorId: interaction.user.id, guildId: guild.id, targetId: channel.id, metadata: { type } });
   await sendLog(guild, baseEmbed('🎫 Ticket létrehozva', `${interaction.user.tag} létrehozta: ${channel}`, COLORS.success));
   return interaction.editReply(language === 'hu' ? `Elkészült a privát csatornád: ${channel}` : `Your private ticket is ready: ${channel}`);
@@ -547,6 +548,7 @@ async function handleCommand(interaction) {
   }
   if (interaction.commandName === 'nexa') {
     if (interaction.options.getSubcommand() === 'panel') return require('./btk').openPanel(interaction);
+    if (['diagnozis', 'program'].includes(interaction.options.getSubcommand())) return require('./ai-tools').handle(interaction);
     return handleAiCommand(interaction);
   }
   if (interaction.commandName === 'szolgalat') return handleShiftCommand(interaction);
@@ -1290,6 +1292,9 @@ async function handleInteraction(interaction) {
     if (interaction.isButton() && String(interaction.customId || '').startsWith('nexa_task:')) return await require('./staff-workflow').handleButton(interaction);
     if (interaction.isUserSelectMenu() && String(interaction.customId || '').startsWith('belv_oral:')) return await require('./belv-oral-exam').handleUserSelect(interaction);
     if (interaction.isStringSelectMenu() && String(interaction.customId || '').startsWith('belv_oral:')) return await require('./belv-oral-exam').handleButton(interaction);
+    if ((interaction.isButton() || interaction.isStringSelectMenu()) && interaction.customId.startsWith('nxai:')) {
+      return await require('./ai-tools').handle(interaction);
+    }
     if (interaction.isButton() && await require('./next-ticket-autopilot').handle(interaction)) return;
     if ((interaction.isButton() || interaction.isModalSubmit() || interaction.isStringSelectMenu() || interaction.isUserSelectMenu()) && await handleTicketOperations(interaction, createTicket)) return;
     if (interaction.isButton()) return await handleButton(interaction);

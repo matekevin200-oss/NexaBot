@@ -199,23 +199,29 @@ async function matching(guild,userId,text) {
     await Promise.allSettled(sample.map(ch=>backfill(ch,null)));
     if (sample.length) found=await lookup();
   }
-  const sourcesOut=[];
-  for (const row of found) {
+  async function verify(row) {
     const channel=byId.get(row.channel_id);
-    if (!publicSource(channel) || !memberCanRead(channel,member)) continue;
+    if (!publicSource(channel) || !memberCanRead(channel,member)) return null;
     try {
       const current=await channel.messages.fetch({message:row.message_id,force:true,cache:false});
       const item=document(current,channel);
       const rules=isRulesChannel(channel);
-      if (!item || item.message_id!==row.message_id || (!keys.some(key=>item.search_text.includes(key)) && !(rules&&policy.policy))) continue;
+      if (!item || item.message_id!==row.message_id || (!keys.some(key=>item.search_text.includes(key)) && !(rules&&policy.policy))) return null;
       const part=passage(item.content,policy,keys);
-      sourcesOut.push({id:'discord:'+item.message_id,title:redact(channel.name,100),...part,rules,
+      return {id:'discord:'+item.message_id,title:redact(channel.name,100),...part,rules,
         channelId:channel.id,revision:item.source_revision,
-        url:'https://discord.com/channels/'+guild.id+'/'+channel.id+'/'+item.message_id});
-      if (sourcesOut.length>=4) break;
+        url:'https://discord.com/channels/'+guild.id+'/'+channel.id+'/'+item.message_id};
     } catch (error) {
       if (Number(error.code)===10008) await forget(guild.id,row.message_id);
     }
+  }
+  // The index is ranked. Verify in small parallel batches, preserving order.
+  const sourcesOut=[];
+  for (let n=0;n<found.length && sourcesOut.length<4;) {
+    const batch=found.slice(n,n+Math.min(3,4-sourcesOut.length));
+    const verified=await Promise.all(batch.map(verify));
+    sourcesOut.push(...verified.filter(Boolean));
+    n+=batch.length;
   }
   return sourcesOut;
 }

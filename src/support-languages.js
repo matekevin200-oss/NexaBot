@@ -34,9 +34,14 @@ function canOpen(interaction,type) {
   const channels = hub.current(interaction.guild)?.channels;
   if (!channels) return false;
   const lang = languageOf(interaction.member);
-  if (interaction.channelId !== channels.huTickets.id && interaction.channelId !== channels.ticketPanel.id) return false;
-  return (lang === 'hu' && interaction.channelId === channels.huTickets.id)
-    || (lang === 'en' && interaction.channelId === channels.ticketPanel.id)
+  const hu = [channels.huTickets.id], en = [channels.ticketPanel.id];
+  if (type === 'partnership') {
+    hu.push(channels.huPartnerApply.id);
+    en.push(channels.partnerApply.id);
+  }
+  if (![...hu,...en].includes(interaction.channelId)) return false;
+  return (lang === 'hu' && hu.includes(interaction.channelId))
+    || (lang === 'en' && en.includes(interaction.channelId))
     || isStaff(interaction.member,require('./support-server').resolveSupportResources(interaction.guild).roles);
 }
 function permissions(guild,roles,language,mode) {

@@ -23,12 +23,17 @@ const sections = [
     ['chat','huIdeas','javaslatok','suggestions','suggestions','Egy ötlet egy üzenetben, lehetőleg példával.','Share one idea per message with an example.'],
     ['chat','huCommands','botparancsok','botCommands','bot-commands','A /help megmutatja a nyilvános parancsokat.','Use /help to find public commands.'],
     ['voice','huVoice','Társalgó','lounge','Lounge']
+  ]],
+  ['04','Partnerség','Partnerships',[
+    ['readonly','huPartners','partnereink','partners','partner-spotlight','A csapat által jóváhagyott partnerközösségek bemutatkozásai.','Meet our approved partner communities.'],
+    ['readonly','huPartnerApply','partnerjelentkezés','partnerApply','become-a-partner','Mutasd be a közösségedet privát partneri ticketben.','Introduce your community in a private partnership ticket.']
   ]]
 ];
 const symbols={
   '01':['🧭','📜','📢','🔔'],
   '02':['🎫','📚','💬','🐞','🎧'],
-  '03':['☕','💡','🤖','🔊']
+  '03':['☕','💡','🤖','🔊'],
+  '04':['🤝','📨']
 };
 const types={category:T.GuildCategory,readonly:T.GuildText,chat:T.GuildText,voice:T.GuildVoice};
 const layout=[{key:'language',name:'🌐・nyelv-language',mode:'readonly',type:T.GuildText,lang:null,topic:'Válassz nyelvet a folytatáshoz. • Choose your language to continue.'}];
@@ -74,13 +79,15 @@ function faq(hu) {
     ['Nem látom a szerveremet','Ellenőrizd, hogy a megfelelő Discord-fiókkal jelentkeztél be, a NEXA tagja a szervernek, és van szerverkezelési jogod. Jelentkezz ki a kezelőfelületről, majd lépj vissza.'],
     ['XP és jutalomrangok','A Szintek részen kapcsold be az XP-t. Állítsd be az üzenetek, reakciók, hangcsatornában töltött idő és képernyőmegosztás értékeit. Rendeld a rangokat a kívánt szintekhez. A NEXA csak a saját rangja alatti rangokat tudja kiosztani.'],
     ['Zene és hang','Lépj be egy hangcsatornába, majd a zenei panel keresőjébe írd be az előadót és a címet. Ha nincs hang, ellenőrizd a bot csatlakozási és beszédjogát, valamint a helyi hangerőt.'],
-    ['Ticketek beállítása','A kezelőfelületen válassz ticketpanel-csatornát, privát kategóriát és ügyintézői rangot. Ellenőrizd, hogy a bot kezelhet csatornákat, majd nyiss egy próbaügyet normál tagként.']
+    ['Ticketek beállítása','A kezelőfelületen válassz ticketpanel-csatornát, privát kategóriát és ügyintézői rangot. Ellenőrizd, hogy a bot kezelhet csatornákat, majd nyiss egy próbaügyet normál tagként.'],
+    ['Hibakeresés és programtervezés','Az érintett szerveren írd be a `/nexa diagnozis` parancsot. Válassz témát vagy írd le a hibát. Javítás után indíts újratesztelést, majd szükség esetén másold a jelentést a privát ticketbe. Közösségi programot a `/nexa program` paranccsal tervezhetsz.']
   ] : [
     ['Installation and permissions','Invite NEXA, then move its role above the roles it will manage in Discord server settings. Select your server on the dashboard, choose the channels and save your changes.'],
     ['My server is missing','Check that you signed in with the right Discord account, NEXA is in your server and you have Manage Server permission. Sign out of the dashboard and back in.'],
     ['XP and level rewards','Enable XP under Levels. Set rewards for messages, reactions, voice time and screen sharing. Assign a role to each milestone. NEXA can only grant roles below its own.'],
     ['Music and sound','Join a voice channel, open the music search and enter the artist and song title. If there is no sound, check Connect and Speak permissions for NEXA and the local volume.'],
-    ['Setting up tickets','Choose a ticket panel channel, a private category and a support role in the dashboard. Check that NEXA can manage channels and open a test case as a regular member.']
+    ['Setting up tickets','Choose a ticket panel channel, a private category and a support role in the dashboard. Check that NEXA can manage channels and open a test case as a regular member.'],
+    ['Troubleshooting and events','Run `/nexa diagnose` in the affected server. Select a topic or describe your issue. Retest after a change and copy the report into a private ticket if needed. Try `/nexa event` to plan an activity.']
   ];
 }
 function directory(c) {
@@ -93,8 +100,8 @@ function directory(c) {
   for (const lang of ['hu','en']) {
     const hu=lang==='hu';
     const t=(a,b)=>hu?a:b;
-    const dest=t({start:'huWelcome',rules:'huRules',news:'huNews',prefs:'huPreferences',desk:'huTickets',faq:'huFaq',help:'huHelp',bugs:'huBugs',ideas:'huIdeas',general:'hungarianChat'},
-      {start:'welcome',rules:'rules',news:'announcements',prefs:'verification',desk:'ticketPanel',faq:'faq',help:'help',bugs:'bugs',ideas:'suggestions',general:'general'});
+    const dest=t({start:'huWelcome',rules:'huRules',news:'huNews',prefs:'huPreferences',desk:'huTickets',faq:'huFaq',help:'huHelp',bugs:'huBugs',ideas:'huIdeas',general:'hungarianChat',partners:'huPartners',apply:'huPartnerApply'},
+      {start:'welcome',rules:'rules',news:'announcements',prefs:'verification',desk:'ticketPanel',faq:'faq',help:'help',bugs:'bugs',ideas:'suggestions',general:'general',partners:'partners',apply:'partnerApply'});
     const ref=key=>'<#'+c[dest[key]].id+'>';
     const card=(key,title,description,options={})=>{
       const icon=layout.find(spec=>spec.key===dest[key]).icon;
@@ -128,8 +135,21 @@ function directory(c) {
       components:[row(button('support_pref:'+lang+':announcements',t('NEXA hírek','Product news'),2,'📢'),button('support_pref:'+lang+':beta',t('Bétaverziók','Beta updates'),2,'🧪'))]
     });
     card('faq',t('Miben segíthetünk?','How can we help?'),t('Válassz egy témát. A rövid útmutatót csak te látod.','Choose a topic below. Only you can see your step-by-step guide.'),{
-      components:[row({type:3,custom_id:'support_guide:'+lang,placeholder:t('Téma kiválasztása','Choose a topic'),options:faq(hu).map(([label],i)=>({label,value:String(i),emoji:{name:['🔧','🔍','🏆','🎵','🎫'][i]}}))}),
+      components:[row({type:3,custom_id:'support_guide:'+lang,placeholder:t('Téma kiválasztása','Choose a topic'),options:faq(hu).map(([label],i)=>({label,value:String(i),emoji:{name:['🔧','🔍','🏆','🎵','🎫','✨'][i]}}))}),
         row(jump(t('Nem oldódott meg?','Still need help?'),c[dest.desk]),external(t('Kezelőfelület','Dashboard'),dashboardUrl()))]
+    });
+    card('partners',t('Partnerközösségek','Partner spotlight'),t(
+      'Itt mutatjuk be a NEXA partnereit, közös programjainkat és a csatlakozási lehetőségeket. A bemutatkozásokat a csapat teszi közzé.',
+      'Explore NEXA partner communities, joint events and ways to join. Our team publishes approved introductions here.'),{
+      color:amber,components:[row(jump(t('Legyél partnerünk','Become a partner'),c[dest.apply]))]
+    });
+    card('apply',t('Legyél a NEXA partnere','Partner with NEXA'),t(
+      'Közös játékestet, szerverbemutatót vagy más együttműködést tervezel? Küldd el az ötleted a csapatnak.',
+      'Planning a game night, a server spotlight or another collaboration? Share your idea with our team.'),{
+      fields:[
+        field(t('🧭  Mit írjak bele?','🧭  What should I include?'),t('Mesélj a közösségedről, és írd le, hogyan tudnánk együtt dolgozni. A nyilvános szervermeghívó opcionális.','Introduce your community and explain how we could work together. A public server invite is optional.')),
+        field(t('🔒  Mi történik ezután?','🔒  What happens next?'),t('Beküldéskor privát ticket nyílik. A csapat ott válaszol. A jelentkezés és a meghívód nem kerül ki automatikusan.','Submitting the form opens a private ticket. Our team will reply there. Your application and invite stay private during review.'))
+      ],components:[row(button('support_partner_apply',t('Partnerjelentkezés','Apply for partnership'),1,'🤝'),jump(t('Partnereink','Meet our partners'),c[dest.partners]))]
     });
     card('desk',t('Privát ügyintézés','Private support'),t('Válassz ügytípust, majd írd le a kérdésed. Egy privát csatornát nyitunk neked és az ügyintézőknek.','Choose a category and describe your issue. A private channel will open for you and the support team.'),{
       color:green,fields:[
