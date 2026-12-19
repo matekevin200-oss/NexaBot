@@ -56,7 +56,7 @@ async function handle(i) {
   const [prefix, key, action] = (i.customId || '').split(':');
   const start = !prefix;
   const tool = start ? i.options.getSubcommand() : null;
-  const reply = content => i.reply({ ...privacy, content });
+  const reply = content => i.deferred ? i.editReply({ content }) : i.reply({ ...privacy, content });
   if (!i.guild || i.guild.id !== i.guildId) return reply(t('Szerveren indítsd el.', 'Run this in a server.'));
   const session = start ? createSession(i, tool) : sessions.get(key);
   if (!session || session.user !== i.user.id || session.guild !== i.guildId ||
@@ -68,8 +68,8 @@ async function handle(i) {
   session.busy = true;
   const separate = start || action === 'report';
   try {
-    if (separate) await i.deferReply({ flags: privacy.flags });
-    else await i.deferUpdate();
+    if (!separate) await i.deferUpdate();
+    else if (!i.deferred) await i.deferReply({ flags: privacy.flags });
     const warn = content => separate ? i.editReply({ content }) : i.followUp({ ...privacy, content });
     const member = await memberOf(i.guild, i.user.id);
     if (!member || member.id !== i.user.id || member.user?.bot || !i.channel?.permissionsFor(member)?.has(P.ViewChannel)) {
@@ -82,7 +82,8 @@ async function handle(i) {
         return await warn(t('A /nexa használata most nem engedélyezett.', 'The /nexa command is unavailable to you.'));
       }
     }
-    const handler = session.tool === 'program' ? require('./community-planner') : require('./diagnosis');
+    const handler = session.tool === 'esemeny' ? require('./community-events') :
+      session.tool === 'program' ? require('./community-planner') : require('./diagnosis');
     const payload = await handler.run({ i, member, t, hu, session, action, start, warn,
       generate: (...args) => generate(i, ...args) });
     if (payload) await i.editReply({ allowedMentions: privacy.allowedMentions, ...payload });

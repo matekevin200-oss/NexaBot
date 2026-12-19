@@ -13,6 +13,7 @@ src/ai-tools.js
 src/diagnosis.js
 src/diagnosis-checks.js
 src/community-planner.js
+src/community-events.js
 src/ai-discord-context.js
 src/applications.js
 src/chronoguard.js

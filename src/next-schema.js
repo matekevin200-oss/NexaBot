@@ -26,21 +26,41 @@ CREATE TABLE IF NOT EXISTS nexabot_slash_studio(id BIGSERIAL PRIMARY KEY,guild_i
 CREATE TABLE IF NOT EXISTS nexabot_flow_templates(id BIGSERIAL PRIMARY KEY,guild_id TEXT NOT NULL,author_id TEXT NOT NULL,name TEXT NOT NULL,graph JSONB NOT NULL,state TEXT NOT NULL DEFAULT 'review',reviewer_id TEXT,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
 CREATE TABLE IF NOT EXISTS nexabot_events(id BIGSERIAL PRIMARY KEY,guild_id TEXT NOT NULL,creator_id TEXT NOT NULL,title TEXT NOT NULL,description TEXT NOT NULL,starts_at TIMESTAMPTZ NOT NULL,ends_at TIMESTAMPTZ NOT NULL,capacity INT NOT NULL CHECK(capacity BETWEEN 1 AND 10000),signed_up INT NOT NULL DEFAULT 0,discord_event_id TEXT,discord_state TEXT NOT NULL DEFAULT 'pending',created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
 CREATE TABLE IF NOT EXISTS nexabot_event_members(event_id BIGINT NOT NULL REFERENCES nexabot_events(id),user_id TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'joined',attended BOOLEAN NOT NULL DEFAULT FALSE,rating INT CHECK(rating BETWEEN 1 AND 5),PRIMARY KEY(event_id,user_id));
+ALTER TABLE nexabot_event_members ADD COLUMN IF NOT EXISTS waiting_since TIMESTAMPTZ;
+CREATE INDEX IF NOT EXISTS nexabot_event_wait_queue ON nexabot_event_members(event_id,waiting_since,user_id) WHERE status='waiting';
+CREATE INDEX IF NOT EXISTS nexabot_guild_events ON nexabot_events(guild_id,starts_at) WHERE discord_state='synced';
+CREATE TABLE IF NOT EXISTS nexabot_program_polls (
+  guild_id TEXT NOT NULL, channel_id TEXT NOT NULL, message_id TEXT NOT NULL PRIMARY KEY,
+  title TEXT NOT NULL, hook TEXT NOT NULL, slots JSONB NOT NULL, expires_at TIMESTAMPTZ NOT NULL,
+  last_slot TIMESTAMPTZ NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS nexabot_recent_program_polls ON nexabot_program_polls(guild_id,channel_id,created_at DESC);
 CREATE OR REPLACE FUNCTION nexabot_event_rsvp(g TEXT,e BIGINT,u TEXT,joining BOOLEAN) RETURNS JSONB LANGUAGE plpgsql AS $$
-DECLARE item nexabot_events%ROWTYPE; prior TEXT;
+DECLARE item nexabot_events%ROWTYPE; prior TEXT; chosen TEXT; replacement TEXT;
 BEGIN
+ -- All paths lock the same event row, including web signups and Discord buttons.
  SELECT * INTO item FROM nexabot_events WHERE id=e AND guild_id=g FOR UPDATE;
- IF NOT FOUND OR item.discord_state<>'synced' OR item.starts_at<=NOW() THEN RAISE EXCEPTION 'Event not open for registration'; END IF;
+ IF NOT FOUND OR item.discord_state<>'synced' OR item.starts_at<=clock_timestamp() THEN RAISE EXCEPTION 'Event not open for registration'; END IF;
  SELECT status INTO prior FROM nexabot_event_members WHERE event_id=e AND user_id=u;
- IF joining AND prior IS DISTINCT FROM 'joined' THEN
-  IF item.signed_up>=item.capacity THEN RAISE EXCEPTION 'Event participant limit reached'; END IF;
-  INSERT INTO nexabot_event_members(event_id,user_id) VALUES(e,u) ON CONFLICT(event_id,user_id) DO UPDATE SET status='joined';
-  UPDATE nexabot_events SET signed_up=signed_up+1 WHERE id=e;
- ELSIF NOT joining AND prior='joined' THEN
-  UPDATE nexabot_event_members SET status='cancelled' WHERE event_id=e AND user_id=u;
-  UPDATE nexabot_events SET signed_up=GREATEST(0,signed_up-1) WHERE id=e;
+ IF joining AND COALESCE(prior,'') NOT IN ('joined','waiting') THEN
+  chosen:=CASE WHEN item.signed_up>=item.capacity THEN 'waiting' ELSE 'joined' END;
+  INSERT INTO nexabot_event_members(event_id,user_id,status,waiting_since)
+    VALUES(e,u,chosen,CASE WHEN chosen='waiting' THEN clock_timestamp() END)
+    ON CONFLICT(event_id,user_id) DO UPDATE SET status=EXCLUDED.status,waiting_since=EXCLUDED.waiting_since;
+  IF chosen='joined' THEN UPDATE nexabot_events SET signed_up=signed_up+1 WHERE id=e; END IF;
+ ELSIF NOT joining AND prior IN ('joined','waiting') THEN
+  UPDATE nexabot_event_members SET status='cancelled',waiting_since=NULL WHERE event_id=e AND user_id=u;
+  IF prior='joined' THEN
+   SELECT user_id INTO replacement FROM nexabot_event_members WHERE event_id=e AND status='waiting'
+     ORDER BY waiting_since,user_id LIMIT 1 FOR UPDATE;
+   IF FOUND THEN
+    UPDATE nexabot_event_members SET status='joined',waiting_since=NULL WHERE event_id=e AND user_id=replacement;
+   ELSE
+    UPDATE nexabot_events SET signed_up=GREATEST(0,signed_up-1) WHERE id=e;
+   END IF;
+  END IF;
  END IF;
- RETURN jsonb_build_object('saved',true);
+ RETURN jsonb_build_object('saved',true,'participation',COALESCE(chosen,CASE WHEN joining THEN prior ELSE 'cancelled' END));
 END $$;
 CREATE TABLE IF NOT EXISTS nexabot_application_forms(id BIGSERIAL PRIMARY KEY,guild_id TEXT NOT NULL,creator_id TEXT NOT NULL,title TEXT NOT NULL,questions JSONB NOT NULL,role_id TEXT,closes_at TIMESTAMPTZ,enabled BOOLEAN NOT NULL DEFAULT TRUE,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
 CREATE TABLE IF NOT EXISTS nexabot_application_entries(id BIGSERIAL PRIMARY KEY,guild_id TEXT NOT NULL,form_id BIGINT NOT NULL REFERENCES nexabot_application_forms(id),user_id TEXT NOT NULL,answers JSONB NOT NULL,status TEXT NOT NULL DEFAULT 'pending',reviewer_id TEXT,review_note TEXT,interview_at TIMESTAMPTZ,request_key TEXT NOT NULL,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),UNIQUE(guild_id,request_key));

@@ -14,7 +14,7 @@ const { handleMessageXp, handleReactionXp, handleAutoResponse, handleAfkMessage,
 const { handleAiMessage } = require('./ai');
 const { handleCustomCommand } = require('./custom-commands');
 const { pick } = require('./i18n');
-const { handleStarboardReaction } = require('./engagement');
+const { handleStarboardReaction, removeStarCopy } = require('./engagement');
 const { captureDiscordSupportReply } = require('./web-support');
 const { captureTicketFirstResponse } = require('./ticket-operations');
 const { registerGuildMembershipNotifications } = require('./guild-membership');
@@ -28,6 +28,8 @@ function registerEvents(client) {
   const listen=(event,handler)=>client.on(event,(...args)=>Promise.resolve().then(()=>handler(...args)).catch(error=>{
     const item=args[0];return recordError(error,{command:'event:'+event,guildId:item?.guild?.id||item?.guildId,userId:item?.user?.id||item?.author?.id}).catch(()=>null);
   }));
+  listen(Events.GuildScheduledEventUpdate,(_,event)=>require('./next-community').syncEvent(event));
+  listen(Events.GuildScheduledEventDelete,event=>require('./next-community').syncEvent(event,true));
   listen(Events.GuildMemberAdd,member=>require('./platform-members').changed(member));
   listen(Events.GuildMemberAdd,member=>require('./next-flow').enqueue(member.guild,'member_join',member.id,'join:'+member.id+':'+member.joinedTimestamp));
   listen(Events.ChannelDelete,ch=>ch.guild&&require('./next-diagnostics').record(ch.guild.id,'channel-delete:'+ch.id,'channel_deleted',null,ch.id,{name:ch.name}));
@@ -126,6 +128,7 @@ function registerEvents(client) {
       }
     });
   });
+  listen(Events.GuildMemberRemove,member=>!member.user?.bot && require('./next-community').releaseFutureSeats(member));
   listen(Events.GuildMemberRemove,member=>require('./platform-members').changed(member,true));
   listen(Events.GuildMemberRemove,member=>require('./platform-core').observed(member.guild.id,'leave',member.id+':'+(member.joinedTimestamp||Date.now())));
   listen(Events.GuildMemberRemove, async (member) => {
@@ -177,14 +180,17 @@ function registerEvents(client) {
   listen(Events.MessageCreate, handleCustomCommand);
   listen(Events.MessageCreate, (message) => captureDiscordSupportReply(message).catch(() => null));
   listen(Events.MessageCreate, (message) => captureTicketFirstResponse(message).catch(() => null));
+  listen(Events.MessageDelete,removeStarCopy);
+  listen(Events.MessageReactionRemoveAll,removeStarCopy);
+  listen(Events.MessageReactionRemoveEmoji,reaction=>reaction.emoji.name==='⭐' && !reaction.emoji.id && removeStarCopy(reaction.message));
   listen(Events.MessageReactionAdd, handleReactionXp);
   listen(Events.MessageReactionAdd, (reaction, user) => {
     handleReactionRole(reaction, user, true).catch(() => null);
-    handleStarboardReaction(reaction, user).catch(() => null);
+    return handleStarboardReaction(reaction, user);
   });
   listen(Events.MessageReactionRemove, (reaction, user) => {
     handleReactionRole(reaction, user, false).catch(() => null);
-    handleStarboardReaction(reaction, user).catch(() => null);
+    return handleStarboardReaction(reaction, user);
   });
   listen(Events.VoiceStateUpdate, (oldState,newState)=>require('./lfg').handleVoiceState(oldState,newState));
   listen(Events.ChannelDelete, channel=>require('./lfg').handleChannelDelete(channel));

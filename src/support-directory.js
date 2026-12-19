@@ -80,14 +80,14 @@ function faq(hu) {
     ['XP és jutalomrangok','A Szintek részen kapcsold be az XP-t. Állítsd be az üzenetek, reakciók, hangcsatornában töltött idő és képernyőmegosztás értékeit. Rendeld a rangokat a kívánt szintekhez. A NEXA csak a saját rangja alatti rangokat tudja kiosztani.'],
     ['Zene és hang','Lépj be egy hangcsatornába, majd a zenei panel keresőjébe írd be az előadót és a címet. Ha nincs hang, ellenőrizd a bot csatlakozási és beszédjogát, valamint a helyi hangerőt.'],
     ['Ticketek beállítása','A kezelőfelületen válassz ticketpanel-csatornát, privát kategóriát és ügyintézői rangot. Ellenőrizd, hogy a bot kezelhet csatornákat, majd nyiss egy próbaügyet normál tagként.'],
-    ['Hibakeresés és programtervezés','Az érintett szerveren írd be a `/nexa diagnozis` parancsot. Válassz témát vagy írd le a hibát. Javítás után indíts újratesztelést, majd szükség esetén másold a jelentést a privát ticketbe. Közösségi programot a `/nexa program` paranccsal tervezhetsz.']
+    ['Hibakeresés és programtervezés','Az érintett szerveren írd be a `/nexa diagnozis` parancsot. Válassz témát vagy írd le a hibát. Javítás után indíts újratesztelést, majd szükség esetén másold a jelentést a privát ticketbe. Közösségi programot a `/nexa program` paranccsal tervezhetsz. A `/nexa esemeny` mutatja a meghirdetett eseményeket, a jelentkezésedet és a várólistás helyedet.']
   ] : [
     ['Installation and permissions','Invite NEXA, then move its role above the roles it will manage in Discord server settings. Select your server on the dashboard, choose the channels and save your changes.'],
     ['My server is missing','Check that you signed in with the right Discord account, NEXA is in your server and you have Manage Server permission. Sign out of the dashboard and back in.'],
     ['XP and level rewards','Enable XP under Levels. Set rewards for messages, reactions, voice time and screen sharing. Assign a role to each milestone. NEXA can only grant roles below its own.'],
     ['Music and sound','Join a voice channel, open the music search and enter the artist and song title. If there is no sound, check Connect and Speak permissions for NEXA and the local volume.'],
     ['Setting up tickets','Choose a ticket panel channel, a private category and a support role in the dashboard. Check that NEXA can manage channels and open a test case as a regular member.'],
-    ['Troubleshooting and events','Run `/nexa diagnose` in the affected server. Select a topic or describe your issue. Retest after a change and copy the report into a private ticket if needed. Try `/nexa event` to plan an activity.']
+    ['Troubleshooting and events','Run `/nexa diagnose` in the affected server. Select a topic or describe your issue. Retest after a change and copy the report into a private ticket if needed. Try `/nexa event` to plan an activity. Use `/nexa events` to browse events, sign up or check your waitlist position.']
   ];
 }
 function directory(c) {

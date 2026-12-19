@@ -78,6 +78,11 @@ function carousel(servers, language, escape) {
 
 async function route(client, request, response, url, session, helpers) {
   if (url.pathname !== path) return false;
+  await serve(client, request, response, url, session, helpers);
+  return true;
+}
+
+async function serve(client, request, response, url, session, helpers) {
   const { sendHtml, errorPage, escapeHtml: esc, layout, redirect, readBody } = helpers;
   const title = 'Kezdőlapi szerverhirdetések';
   const fail = (status, message) => sendHtml(response, status, errorPage(title, message, session));

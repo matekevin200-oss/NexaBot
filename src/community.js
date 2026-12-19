@@ -136,54 +136,6 @@ function communityCommands() {
       .addRoleOption((option) => option.setName('rang9').setDescription('A kilencedik kiosztható rang.'))
       .addRoleOption((option) => option.setName('rang10').setDescription('A tizedik kiosztható rang.')),
     new SlashCommandBuilder()
-      .setName('rangpanel')
-      .setDescription('Kihelyezi az önkiszolgáló rangválasztó panelt.')
-      .setDMPermission(false)
-      .addStringOption((option) => option.setName('tipus').setDescription('A panel vezérlési módja.').addChoices(
-        { name: 'Select Menu', value: 'select' },
-        { name: 'Gombok', value: 'button' },
-        { name: 'Emoji reakciók', value: 'reaction' }
-      ))
-      .addStringOption((option) => option.setName('cim').setDescription('A panel címe.').setMaxLength(256))
-      .addStringOption((option) => option.setName('leiras').setDescription('Rövid bevezető szöveg.').setMaxLength(1200))
-      .addStringOption((option) => option.setName('utmutato').setDescription('Részletes leírás és útmutató.').setMaxLength(3000))
-      .addStringOption((option) => option.setName('zaroszoveg').setDescription('Záró sor a panel alján.').setMaxLength(800))
-      .addStringOption((option) => option.setName('kep').setDescription('Opcionális HTTPS-kép URL-je.').setMaxLength(500))
-      .addRoleOption((option) => option.setName('rang1').setDescription('Az első kiosztható rang.'))
-      .addRoleOption((option) => option.setName('rang2').setDescription('A második kiosztható rang.'))
-      .addRoleOption((option) => option.setName('rang3').setDescription('A harmadik kiosztható rang.'))
-      .addRoleOption((option) => option.setName('rang4').setDescription('A negyedik kiosztható rang.'))
-      .addRoleOption((option) => option.setName('rang5').setDescription('Az ötödik kiosztható rang.'))
-      .addRoleOption((option) => option.setName('rang6').setDescription('A hatodik kiosztható rang.'))
-      .addRoleOption((option) => option.setName('rang7').setDescription('A hetedik kiosztható rang.'))
-      .addRoleOption((option) => option.setName('rang8').setDescription('A nyolcadik kiosztható rang.'))
-      .addRoleOption((option) => option.setName('rang9').setDescription('A kilencedik kiosztható rang.'))
-      .addRoleOption((option) => option.setName('rang10').setDescription('A tizedik kiosztható rang.')),
-    new SlashCommandBuilder()
-      .setName('rangpanel')
-      .setDescription('Kihelyezi az önkiszolgáló rangválasztó panelt.')
-      .setDMPermission(false)
-      .addStringOption((option) => option.setName('tipus').setDescription('A panel vezérlési módja.').addChoices(
-        { name: 'Select Menu', value: 'select' },
-        { name: 'Gombok', value: 'button' },
-        { name: 'Emoji reakciók', value: 'reaction' }
-      ))
-      .addStringOption((option) => option.setName('cim').setDescription('A panel címe.').setMaxLength(256))
-      .addStringOption((option) => option.setName('leiras').setDescription('Rövid bevezető szöveg.').setMaxLength(1200))
-      .addStringOption((option) => option.setName('utmutato').setDescription('Részletes leírás és útmutató.').setMaxLength(3000))
-      .addStringOption((option) => option.setName('zaroszoveg').setDescription('Záró sor a panel alján.').setMaxLength(800))
-      .addStringOption((option) => option.setName('kep').setDescription('Opcionális HTTPS-kép URL-je.').setMaxLength(500))
-      .addRoleOption((option) => option.setName('rang1').setDescription('Az első kiosztható rang.'))
-      .addRoleOption((option) => option.setName('rang2').setDescription('A második kiosztható rang.'))
-      .addRoleOption((option) => option.setName('rang3').setDescription('A harmadik kiosztható rang.'))
-      .addRoleOption((option) => option.setName('rang4').setDescription('A negyedik kiosztható rang.'))
-      .addRoleOption((option) => option.setName('rang5').setDescription('Az ötödik kiosztható rang.'))
-      .addRoleOption((option) => option.setName('rang6').setDescription('A hatodik kiosztható rang.'))
-      .addRoleOption((option) => option.setName('rang7').setDescription('A hetedik kiosztható rang.'))
-      .addRoleOption((option) => option.setName('rang8').setDescription('A nyolcadik kiosztható rang.'))
-      .addRoleOption((option) => option.setName('rang9').setDescription('A kilencedik kiosztható rang.'))
-      .addRoleOption((option) => option.setName('rang10').setDescription('A tizedik kiosztható rang.')),
-    new SlashCommandBuilder()
       .setName('nyeremenyjatek')
       .setDescription('Nyereményjátékot indít.')
       .setDMPermission(false)
