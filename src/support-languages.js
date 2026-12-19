@@ -112,25 +112,31 @@ async function handle(interaction) {
 }
 
 async function handleDirectory(interaction) {
-  const match=/^support_(guide|pref):(hu|en)(?::(announcements|beta))?$/.exec(interaction.customId);
+  const match=/^support_(guide|pref):(hu|en)(?::(announcements|beta|verified))?$/.exec(interaction.customId);
   const resources=hub.current(interaction.guild);
   const reply=payload=>interaction.reply({...payload,flags:MessageFlags.Ephemeral});
   if (!resources || !match || interaction.message?.author?.id!==interaction.guild.client.user.id)
     return reply({content:'Nyisd meg az aktuális panelt. • Use the current panel.'});
   const [,kind,lang,key]=match,hu=lang==='hu',{channels:c,roles}=resources;
   const source=kind==='guide'?(hu?c.huFaq:c.faq):(hu?c.huPreferences:c.verification);
-  if (source.id!==interaction.channelId || (languageOf(interaction.member)!==lang && !isStaff(interaction.member,roles)))
+  const target=key==='verified'?(hu?c.huRules:c.rules):source;
+  if (target.id!==interaction.channelId || (languageOf(interaction.member)!==lang && !isStaff(interaction.member,roles)))
     return reply({content:'Válassz nyelvet. • Choose your language.'});
   if (kind==='guide') {
     const item=faq(hu)[Number(interaction.values?.[0])];
     if (!item) return reply({content:'Ismeretlen téma. • Unknown topic.'});
-    return reply(panel(item[0],item[1],{components:[row(jump(hu?'Privát ügyintézés':'Private support',hu?c.huTickets:c.ticketPanel))]}));
+    return reply(panel('📚  '+item[0],item[1],{components:[row(jump(hu?'Privát ügyintézés':'Private support',hu?c.huTickets:c.ticketPanel))]}));
   }
   const role=roles[key];
   if (!role?.editable || role.managed || role.permissions.bitfield!==0n) return reply({content:'Nem érhető el. • Unavailable.'});
   await interaction.deferReply({flags:MessageFlags.Ephemeral});
   const member=await interaction.guild.members.fetch({user:interaction.user.id,force:true});
   const had=member.roles.cache.has(role.id);
+  if(key==='verified'){
+    if(!had)await member.roles.add(role.id,reason);
+    return interaction.editReply(panel(hu?'✅  Sikeres ellenőrzés':'✅  Verified',hu?'Elfogadtad a szabályzatot. A tagsági rangod aktív.':'You agreed to the rules. Your member role is active.',{
+      components:[row(jump(hu?'Kezdőlap':'Start here',hu?c.huWelcome:c.welcome))]}));
+  }
   if (had) await member.roles.remove(role.id,reason);
   else await member.roles.add(role.id,reason);
   const label=hu ? (key==='announcements'?'NEXA hírek':'Bétaverziók') : role.name;

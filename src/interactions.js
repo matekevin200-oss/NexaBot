@@ -204,7 +204,7 @@ async function createTicketPrepared(interaction,type,details,options) {
   }
   const ticketBot=guild.members.me||await guild.members.fetchMe();
   const channel = await require('./ticket-recovery').createTicketChannel(guild,{
-    name: `${categoryInfo.slug}-${safeChannelName(interaction.user.username)}`,
+    name: `${options.supportGateway?'🎫・':''}${categoryInfo.slug}-${safeChannelName(interaction.user.username)}`,
     parent:policy.categoryIds[type]||null,
     type: ChannelType.GuildText,
     topic: `nexabot-ticket|${interaction.user.id}|${type}`,
@@ -1159,7 +1159,7 @@ async function handleControlCenterModal(interaction) {
     if (!moduleEnabled(interaction.guildId, 'suggestions')) return ephemeralError(interaction, 'A közösségi funkciók ki vannak kapcsolva.');
     await interaction.deferReply({ flags: EPHEMERAL });
     try {
-      const message = await createSuggestion(interaction.guild, interaction.user, getText(interaction, 'center_suggestion_text'));
+      const message = await createSuggestion(interaction.guild, interaction.user, getText(interaction, 'center_suggestion_text'),interaction.member);
       return interaction.editReply(`✅ Az ötleted megjelent itt: ${message.url}`);
     } catch (error) {
       return interaction.editReply(`❌ ${error.message}`);

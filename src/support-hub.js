@@ -43,7 +43,7 @@ const texts=mode=>mode==='voice'?T.GuildVoice:T.GuildText;
 const byIds=(mapping,cache)=>Object.fromEntries(Object.entries(mapping).map(([k,id])=>[k,cache.get(id)]));
 const requireOk=(ok,label)=>{if(!ok)throw new Error('Support hub • '+label);};
 function current(guild) { return guild?.id===SUPPORT_GUILD_ID ? live.get(guild.id) : null; }
-function invite() { return live.get(SUPPORT_GUILD_ID)?.invite || 'https://discord.gg/6fjQFAVqNz'; }
+function invite() { return live.get(SUPPORT_GUILD_ID)?.invite || 'https://discord.gg/EexvactFyK'; }
 
 function one(items,test,label) {
   const found=[...items.values()].filter(test);
@@ -157,6 +157,10 @@ async function provision(guild,state,roles,report) {
       report.created++;
     }
     requireOk(ch.type===spec.type && !privateTopic(ch) && !ch.nsfw && (ch.parentId||null)===parent,'unexpected channel '+spec.key);
+    if (ch.name!==spec.name) {
+      ch=await ch.setName(spec.name,reason);
+      report.publicRenamed++;
+    }
     if(!matches(ch,entries))await ch.permissionOverwrites.set(entries,reason);
     c[spec.key]=ch;
   }
@@ -199,22 +203,36 @@ async function publish(guild,state,c,report) {
     if(['huTickets','ticketPanel'].includes(key))await require('./platform-panels').register(ch,message,payload);
   }
 }
-async function wire(guild,state,c,roles) {
+async function wire(guild,state,c,roles,report) {
   const raw=(await query('SELECT config FROM nexabot_guild_configs WHERE guild_id=$1',[guild.id])).rows[0]?.config;
   requireOk(raw,'settings unavailable');
   const previous=config.sanitizeConfig(guild.id,raw);
   const updated=JSON.parse(JSON.stringify(previous));
   Object.assign(updated.channels,{announcements:c.announcements.id,verification:c.verification.id,welcome:c.welcome.id,
     ticketPanel:c.ticketPanel.id,suggestions:c.suggestions.id,starboard:null});
-  updated.modules.starboard=false;
+  Object.assign(updated.modules,{starboard:false,protection:true,moderation:true,logging:true,
+    suggestions:true,verification:true,reactionRoles:true,tickets:true,welcome:true});
+  Object.assign(updated.channels,{securityLogs:state.private.securityLogs,logs:state.private.moderationLogs,
+    warnings:state.private.moderationLogs,controlCenter:state.private.ownerCenter,moderationPanel:state.private.staffChat,
+    goodbye:state.private.memberLogs,ticketCategory:state.private.tickets});
+  Object.assign(updated.roles,{staff:roles.support.id,dashboard:roles.management.id,
+    verified:roles.verified.id,auto:roles.verified.id,human:roles.verified.id});
+  const types=['support','report','partnership','other'];
+  Object.assign(updated.tickets,{enabledTypes:types,maxOpenPerUser:1,allowCreatorClose:true,
+    requireCloseReason:true,transcriptOnClose:true,ratingEnabled:true,
+    categoryIds:Object.fromEntries(types.map(key=>[key,state.private.tickets])),
+    categoryRoleIds:Object.fromEntries(types.map(key=>[key,[roles.support.id]])),
+    slaHours:{urgent:1,high:4,normal:24,low:48}});
+  updated.messages.welcome='Welcome, {tag}! Choose a language in <#'+c.language.id+'>.';
+  updated.messages.goodbye='👋 {username} left the NEXA Support community.';
   updated.tickets.panelChannelIds=[c.ticketPanel.id,c.huTickets.id];
-  updated.tickets.panelChannelTypes={};
+  updated.tickets.panelChannelTypes={[c.ticketPanel.id]:types,[c.huTickets.id]:types};
   updated.tickets.panelDescriptions={};
   updated.community.selfRoles=[roles.announcements.id,roles.beta.id];
   if(JSON.stringify(previous)!==JSON.stringify(updated))await config.setGuildConfig(guild.id,updated,{expectedConfig:raw});
   const saved=config.getGuildConfig(guild.id);
   requireOk(saved.channels.ticketPanel===c.ticketPanel.id && saved.channels.ticketCategory===state.private.tickets && saved.roles.staff===roles.support.id,'settings verification failed');
-  const oldIds=new Set(state.legacy.map(x=>x.id));
+  const oldIds=new Set([...state.legacy,...remainingPublic].map(x=>x.id));
   const options={};
   if(guild.name!=='NEXA Support')options.name='NEXA Support';
   if(oldIds.has(guild.rulesChannelId))options.rulesChannel=c.language.id;
@@ -223,17 +241,27 @@ async function wire(guild,state,c,roles) {
   if(oldIds.has(guild.systemChannelId))options.systemChannel=null;
   if(oldIds.has(guild.afkChannelId))options.afkChannel=null;
   if(Object.keys(options).length)await guild.edit({...options,reason});
-  const url=await c.language.createInvite({maxAge:0,maxUses:0,unique:false,reason});
+  const url=state.invite && !report.created ? {url:state.invite} : await c.language.createInvite({maxAge:0,maxUses:0,unique:false,reason});
   requireOk(/^https:\/\/discord\.gg\/[a-z0-9_-]+$/i.test(url.url),'invalid invite');
+  await query('UPDATE nexabot_home_servers SET invite_code=$2,expires_at=NULL WHERE guild_id=$1 AND invite_code=$3',
+    [guild.id,url.url.split('/').pop(),'6fjQFAVqNz']);
   state.invite=url.url;
+  state.settingsVersion=2;
   await checkpoint(state);
 }
 
-async function retire(guild,state,roles,report) {
+// The post-cutover Discord inventory identified two more public rooms and
+// their old category. Do not select any other object by its name or visibility.
+const remainingPublic=[
+  {id:'1580885017712656385',parent:'1556226964656881804',name:'🤝・partners',type:T.GuildText},
+  {id:'1556221181051404370',parent:null,name:'rules',type:T.GuildText},
+  {id:'1556226964656881804',parent:null,name:'━━━ 01 • START HERE ━━━',type:T.GuildCategory}
+];
+async function retire(guild,state,roles,report,cleanup=false) {
   const protectedIds=protectedChannels(guild,state,await registeredTickets(guild));
-  verifyLegacy(guild,state,roles,protectedIds);
-  const old=state.legacy;
-  requireOk(new Set(old.map(x=>x.id)).size===46 && old.some(x=>x.id===legacyGate),'invalid legacy selection');
+  const old=cleanup?remainingPublic:state.legacy;
+  verifyLegacy(guild,{...state,legacy:old},roles,protectedIds);
+  if(!cleanup)requireOk(new Set(old.map(x=>x.id)).size===46 && old.some(x=>x.id===legacyGate),'invalid legacy selection');
   const rooms=old.filter(item=>item.type!==T.GuildCategory);
   const categories=old.filter(item=>item.type===T.GuildCategory);
   for(const entry of [...rooms,...categories]) {
@@ -261,7 +289,7 @@ async function run(guild) {
   requireOk(Object.values(state.rooms).every(id=>!Object.values(state.private).includes(id) && !state.legacy.some(ch=>ch.id===id)),'overlapping room assignments');
   const gate=require('./support-languages');
   gate.safeRoles(roles);
-  const report={first:!state.complete,rolesUpdated:0,skippedRoles:[],internalRenamed:0,created:0,published:0,removed:0,retained:[],
+  const report={first:!state.complete,rolesUpdated:0,skippedRoles:[],publicRenamed:0,internalRenamed:0,created:0,published:0,removed:0,retained:[],
     hu:layout.filter(s=>s.lang==='hu'&&s.parent).length,en:layout.filter(s=>s.lang==='en'&&s.parent).length,roleCount:Object.keys(roles).length};
   const protectedIds=protectedChannels(guild,state,await registeredTickets(guild));
   requireOk(Object.values(state.rooms).every(id=>!protectedIds.has(id)),'reserved ticket room');
@@ -279,7 +307,7 @@ async function run(guild) {
   const c=await provision(guild,state,roles,report);
   checkAccess(guild,c,roles);
   await publish(guild,state,c,report);
-  if(!state.complete || report.created || !state.invite)await wire(guild,state,c,roles);
+  if(!state.complete || report.created || !state.invite || state.settingsVersion!==2)await wire(guild,state,c,roles,report);
   const privateChannels=byIds(state.private,guild.channels.cache);
   live.set(guild.id,{channels:{...privateChannels,...c},roles,ticketCategory:privateChannels.tickets,invite:state.invite});
   report.selector=c.language.id;
@@ -306,6 +334,24 @@ async function run(guild) {
     state.complete=true;
     await checkpoint(state);
   }
+  if(!state.publicCleanup) {
+    await guild.channels.fetch();
+    assertPrivate();
+    checkAccess(guild,byIds(state.rooms,guild.channels.cache),roles);
+    await retire(guild,state,roles,report,true);
+    await guild.channels.fetch();
+    assertPrivate();
+    state.publicCleanup=true;
+    await checkpoint(state);
+  }
+  report.legacyRemaining=[...new Set([...state.legacy,...remainingPublic].filter(ch=>guild.channels.cache.has(ch.id)).map(ch=>ch.id))];
+  report.privateAccessIntact=[...guard].every(([id,acl])=>guild.channels.cache.has(id) && signature(guild.channels.cache.get(id))===acl);
+  const registered=await query("SELECT channel_id FROM nexabot_tickets WHERE guild_id=$1 AND status IN ('open','pending')",[guild.id]);
+  report.openTickets=registered.rows.length;
+  report.availableTickets=registered.rows.filter(r=>guild.channels.cache.has(r.channel_id)).length;
+  report.panelCount=Object.keys(state.panels).length;
+  report.roleIcons=Object.values(roles).filter(r=>/\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(r.name)).length;
+  report.roomIcons=Object.values({...c,...privateChannels}).filter(ch=>/\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(ch.name)).length;
   const known=new Set([...Object.values(state.rooms),...protectedIds]);
   report.extra=[...guild.channels.cache.values()].filter(ch=>!known.has(ch.id)&&!privateTopic(ch)&&
     !ch.isThread?.() && viewable(ch,guild,roles)).map(ch=>({id:ch.id,name:ch.name,type:ch.type,parent:ch.parentId})).slice(0,20);
