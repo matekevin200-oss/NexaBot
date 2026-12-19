@@ -523,7 +523,7 @@ async function handleMusicCommand(interaction) {
   const legacy = commandName === 'zene' || commandName === 'music';
   const language = commandName === 'zene' ? 'hu' : commandName === 'music' ? 'en' : localeFor(guildId);
   const t = translate(language);
-  await interaction.deferReply({ flags: EPHEMERAL });
+  if (!interaction.deferred) await interaction.deferReply({ flags: EPHEMERAL });
   try {
     assertGuild(interaction, t);
     const action = legacy ? LEGACY[language][interaction.options.getSubcommand()] : commandName;

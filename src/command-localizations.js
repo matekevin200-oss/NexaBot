@@ -30,6 +30,7 @@ const TRANSLATIONS = Object.freeze({
   nexa: ['nexa', 'NEXA command center, system status and AI assistant.'],
   'nexa.diagnozis': ['diagnose', 'Check and retest a problem privately using current server conditions.'],
   'nexa.diagnozis.hiba': ['issue', 'What went wrong? Gemini may process this description. Do not include secrets.'],
+  'nexa.esemeny': ['events', 'Browse upcoming events, sign up, see your waitlist position and review scheduling polls.'],
   'nexa.program': ['event', 'Plan a community event and preview a scheduling poll privately.'],
   'nexa.program.tema': ['theme', 'Describe your event idea for Gemini, for example a Minecraft build-off. No personal data.'],
   'nexa.kerdes': ['ask', 'Ask NEXA AI a question.'],

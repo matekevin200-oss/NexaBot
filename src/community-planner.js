@@ -3,6 +3,7 @@
 const { ChannelType, PermissionFlagsBits: P, escapeMarkdown } = require('discord.js');
 const { isStaff } = require('./utils');
 const config = require('./config');
+const events = require('./community-events');
 const { sensitive } = require('./ai-tools');
 const { createWindowLimiter } = require('./rate-limit');
 const publishLimit = createWindowLimiter({ windowMs: 60_000, limit: 1 });
@@ -160,6 +161,8 @@ async function run(ctx) {
   const id = 'nxai:' + session.id + ':';
   const button = (key, label, name, style = 2) => ({ type: 2, style, custom_id: id + key, label, emoji: { name } });
   const row = (...components) => [{ type: 1, components }];
+  if (!start && /^(date|cap|abort|confirm)\d+$/.test(action)) return events.editDraft(ctx);
+  delete session.draft;
   if (start || action === 'another') {
     const theme = start ? (i.options.getString('tema') || '').trim().slice(0,180) : '';
     const [plan, slots] = await Promise.all([
@@ -172,6 +175,10 @@ async function run(ctx) {
   const plan = session.plan;
   if (!plan) throw new Error('Missing plan');
   const [title, hook, intro, main, finale] = plan.lines;
+  if (action === 'schedule' + session.revision && events.manager(ctx) && plan.slots.length === 3) {
+    session.confirm = false;
+    return events.openDraft(ctx,title,hook,plan.slots);
+  }
   const preview = action === 'preview' + session.revision;
   const publish = action === 'publish' + session.revision;
   if (!start && !preview && !publish && !['another','back'].includes(action)) {
@@ -204,9 +211,15 @@ async function run(ctx) {
     session.sent = true;
     try {
       const sent = await i.channel.send(payload);
+      const tracked = await events.savePoll(i,sent,plan,payload).then(()=>true).catch(()=>false);
+      const next = tracked ? t('Lezárás után a szerverkezelő itt a `/nexa esemeny` paranccsal hirdetheti meg a nyertes időpontot.',
+        'After voting closes, a manager can use `/nexa events` in this channel to schedule the winner.') :
+        t('A szavazás él, de az eredményét nem sikerült összekapcsolni az eseménykezelővel.',
+          'The poll was posted, but could not be linked to the event hub.');
       return { embeds: [{ title: t('✅  Szavazás elindítva','✅  Poll published'), color:0x23b589,
         description: `[${title}](${sent.url}) · <t:${Math.floor(Date.now()/1000)+86400}:R> ${t('lezárul','until voting closes')}`,
-        fields: [{ name: t('A szervező terve','Host notes'), value: [intro,main,finale].join('\n') }] }], components: [] };
+        fields: [{ name: t('A szervező terve','Host notes'), value: [intro,main,finale].join('\n') },
+          {name:t('Következő lépés','Next step'),value:next}] }], components: [] };
     } catch {
       return { embeds: [{ title: t('A küldés nem igazolható','Could not verify delivery'),
         description: t('Nézz rá a csatornára új szavazás indítása előtt.', 'Check the channel before starting a new poll.') }], components: [] };
@@ -225,6 +238,7 @@ async function run(ctx) {
     blocks.push({ name:t('📅  Ajánlott kezdés  ·  előző 28 nap','📅  Suggested starts  ·  last 28 days'),
       value: options.join('\n') + (reason ? '\n\n' + reason : '') });
     if (!reason) controls.push(button('preview' + session.revision,t('Szavazás előnézete','Preview poll'),'🗳️',1));
+    if (events.manager(ctx)) controls.push(button('schedule' + session.revision,t('Esemény tervezése','Schedule event'),'📅',3));
   } else {
     blocks.push({ name:t('💡  Szervezés','💡  Hosting'),
       value:t('Küldd el az ötletet a staffnak. Ők itt időpontokat is javasolhatnak és szavazást indíthatnak.',

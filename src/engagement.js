@@ -2,6 +2,7 @@ const {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
+  ChannelType,
   EmbedBuilder,
   MessageFlags,
   PermissionFlagsBits,
@@ -335,50 +336,95 @@ function starboardPayload(message, score) {
   const embed = new EmbedBuilder()
     .setColor(COLORS.warning)
     .setAuthor({ name: message.author.globalName || message.author.username, iconURL: message.author.displayAvatarURL() })
-    .setDescription(String(message.content || '*Csak csatolmányt tartalmazó üzenet*').slice(0, 3500))
+    .setDescription(String(message.content || pick(message.guild.id,'*Csak csatolmányt tartalmazó üzenet*','*Attachment only*')).slice(0, 3500))
     .addFields(
-      { name: 'Csatorna', value: `${message.channel}`, inline: true },
-      { name: 'Csillagok', value: `⭐ ${score}`, inline: true },
-      { name: 'Eredeti üzenet', value: `[Megnyitás](${message.url})`, inline: true }
+      { name: pick(message.guild.id,'Csatorna','Channel'), value: `${message.channel}`, inline: true },
+      { name: pick(message.guild.id,'Csillagok','Stars'), value: `⭐ ${score}`, inline: true },
+      { name: pick(message.guild.id,'Eredeti üzenet','Original message'), value: `[${pick(message.guild.id,'Megnyitás','Open')}](${message.url})`, inline: true }
     )
     .setTimestamp(message.createdAt)
     .setFooter({ text: `NEXA Starboard • ${message.id}` });
   if (attachment?.url) embed.setImage(attachment.url);
-  return { content: `⭐ **${score}** • ${message.channel}`, embeds: [embed] };
+  return { content: `⭐ **${score}** • ${message.channel}`, embeds: [embed], allowedMentions:{parse:[]} };
 }
 
-async function handleStarboardReaction(reaction, user) {
-  if (user.bot || reaction.emoji.name !== '⭐') return;
-  if (reaction.partial) await reaction.fetch().catch(() => null);
-  if (reaction.message.partial) await reaction.message.fetch().catch(() => null);
-  const message = reaction.message;
-  const guild = message.guild;
-  if (!guild || guild.id===SUPPORT_GUILD_ID || message.author?.bot || !moduleEnabled(guild.id, 'starboard')) return;
-  const target = configuredChannel(guild, 'starboard');
-  if (!target?.isTextBased() || message.channelId === target.id) return;
-  const threshold = getGuildConfig(guild.id).community.starboardThreshold;
-  const score = Number(reaction.count || 0);
-  const existing = await starboardRecord(guild.id, message.id);
-  if (score < threshold) {
-    if (existing) {
-      const starMessage = await target.messages.fetch(existing.starboard_message_id).catch(() => null);
-      await starMessage?.delete().catch(() => null);
-      await deleteStarboardRecord(guild.id, message.id);
+// A star is not permission to republish private content. Only public text
+// sources that everyone can read may appear in a different channel.
+function publicStarSource(message) {
+  const ch=message.channel, guild=message.guild;
+  if (!ch || !guild?.roles?.everyone || ch.guildId!==guild.id || !message.author || message.author.bot ||
+      message.webhookId || message.system || ch.nsfw || ch.parent?.nsfw ||
+      ![ChannelType.GuildText,ChannelType.GuildAnnouncement].includes(ch.type) ||
+      /^nexabot-(?:ticket|web-support)\|/i.test(ch.topic || '')) return false;
+  const read=[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.ReadMessageHistory];
+  return Boolean(ch.permissionsFor(guild.roles.everyone)?.has(read) &&
+    !ch.permissionOverwrites?.cache?.some(entry=>entry.deny.any(read)));
+}
+
+const activeStars = new Map();
+function starJob(message, fn) {
+  const key=starboardKey(message.guild.id,message.id);
+  const task=(activeStars.get(key)||Promise.resolve()).catch(()=>null).then(fn)
+    .finally(()=>{ if (activeStars.get(key)===task) activeStars.delete(key); });
+  activeStars.set(key,task);
+  return task;
+}
+
+async function starCopy(target,record,message) {
+  if (!record) return null;
+  try {
+    const post=await target.messages.fetch(record.starboard_message_id);
+    if (post.author?.id!==message.guild.client.user.id || post.embeds[0]?.footer?.text!=='NEXA Starboard • '+message.id) {
+      throw new Error('Starboard post identity mismatch.');
     }
-    return;
+    return post;
+  } catch (error) {
+    if (Number(error.code)===10008) return null;
+    throw error;
   }
-  if (existing) {
-    const starMessage = await target.messages.fetch(existing.starboard_message_id).catch(() => null);
-    if (starMessage) {
-      await starMessage.edit(starboardPayload(message, score));
-      await saveStarboardRecord(guild.id, message.id, message.channelId, starMessage.id, score);
+}
+
+async function removeStarCopy(message) {
+  const guild=message.guild;
+  if (!guild || guild.id===SUPPORT_GUILD_ID || !moduleEnabled(guild.id,'starboard')) return;
+  const target=configuredChannel(guild,'starboard');
+  if (!target?.isTextBased() || message.channelId===target.id) return;
+  return starJob(message,async()=>{
+    const record=await starboardRecord(guild.id,message.id);
+    if (!record) return;
+    const post=await starCopy(target,record,message);
+    if (post) await post.delete();
+    await deleteStarboardRecord(guild.id,message.id);
+  });
+}
+
+async function handleStarboardReaction(reaction,user) {
+  if (user.bot || reaction.emoji.name!=='⭐' || reaction.emoji.id) return;
+  const message=reaction.message, guild=message.guild;
+  if (!guild || guild.id===SUPPORT_GUILD_ID || message.author?.bot || !moduleEnabled(guild.id,'starboard')) return;
+  const target=configuredChannel(guild,'starboard');
+  if (!target?.isTextBased() || message.channelId===target.id) return;
+  if (message.partial && !await message.fetch().catch(()=>null)) return;
+  if (!publicStarSource(message)) return removeStarCopy(message);
+  if (reaction.partial && !await reaction.fetch().catch(()=>null)) return;
+  return starJob(message,async()=>{
+    const existing=await starboardRecord(guild.id,message.id);
+    const threshold=getGuildConfig(guild.id).community.starboardThreshold;
+    const score=Number(reaction.count || 0);
+    const post=await starCopy(target,existing,message);
+    if (!publicStarSource(message) || score<threshold) {
+      if (post) await post.delete();
+      if (existing) await deleteStarboardRecord(guild.id,message.id);
       return;
     }
-  }
-  const starMessage = await target.send(starboardPayload(message, score));
-  await saveStarboardRecord(guild.id, message.id, message.channelId, starMessage.id, score);
-  await recordUsage('starboard_publish', { guildId: guild.id, userId: message.author.id });
+    const payload=starboardPayload(message,score);
+    if (post) await post.edit(payload);
+    const saved=post || await target.send({...payload,nonce:'sb-'+message.id,enforceNonce:true});
+    await saveStarboardRecord(guild.id,message.id,message.channelId,saved.id,score);
+    if (!post) await recordUsage('starboard_publish',{guildId:guild.id,userId:message.author.id});
+  });
 }
+
 
 function startEngagementJobs(client, intervalMs = 30_000) {
   let running = false;
@@ -404,7 +450,7 @@ module.exports = {
   durationLabel,
   engagementCommands,
   handleEngagementCommand,
-  handleStarboardReaction,
+  handleStarboardReaction, removeStarCopy, publicStarSource,
   handleVerificationButton,
   listReminders,
   parseDuration,
