@@ -85,8 +85,10 @@ test('Discord panel, raw title, slash search and dropdown work through the music
   await music.handleMusicMessage({ ...post, channel: { topic: 'nexabot-ticket|test' } });
   await music.handleMusicMessage({ ...post, content: 'https://example.net' });
   await music.handleMusicMessage({ ...post, author: bot, member: null });
+  await music.handleMusicMessage({ ...post, content: 'Oké, köszi! 👍' });
+  await music.handleMusicMessage({ ...post, reference:{messageId:'other'}, content:'Később megyek' });
   assert.equal(search.mock.callCount(), 0);
-  await music.handleMusicMessage(post);
+  assert.equal(await music.handleMusicMessage(post),true);
   assert.equal(search.mock.calls[0].arguments[3].plainMessage, true);
   assert.equal(output.allowedMentions.repliedUser, false);
   const interaction = {
@@ -105,6 +107,12 @@ test('Discord panel, raw title, slash search and dropdown work through the music
   });
   assert.deepEqual(act.mock.calls[0].arguments.slice(1), [user.id, 'play', { choice: 'bound-choice' }]);
   assert.match(output.content, /Track one/);
+  search.mock.mockImplementation(async()=>{ throw Object.assign(new Error('No matches'),{status:404}); });
+  output=null;
+  await music.handleMusicMessage({ ...post, content:'Este csatlakozom.' });
+  assert.equal(output,null);
+  await music.handleMusicMessage({ ...post, content:'Játszd le a Minta dalt' });
+  assert.equal(output.content,'No matches');
 });
 
 test('a previous NEXA panel controls the player without moving the active panel or skipping permissions', async t => {
@@ -139,9 +147,12 @@ test('a previous NEXA panel controls the player without moving the active panel 
   assert.deepEqual(act.mock.calls[0].arguments, [guild, user.id, 'toggle', {}]);
   assert.match(output.content, /szünetel/);
   assert.equal(output.components[0].toJSON().components[0].url, 'https://discord.com/channels/' + guildId + '/' + channelId + '/' + active.id);
-  await music.handleMusicComponent({ ...interaction, message: active });
+  const current={...interaction, message:active, deferUpdate:t.mock.fn(async()=>{}),
+    followUp:t.mock.fn(async()=>{}),deferReply:()=>assert.fail('duplicate response'),editReply:()=>assert.fail('must not edit panel')};
+  await music.handleMusicComponent(current);
   assert.equal(act.mock.callCount(), 2);
-  assert.equal(output.components, undefined);
+  assert.equal(current.deferUpdate.mock.callCount(),1);
+  assert.equal(current.followUp.mock.callCount(),0);
   await music.handleMusicComponent({ ...interaction, message: { ...old, author: user } });
   await music.handleMusicComponent({ ...interaction, message: { ...old, guildId: 'another' } });
   await music.handleMusicComponent({ ...interaction, message: { ...old, embeds: [{ title: 'Other panel' }] } });
@@ -157,6 +168,24 @@ test('a previous NEXA panel controls the player without moving the active panel 
   await music.handleMusicComponent(interaction);
   assert.equal(act.mock.callCount(), 3);
   assert.equal(output.content, 'Disabled');
+  await music.handleMusicComponent(current);
+  assert.equal(act.mock.callCount(),3);
+  assert.equal(current.followUp.mock.calls[0].arguments[0].flags,64);
+  assert.equal(current.followUp.mock.calls[0].arguments[0].content,'Disabled');
+  access.mock.mockImplementation(async()=>{});
+  for (const action of ['previous','skip','stop','volume_up','volume_down','loop','shuffle','leave']) {
+    await music.handleMusicComponent({...current,customId:'nexa_music:v2_'+action+':hu'});
+  }
+  assert.equal(current.deferUpdate.mock.callCount(),10);
+  assert.equal(current.followUp.mock.callCount(),1);
+  act.mock.mockImplementation(async()=>({channelId:'restricted',volume:60}));
+  await music.handleMusicComponent({...current,customId:'nexa_music:v2_volume_up:hu'});
+  const hidden=current.followUp.mock.calls.at(-1).arguments[0];
+  assert.equal(hidden.flags,64);
+  assert.match(hidden.content,/60%/);
+  act.mock.mockImplementation(async()=>({status:'error'}));
+  await music.handleMusicComponent(current);
+  assert.match(current.followUp.mock.calls.at(-1).arguments[0].content,/nem indult/);
 });
 
 test('each guild restores its own zene-parancs panel even if the same channel name exists elsewhere', async t => {

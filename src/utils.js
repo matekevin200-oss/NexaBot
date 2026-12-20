@@ -43,6 +43,8 @@ async function sendLog(guild, embed) {
 
 async function ephemeralError(interaction, message) {
   const payload = { ...require('./next-design').feedback('❌ '+message,interaction.guildId), flags: 64 };
+  // After deferUpdate(), editReply would replace the shared control panel.
+  if (interaction.deferred && interaction.ephemeral === null) return interaction.followUp(payload);
   if (interaction.deferred && !interaction.replied) return interaction.editReply(payload);
   if (interaction.replied) return interaction.followUp(payload);
   return interaction.reply(payload);

@@ -130,7 +130,7 @@ test('Autopilot limits context, scopes draft access, and uses approved active kn
   await automatic.announceOpen(channel,ticket,[staff,staff,guildId]);
   assert.deepEqual(sent[0].allowedMentions,{parse:[],roles:[staff]});
   await automatic.handle({customId:'ticket-ai:allow',guildId,channelId,channel,user:{id:outsider},id:'823456789012345678',
-    async deferReply(){},async editReply(){}});
+    async deferUpdate(){},async followUp(){assert.fail('no duplicate confirmation after the ticket notice');}});
   assert.match(sent[1].content,/Miben segíthetek/);
   await db.query(`INSERT INTO nexabot_ticket_messages(guild_id,ticket_id,author_id,content,discord_message_id)
       VALUES($1,1,$2,'A beállítási segítség kell.','message-open')`,[guildId,outsider]);
@@ -144,10 +144,19 @@ test('Autopilot limits context, scopes draft access, and uses approved active kn
   await automatic.tick(client);
   assert.equal(automatedCalls,1);
   assert.equal(sent.length,3);
+  await sendQuestion('message-thanks','Rendben, köszi szépen! 👍🏽');
+  await automatic.tick(client);
+  assert.equal(automatedCalls,1);
+  assert.equal(sent.length,3);
+  const acknowledged=await automatic.reviewState(guildId,1);
+  assert.equal(acknowledged.status,'active');
+  assert.equal(acknowledged.responses,1);
+  assert.equal(acknowledged.last_reason,'acknowledged');
   await db.query(`INSERT INTO nexabot_ticket_messages(guild_id,ticket_id,author_id,content,discord_message_id)
       VALUES($1,1,$2,'Visszatérítés és fizetés','message-sensitive')`,[guildId,outsider]);
   await automatic.enqueue(guildId,'message-sensitive');
-  await automatic.tick(client);
+  // A trailing reaction in the same batch must not hide a request for help.
+  await sendQuestion('message-thanks-2','👍');
   assert.match(sent[3].content,/emberi ügyintéző/);
   assert.equal((await automatic.reviewState(guildId,1)).status,'human');
   assert.equal(automatedCalls,1);
@@ -196,7 +205,7 @@ test('Autopilot limits context, scopes draft access, and uses approved active kn
   await automatic.tick(client);
   assert.equal(automatedCalls,2,'the opening question does not run twice');
   await automatic.handle({customId:'ticket-ai:stop',guildId,channelId,channel,user:{id:outsider},id:'923456789012345678',
-    async deferReply(){},async editReply(){}});
+    async deferUpdate(){},async followUp(){assert.fail('no duplicate confirmation after the ticket notice');}});
   assert.equal((await automatic.reviewState(guildId,1)).status,'human');
   assert.deepEqual(sent.at(-1).allowedMentions.roles,[staff]);
 
@@ -394,4 +403,35 @@ test('Gemini ticket provider handles quota and validates finish reasons without 
   assert.equal(provider.selectedProvider(),null);
   await assert.rejects(provider.requestTicketPlan(options),{status:503});
   assert.equal(fetch.mock.callCount(),4);
+});
+
+test('Ticket controls refresh the panel once, but staff still receive private warnings and errors',async t=>{
+  const { handleTicketOperations }=require('../src/ticket-operations');
+  const ownerId='231234567890123456',guildId='231234567890123457',channelId='231234567890123458';
+  const guild={id:guildId,ownerId,roles:{cache:new Map()},name:'Quiet tickets'};
+  guild.members={me:{id:'231234567890123459'},fetch:async({user})=>({id:user,guild,roles:{cache:new Map()}})};
+  const ticket={id:1,category:'support',status:'open',revision:1,guild_id:guildId,channel_id:channelId,
+    owner_id:'231234567890123460',control_message_id:'control',form_data:{language:'hu',content:'Help me with audio.'}};
+  t.mock.method(config,'dbQuery',async sql=>{
+    if (sql.startsWith('UPDATE nexabot_tickets SET status=')) ticket.status='pending';
+    return {rowCount:1,rows:[ticket]};
+  });
+  t.mock.method(require('../src/next-design'),'load',async()=>{});
+  const edit=t.mock.fn(async()=>{});
+  const channel={id:channelId,guild,name:'ticket',permissionOverwrites:{edit:async()=>{}},
+    messages:{fetch:async()=>({author:guild.members.me,edit,id:'control'})}};
+  const i={customId:'ticket_pending',guildId,channelId,guild,channel,user:{id:ownerId},
+    deferUpdate:t.mock.fn(async()=>{}),followUp:t.mock.fn(async()=>{})};
+  await handleTicketOperations(i);
+  assert.equal(i.deferUpdate.mock.callCount(),1);
+  assert.equal(edit.mock.callCount(),1);
+  assert.equal(ticket.status,'pending');
+  assert.equal(i.followUp.mock.callCount(),0);
+  channel.permissionOverwrites.edit=async()=>{throw new Error('test failure');};
+  await handleTicketOperations({...i,customId:'ticket_claim'});
+  assert.equal(i.followUp.mock.calls[0].arguments[0].flags,64);
+  assert.match(i.followUp.mock.calls[0].arguments[0].content,/test failure/);
+  await handleTicketOperations({...i,user:{id:ticket.owner_id}});
+  assert.equal(i.followUp.mock.calls[1].arguments[0].flags,64);
+  assert.match(i.followUp.mock.calls[1].arguments[0].content,/staff/);
 });

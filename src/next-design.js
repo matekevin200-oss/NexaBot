@@ -8,8 +8,46 @@ function embed(title,description,color=0x7d70ff,guildId=null){const s=get(guildI
 function card(title,description,rows=[],{guildId=null,color=null,footer=null,image=null,thumbnail=null}={}){const s=get(guildId),container=new d.ContainerBuilder().setAccentColor(color||parseInt(s.accent.slice(1),16));const heading=clean((s.icon?s.icon+' ':'')+(s.header||'NEXA'),100)+'\n## '+clean(title,160);container.addTextDisplayComponents(new d.TextDisplayBuilder().setContent(heading));container.addSeparatorComponents(new d.SeparatorBuilder().setDivider(true));const content=new d.TextDisplayBuilder().setContent(String(description||'—').slice(0,3000));if(thumbnail)container.addSectionComponents(new d.SectionBuilder().addTextDisplayComponents(content).setThumbnailAccessory(new d.ThumbnailBuilder().setURL(thumbnail)));else container.addTextDisplayComponents(content);if(image)container.addMediaGalleryComponents(new d.MediaGalleryBuilder().addItems(new d.MediaGalleryItemBuilder().setURL(image)));for(const row of rows.slice(0,5))container.addActionRowComponents(row);container.addSeparatorComponents(new d.SeparatorBuilder().setDivider(true));container.addTextDisplayComponents(new d.TextDisplayBuilder().setContent('-# '+clean(footer||s.footer||DEFAULT.footer,160)));return{flags:d.MessageFlags.IsComponentsV2,components:[container],allowedMentions:{parse:[]}};}
 function legacyV2(payload,guildId=null){const embeds=(payload.embeds||[]).map(e=>e.toJSON?e.toJSON():e);const title=embeds[0]?.title||'NEXA';const text=[payload.content,...embeds.map(e=>[e.description,...(e.fields||[]).map(f=>'**'+f.name+'**\n'+f.value)].filter(Boolean).join('\n\n'))].filter(Boolean).join('\n\n');const body=card(title,text,payload.components||[],{guildId,color:embeds[0]?.color,image:embeds[0]?.image?.url,thumbnail:embeds[0]?.thumbnail?.url});if(payload.flags)body.flags|=Number(payload.flags);return body;}
 function prepareEdit(message,payload,guildId=null){const isV2=Boolean(Number(message?.flags?.bitfield||message?.flags||0)&d.MessageFlags.IsComponentsV2),nextV2=Boolean(Number(payload.flags?.bitfield||payload.flags||0)&d.MessageFlags.IsComponentsV2);if(nextV2)return{...payload,content:null,embeds:[]};if(isV2)return{...legacyV2(payload,guildId),content:null,embeds:[]};return payload;}
-function feedback(message,guildId=null){const text=String(message||'').trim(),error=/^(?:❌|⛔|🔒)|(?:Váratlan hiba|Unexpected error)/i.test(text),warning=/^(?:⚠|⚠️)/.test(text),success=/^(?:✅|✓)/.test(text);const s=get(guildId),hu=s.language==='hu',title=error?(hu?'A művelet nem hajtható végre':'Action unavailable'):warning?(hu?'Ellenőrzés szükséges':'Review needed'):success?(hu?'Sikeres művelet':'Action completed'):(hu?'Műveleti visszajelzés':'Operation result');const safe=/(?:postgres(?:ql)?:\/\/|Bearer\s+\S+|(?:sk-|whsec_)[\w-]{12,}|stack trace)/i.test(text)?(hu?'A kérés nem fejezhető be. A részletek a védett hibanaplóban találhatók.':'The request could not be completed. Details are in the protected error log.'):clean(text,3800);return{embeds:[embed(title,safe,error?0xe56a7b:warning?0xf0aa53:success?0x45c9a4:parseInt(s.accent.slice(1),16),guildId)],allowedMentions:{parse:[]}};}
-function install(i){if(i.nexaDesignInstalled)return;i.nexaDesignInstalled=true;for(const key of ['reply','editReply','followUp','update'])if(typeof i[key]==='function'){const original=i[key].bind(i);i[key]=async payload=>{if(typeof payload==='string')payload=feedback(payload,i.guildId);else if(payload?.content&&!payload.embeds?.length&&!payload.files?.length&&!(Number(payload.flags||0)&d.MessageFlags.IsComponentsV2)){const {content,embeds,...rest}=payload;payload={...feedback(content,i.guildId),...rest};}if(key==='update')payload=prepareEdit(i.message,payload,i.guildId);return original(payload);};}}
+function feedback(message,guildId=null,compact=false) {
+  const text=String(message||'').trim();
+  const error=/^(?:❌|⛔|🔒)|(?:Váratlan hiba|Unexpected error)/i.test(text);
+  const warning=/^⚠/.test(text),success=/^(?:✅|✓)/.test(text);
+  const sensitive=/(?:postgres(?:ql)?:\/\/|Bearer\s+\S+|(?:sk-|whsec_)[\w-]{12,}|stack trace)/i.test(text);
+  const allowedMentions={parse:[]};
+  if (compact && !error && !warning && !sensitive && text && text.length<=240 && !/[\r\n]|https?:\/\//i.test(text)) {
+    return {content:text,allowedMentions};
+  }
+  const s=get(guildId),hu=s.language==='hu';
+  const title=error?(hu?'A művelet nem hajtható végre':'Action unavailable')
+    :warning?(hu?'Ellenőrzés szükséges':'Review needed')
+    :success?(hu?'Sikeres művelet':'Action completed'):(hu?'Műveleti visszajelzés':'Operation result');
+  const safe=sensitive?(hu?'A kérés nem fejezhető be. A részletek a védett hibanaplóban találhatók.'
+    :'The request could not be completed. Details are in the protected error log.'):clean(text,3800);
+  return {embeds:[embed(title,safe,error?0xe56a7b:warning?0xf0aa53:success?0x45c9a4:parseInt(s.accent.slice(1),16),guildId)],allowedMentions};
+}
+function install(i) {
+  if (i.nexaDesignInstalled) return;
+  i.nexaDesignInstalled=true;
+  for (const key of ['reply','editReply','followUp','update']) {
+    if (typeof i[key]!=='function') continue;
+    const original=i[key].bind(i);
+    i[key]=async payload=>{
+      if (typeof payload==='string') payload={content:payload};
+      const flags=Number(payload?.flags?.bitfield??payload?.flags??0);
+      if (payload?.content && !payload.embeds?.length && !payload.files?.length && !(flags&d.MessageFlags.IsComponentsV2)) {
+        const {content,embeds,...rest}=payload;
+        const ephemeral=key==='editReply'?i.ephemeral:(flags&d.MessageFlags.Ephemeral);
+        const mentions=rest.allowedMentions;
+        const compact=ephemeral && key!=='update' && !embeds && !rest.components &&
+          !mentions?.users?.length && !mentions?.roles?.length && !mentions?.parse?.length;
+        payload={...feedback(content,i.guildId,compact),...rest};
+        if (key==='editReply' && payload.content) payload.embeds=[];
+      }
+      if (key==='update') payload=prepareEdit(i.message,payload,i.guildId);
+      return original(payload);
+    };
+  }
+}
 function moderation(guild,actor,target,action,reason,caseId){const hu=get(guild.id).language==='hu';return embed('NEXA MODERATION',hu?'Rögzített moderációs intézkedés.':'Recorded moderation action.',parseInt(get(guild.id).moderationColor.slice(1),16),guild.id).addFields({name:hu?'Művelet':'Action',value:clean(action,200),inline:true},{name:hu?'Ügyazonosító':'Case ID',value:'NX-'+String(caseId).slice(0,30),inline:true},{name:hu?'Érintett':'Member',value:String(target.id||target),inline:true},{name:hu?'Végrehajtó':'Moderator',value:String(actor.id||actor),inline:true},{name:hu?'Indok':'Reason',value:String(reason||'—').slice(0,1000)});}
 const COMPACT_TICKET_GUILD='1461695326409719966';
 async function ticketRequester(guild,ownerId){

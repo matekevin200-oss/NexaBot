@@ -1460,7 +1460,13 @@ async function handleTicketOperations(interaction, createTicket) {
       : ['ticket_close_submit','Ticket lezárása',[{id:'value',label:'Lezárás indoka',paragraph:true,max:1000,required:ticketOptions(getGuildConfig(interaction.guildId).tickets).requireCloseReason}]];
     await interaction.showModal(form(...options)); return true;
   }
-  if(id==='ticket_claim')await interaction.deferUpdate();else await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  const panelAction=['ticket_claim','ticket_unclaim','ticket_pending','ticket_reopen','ticket_reply_select'].includes(id)
+    || (interaction.isFromMessage?.() && ['ticket_assign_submit','ticket_priority_submit','ticket_close_submit','ticket_rename_submit'].includes(id));
+  if (panelAction) await interaction.deferUpdate();
+  else await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  const notify = content => panelAction
+    ? interaction.followUp({content,flags:MessageFlags.Ephemeral,allowedMentions:{parse:[]}})
+    : interaction.editReply(content);
   try {
     const { member: actorMember } = await ticketActor(interaction), ticket = await getTicket(interaction), staff=isTicketStaff(actorMember,ticket.category), own = ticket.owner_id === interaction.user.id, policy=ticketOptions(getGuildConfig(interaction.guildId).tickets);
     if(interaction.expectedRevision!==undefined&&Number(interaction.expectedRevision)!==ticket.revision)throw new Error('A ticket időközben megváltozott. Frissítsd az oldalt.');
@@ -1483,7 +1489,9 @@ async function handleTicketOperations(interaction, createTicket) {
     if(id==='ticket_rename_submit') {
       const requested=interaction.fields.getTextInputValue('ticket_new_name').trim();if(!requested)throw new Error('Adj meg csatornanevet.');
       const name=safeChannelName(requested).replace(/^lezart-/,'');await interaction.channel.setName((ticket.status==='closed'?'lezart-':'')+name);
-      await recordAudit('ticket_rename',{actorId:interaction.user.id,guildId:interaction.guildId,targetId:interaction.channelId,metadata:{name}});await interaction.editReply('✅ A ticket új neve mentve.');return true;
+      await recordAudit('ticket_rename',{actorId:interaction.user.id,guildId:interaction.guildId,targetId:interaction.channelId,metadata:{name}});
+      if (!panelAction) await notify('✅ A ticket új neve mentve.');
+      return true;
     }
     if(id==='ticket_user_add'||id==='ticket_user_remove') {
       const target=String(interaction.values?.[0]||''),add=id.endsWith('_add');if(!/^\d{16,22}$/.test(target))throw new Error('Érvénytelen Discord-ID.');
@@ -1512,7 +1520,7 @@ async function handleTicketOperations(interaction, createTicket) {
       if(ticket.status==='closed')throw new Error('A lezárt ticketet előbb nyisd újra.');
       const key=String(interaction.values?.[0]||'');if(!/^\d$/.test(key)||!policy.quickReplies[Number(key)])throw new Error('Ez a gyorsválasz már nem érhető el.');
       const reply=policy.quickReplies[Number(key)];await interaction.channel.send({embeds:[baseEmbed(reply.title,reply.content)],allowedMentions:{parse:[]},nonce:`TQR${interaction.id}`,enforceNonce:true});
-      await interaction.editReply('✅ Gyors válasz elküldve.');return true;
+      return true;
     }
     if(id==='ticket_sync') {
       const result=await syncGenericTicket(interaction.channel,ticket);
@@ -1561,8 +1569,11 @@ async function handleTicketOperations(interaction, createTicket) {
       try{await saveTranscript(interaction.channel);}catch(error){warnings.push('A ticket lezárult, de az előzmény adatbázisba mentése nem sikerült.');}
     }
     try{await recordAudit('ticket_operation',{actorId:interaction.user.id,guildId:interaction.guildId,targetId:interaction.channelId,metadata:{operation:id,status:current.status}});}catch(error){warnings.push('Az auditnapló írását ellenőrizni kell.');}
-    if(id!=='ticket_claim')await interaction.editReply(warnings.length?'⚠️ A ticketművelet mentve. '+warnings.join(' '):'✅ A ticketművelet mentve.');
-  } catch(error) { if(id==='ticket_claim')await interaction.followUp({content:`❌ ${error.message}`,flags:MessageFlags.Ephemeral}).catch(()=>null);else await interaction.editReply(`❌ ${error.message}`); }
+    if (warnings.length) await notify('⚠️ A ticketművelet mentve. '+warnings.join(' '));
+    else if (!panelAction) await notify('✅ A ticketművelet mentve.');
+  } catch (error) {
+    await notify(`❌ ${error.message}`);
+  }
   return true;
 }
 
@@ -2157,6 +2168,42 @@ module.exports = {
 };
 
 },
+"src/conversation-filter.js": function(module, exports, require) {
+'use strict';
+
+const reactions = new Set([
+  'ok','oke','okey','okay','oks','oksi','okes','rendben','ertem','vettem','kiraly','szuper',
+  'kosz','koszi','koszike','koszonom','koszonjuk','thanks','thx','ty'
+]);
+
+// Only suppress complete acknowledgements. Numbers, yes/no, requests and
+// question marks may be answers to a support question or a new request.
+function isAcknowledgement(value) {
+  const text = String(value ?? '').trim();
+  if (!text || text.length > 160 || /[?？❓❔⁉]/u.test(text)) return false;
+  const normalized = text.normalize('NFKD').toLowerCase()
+    .replace(/[\p{M}\u200d\p{Emoji_Modifier}]/gu, '')
+    .replace(/[:;]-?[)d]|<a?:\w{2,32}:\d{16,22}>|[👍👌🤝🙏🙌👏🫶❤💜💙💚💛🧡😊🙂😄😁😂✅🎉💯]/gu, ' ')
+    .trim();
+  if (!normalized) return true;
+  const words = normalized.replace(/[.,!…\s]+/gu, ' ').trim();
+  if (!words) return false;
+  return words.replace(/\b(?:nagyon )?(koszi|koszonom|koszonjuk)(?: szepen)?\b/g,'$1')
+    .replace(/\b(?:thank you|thanks)(?: very much| so much| a lot)?\b/g,'thanks')
+    .replace(/\bgot it\b/g,'ok').split(' ').every(word => reactions.has(word));
+}
+
+// Keep the last actual question in a batch such as ["Why?", "Thanks!"].
+// Never answer an old question again when only a reaction is new.
+function ticketTurns(rows, processedId) {
+  const turns = rows.filter(row => row.assistant || !isAcknowledgement(row.content));
+  const last = turns.at(-1);
+  return last && !last.assistant && BigInt(last.id) > BigInt(processedId ?? 0) ? turns : [];
+}
+
+module.exports = { isAcknowledgement, ticketTurns };
+
+},
 "src/ai.js": function(module, exports, require) {
 const {
   ChannelType,
@@ -2174,6 +2221,7 @@ const {
 } = require('./config');
 const { isStaff } = require('./utils');
 const { recordUsage, recordError } = require('./telemetry');
+const { isAcknowledgement } = require('./conversation-filter');
 const { generateGemini } = require('./gemini');
 const local = require('./local-assistant');
 const learning = require('./server-learning');
@@ -2850,7 +2898,7 @@ async function handleAiMessage(message) {
   if (!message.guild && !isPrivate) return;
   if (message.guild && /^nexabot-(?:ticket|web-support)\|/i.test(message.channel?.topic||'')) return;
   const cleanContent=cleanBotMention(message.content,message.client.user?.id);
-  if (!cleanContent) return;
+  if (!cleanContent || isAcknowledgement(cleanContent)) return;
   const allowed=isAiAllowedUser(message.author.id);
   if (isPrivate && (allowed || RESET_DM.test(cleanContent))) return handlePrivateMessage(message,cleanContent);
 
@@ -2858,7 +2906,12 @@ async function handleAiMessage(message) {
   const state=message.guild ? getModuleState(message.guild.id,'ai') : null;
   const mentioned=Boolean(message.guild && message.client.user && message.mentions.users.has(message.client.user.id));
   const inAiChannel=Boolean(state?.enabled && config.channels.ai && message.channel.id===config.channels.ai);
-  if (!isPrivate && !mentioned && !inAiChannel) return;
+  if (!isPrivate && !mentioned) {
+    if (!inAiChannel || /^[!/]/.test(cleanContent)) return;
+    const recipient=message.mentions.repliedUser?.id ??
+      message.channel.messages?.cache?.get(message.reference?.messageId)?.author?.id;
+    if ((recipient && recipient!==message.client.user?.id) || /^<@!?\d+>/.test(cleanContent)) return;
+  }
 
   if (allowed && (inAiChannel || mentioned && !state?.remotelyDisabled)) {
     void message.channel.sendTyping().catch(()=>null);
@@ -18831,7 +18884,8 @@ function registerEvents(client) {
   listen(Events.MessageCreate, async message=>{
     if(message.guild&&!message.author?.bot)await require('./platform-core').observed(message.guild.id,'message',message.id);
     await require('./platform-tickets').capture(message);
-    if(message.guild&&!message.author?.bot&&String(message.channel?.topic||'').startsWith('nexabot-ticket|')){
+    if(message.guild&&!message.author?.bot&&String(message.channel?.topic||'').startsWith('nexabot-ticket|') &&
+        (message.attachments?.size || !require('./conversation-filter').isAcknowledgement(message.content))){
       await require('./next-ticket-autopilot').enqueue(message.guild.id,message.id,client);
     }
   });
@@ -18850,8 +18904,10 @@ function registerEvents(client) {
   listen(Events.MessageCreate, handleMessageXp);
   listen(Events.MessageCreate, handleAfkMessage);
   listen(Events.MessageCreate, handleAutoResponse);
-  listen(Events.MessageCreate, handleAiMessage);
-  listen(Events.MessageCreate, message => require('./music').handleMusicMessage(message));
+  listen(Events.MessageCreate, async message => {
+    // When the AI room is also a music room, send only one result.
+    if (!await require('./music').handleMusicMessage(message)) await handleAiMessage(message);
+  });
   listen(Events.MessageCreate, handleCustomCommand);
   listen(Events.MessageCreate, (message) => captureDiscordSupportReply(message).catch(() => null));
   listen(Events.MessageCreate, (message) => captureTicketFirstResponse(message).catch(() => null));
@@ -29484,8 +29540,10 @@ function isLink(text) {
 
 // Strip only explicit requests. Never use a guessed title or forward chat
 // containing secrets, account mentions, e-mail addresses or credential links.
+const REQUEST_PREFIX = /^(?:(?:please|k[eé]rlek|l[eé]gyszi|l[eé]cci)[ ,]+)?(?:play|search for|put on|tedd be|rakd be|j[aá]tszd le|ind[ií]tsd el|keress r[aá])\s+(?:(?:az?|the|l[eé]cci|l[eé]gyszi)\s+)?/iu;
+function explicitRequest(text) { return REQUEST_PREFIX.test(text); }
 function localTitle(value) {
-  return value.replace(/^(?:(?:please|k[eé]rlek|l[eé]gyszi|l[eé]cci)[ ,]+)?(?:play|search for|put on|tedd be|rakd be|j[aá]tszd le|ind[ií]tsd el|keress r[aá])\s+(?:(?:az?|the|l[eé]cci|l[eé]gyszi)\s+)?/iu,'')
+  return value.replace(REQUEST_PREFIX,'')
     .replace(/\s+(?:please|l[eé]gyszi|l[eé]cci)[!.?]*$/iu,'').trim();
 }
 
@@ -29627,7 +29685,7 @@ function claim(id, guildId, userId) {
   return entry;
 }
 
-module.exports = { find, offer, claim, isLink };
+module.exports = { find, offer, claim, isLink, explicitRequest };
 
 },
 "src/music-companion.js": function(module, exports, require) {
@@ -30988,7 +31046,7 @@ async function render(guild, session, { readOnly = false } = {}) {
     alternatives: t('A linkhez nincs beállított hang. Válassz az Audius találatai közül.', 'No audio is configured for this link. Choose an Audius result.'),
     searching: t('Zeneszámok keresése…', 'Searching for tracks…'), play: t('Lejátszás', 'Play'),
     added: t('A számot hozzáadtam a lejátszáshoz.', 'Track added to playback.'),
-    saved: t('Művelet végrehajtva.', 'Action completed.'), failure: t('A művelet nem sikerült.', 'The action failed.'),
+    saved: t('Beállítások mentve.', 'Settings saved.'), failure: t('A művelet nem sikerült.', 'The action failed.'),
     disconnected: t('A kapcsolat szünetel. A felület újrapróbálja.', 'The connection is interrupted. The page will retry.'),
     forbidden: t('A felület használatához jelentkezz be újra vagy ellenőrizd a jogosultságod.', 'Sign in again or check your permission to use this page.'),
     pause: t('Szünet', 'Pause'), resume: t('Folytatás', 'Resume')
@@ -31081,6 +31139,8 @@ const {
 } = require('discord.js');
 const { localeFor } = require('./i18n');
 const music = require('./music-player');
+const { explicitRequest } = require('./music-search');
+const { isAcknowledgement } = require('./conversation-filter');
 
 const PREFIX = 'nexa_music:';
 const MARKER = 'NEXA MUSIC';
@@ -31289,19 +31349,21 @@ function queueEmbed(snapshot, t) {
     .setDescription(now + (lines.join('\n') || t('A várólista üres.', 'The queue is empty.')));
 }
 
+// Public panels must never reveal the title, queue or ID of a restricted voice room.
+function visibleOnPanel(guild, item) {
+  if (!guild || !item.channelId) return true;
+  const ch=guild.channels.cache.get(item.channelId);
+  const everyone=guild.roles?.everyone;
+  const access=[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.Connect];
+  return ch?.guildId===guild.id && everyone && !ch.nsfw && !ch.parent?.nsfw &&
+    ch.permissionsFor(everyone)?.has(access) && !ch.permissionOverwrites?.cache?.some(entry=>entry.deny.any(access));
+}
+
 function musicPanel(guild, language = 'hu', state = {}) {
   const t = translate(language);
   const active = guild ? music.activeRooms(guild.id) : [];
   const rooms = active.length ? active : [state];
-  // Public panels must never reveal the title, queue or ID of a restricted voice room.
-  const visible = rooms.filter(item=>{
-    if (!guild || !item.channelId) return true;
-    const ch=guild.channels.cache.get(item.channelId);
-    const everyone=guild.roles?.everyone;
-    const access=[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.Connect];
-    return ch?.guildId===guild.id && everyone && !ch.nsfw && !ch.parent?.nsfw &&
-      ch.permissionsFor(everyone)?.has(access) && !ch.permissionOverwrites?.cache?.some(entry=>entry.deny.any(access));
-  });
+  const visible = rooms.filter(item => visibleOnPanel(guild, item));
   const paused = rooms.every(room => room.status === 'paused');
   const current = rooms.some(room => room.current);
   const queued = rooms.some(room => room.queue?.length);
@@ -31642,14 +31704,19 @@ async function handleMusicMessage(message) {
   if (!panel || panel.message.channelId !== message.channelId || /^nexabot-(?:ticket|web-support)\|/i.test(message.channel?.topic || '')) return;
   const text = message.content?.trim();
   if (!text || text.length < 2 || text.length > 200 || /^[!/.#?]/.test(text) || /[\r\n]|<@|@everyone|@here|https?:\/\//i.test(text)) return;
+  const requested = explicitRequest(text);
+  if (!requested && (message.reference?.messageId || isAcknowledgement(text))) return;
+  let result;
   try {
-    const result = await searchReply(guild, author.id, text, panel.language, { plainMessage: true });
-    if (result) await message.reply({ ...result, allowedMentions: { parse: [], repliedUser: false } });
+    result = await searchReply(guild, author.id, text, panel.language, { plainMessage: true });
   } catch (error) {
-    if (error.status === 404 || error.userSafe && error.status === 503) {
-      await message.reply({ ...replyPayload(errorMessage(error, translate(panel.language))), allowedMentions: { parse: [], repliedUser: false } });
-    }
+    // Don't post "no results" for an ordinary conversation in the music room.
+    if (!requested) return;
+    result = replyPayload(errorMessage(error, translate(panel.language)));
   }
+  if (!result) return;
+  await message.reply({ ...result, allowedMentions: { parse: [], repliedUser: false } });
+  return true;
 }
 
 async function handleMusicCommand(interaction) {
@@ -31747,7 +31814,10 @@ async function handleMusicComponent(interaction) {
     await interaction.showModal(legacyModal(modern ? 'search' : name, language, t));
     return true;
   }
-  await interaction.deferReply({ flags: EPHEMERAL });
+  const quiet = modern && interaction.isButton() && !['v2_queue','v2_nowplaying'].includes(name)
+    && panelBindings.get(interaction.guildId)?.message.id === interaction.message.id;
+  if (quiet) await interaction.deferUpdate();
+  else await interaction.deferReply({ flags: EPHEMERAL });
   let output;
   try {
     if (interaction.isStringSelectMenu() && name === 'pick') {
@@ -31777,7 +31847,13 @@ async function handleMusicComponent(interaction) {
       else await checkPolicy(interaction, command);
       const input = volumeChange ? { delta:volumeChange } : {};
       const state = await music.act(interaction.guild, interaction.user.id, volumeChange ? 'volume' : action, input);
-      output = actionReply(volumeChange ? 'volume' : action, state, t);
+      // The active panel refreshes through music.onChange. Restricted rooms
+      // still need private feedback because their state is never published.
+      if (quiet && state.status !== 'error' && visibleOnPanel(interaction.guild, state)
+          && panelBindings.get(interaction.guildId)?.message.id === interaction.message.id) return true;
+      output = state.status === 'error' && !['queue','nowplaying'].includes(action)
+        ? replyPayload(t('A hangforrás nem indult el.', 'The audio source could not start.'))
+        : actionReply(volumeChange ? 'volume' : action, state, t);
       if (modern) {
         await restoreGuildPanel(interaction.guild, interaction.message)
           .catch(error => console.warn('NEXA MUSIC panel restore failed:', error.message));
@@ -31789,7 +31865,8 @@ async function handleMusicComponent(interaction) {
     output = await linkAlternatives(interaction,error,language,t,selectedVoice(interaction));
   }
   if (modern && interaction.isButton()) addPanelShortcut(interaction, output, t);
-  await interaction.editReply(output);
+  if (quiet) await interaction.followUp({ ...output, flags: EPHEMERAL });
+  else await interaction.editReply(output);
   return true;
 }
 
@@ -36439,6 +36516,8 @@ async function sendLog(guild, embed) {
 
 async function ephemeralError(interaction, message) {
   const payload = { ...require('./next-design').feedback('❌ '+message,interaction.guildId), flags: 64 };
+  // After deferUpdate(), editReply would replace the shared control panel.
+  if (interaction.deferred && interaction.ephemeral === null) return interaction.followUp(payload);
   if (interaction.deferred && !interaction.replied) return interaction.editReply(payload);
   if (interaction.replied) return interaction.followUp(payload);
   return interaction.reply(payload);
@@ -36887,6 +36966,7 @@ const { randomUUID } = require('node:crypto');
 const { SUPPORT_GUILD_ID } = require('./constants');
 const { query } = require('./platform-core');
 const autopilot = require('./next-ticket-autopilot');
+const { isAcknowledgement, ticketTurns } = require('./conversation-filter');
 const { recordError } = require('./telemetry');
 
 const CATEGORIES = { technical: 'support', bug: 'support', other: 'other' };
@@ -36936,14 +37016,27 @@ async function tick(client) {
     const latest = rows.at(-1);
     if (latest?.assistant) return;
     if (!latest || !offered(claim.category, claim.priority)) return;
-    if (String(claim.ai_processed_id) === '0') {
-      latest.lookupContent=latest.content;
-      latest.content=claim.subject+'\n'+latest.content;
+    const opening = String(claim.ai_processed_id) === '0';
+    const turns = ticketTurns(rows, claim.ai_processed_id);
+    if (opening) {
+      // A descriptive subject still needs a response even if the body is "Thanks".
+      if (!turns.length && claim.subject && !isAcknowledgement(claim.subject)) {
+        turns.push({ ...latest, content:claim.subject });
+      } else if (turns.length) {
+        const question=turns.at(-1);
+        question.lookupContent=question.content;
+        question.content=claim.subject+'\n'+question.content;
+      }
+    }
+    if (!turns.length) {
+      await query(`UPDATE nexabot_web_support_tickets SET ai_processed_id=$3,ai_retry_at=NULL,ai_retry_attempts=0
+        WHERE id=$1 AND ai_lease_token=$2 AND ${ACTIVE} AND priority<>'urgent'`, [claim.id,token,latest.id]);
+      return;
     }
     const guild=client?.guilds?.cache.get(claim.form_data?.serverId || SUPPORT_GUILD_ID);
     let decision;
     try {
-      decision = await autopilot.answerQuestion(SUPPORT_GUILD_ID,CATEGORIES[claim.category],rows,{guild,userId:claim.user_id});
+      decision = await autopilot.answerQuestion(SUPPORT_GUILD_ID,CATEGORIES[claim.category],turns,{guild,userId:claim.user_id});
     } catch (error) {
       await recordError(error, {command:'web_ticket_ai_provider'}).catch(() => null);
       decision = autopilot.providerDecision(error,claim.ai_retry_attempts);
@@ -38459,6 +38552,7 @@ const announcements=require('./ticket-announcements');
 const rules=require('./ticket-rules');
 const learning=require('./server-learning');
 const local=require('./local-assistant');
+const {isAcknowledgement,ticketTurns}=require('./conversation-filter');
 const {memberOf,guildContext}=require('./ai-discord-context');
 
 const PREFIX = 'ticket-ai:';
@@ -38560,8 +38654,8 @@ async function announceOpen(channel, ticket, staffIds, { web = false, started = 
 async function handle(interaction) {
   const id = String(interaction.customId || '');
   if (!id.startsWith(PREFIX)) return false;
-  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-  const reply = text => interaction.editReply(text);
+  await interaction.deferUpdate();
+  const reply = content => interaction.followUp({content,flags:MessageFlags.Ephemeral,allowedMentions:{parse:[]}});
   const guildId = interaction.guildId;
   const ticket = (await core.query('SELECT * FROM nexabot_tickets WHERE guild_id=$1 AND channel_id=$2', [guildId, interaction.channelId])).rows[0];
   if (!ticket || ticket.owner_id !== interaction.user.id) {
@@ -38573,12 +38667,12 @@ async function handle(interaction) {
     const started=await start(guildId,ticket,openingConsent);
     if(started) {
       const hasQuestion=openingConsent&&String(ticket.form_data?.content||'').trim().length>=5;
-      await channelNotice(interaction,hasQuestion
+      const posted=await channelNotice(interaction,hasQuestion
         ? 'A NEXA feldolgozza a nyitáskor megadott kérdésedet.'
         : 'Szia! A NEXA vagyok. Miben segíthetek?',true);
       if (hasQuestion) wake(interaction.client);
-    }
-    await reply(started?'Az AI bekapcsolva.':'Ehhez a tickethez már választottál ügyintézést, vagy az AI nem elérhető.');
+      if (!posted) await reply('Az AI bekapcsolva, de az értesítés nem jelent meg a ticketben.');
+    } else await reply('Ehhez a tickethez már választottál ügyintézést, vagy az AI nem elérhető.');
     return true;
   }
   if (id === PREFIX+'stop') {
@@ -38589,24 +38683,25 @@ async function handle(interaction) {
       await core.audit('autopilot_handoff', {guildId,actorId:ticket.owner_id,targetId:String(ticket.id),metadata:{reason:'requested'}});
       const {ping}=staffMentions(interaction.channel,ticket.agent_role_ids||[]);
       const notice='A ticket nyitója emberi ügyintézőt kért.';
-      await channelNotice(interaction,[notice,...ping.map(id=>'<@&'+id+'>')].join(' '),false,ping);
-    }
-    await reply('Emberi ügyintézést kértél.');
+      const posted=await channelNotice(interaction,[notice,...ping.map(id=>'<@&'+id+'>')].join(' '),false,ping);
+      if (!posted) await reply('A kérelmet mentettem, de az ügyintézők értesítése nem sikerült.');
+    } else await reply('Az AI már nem kezeli ezt a ticketet.');
     return true;
   }
-  if (id === PREFIX+'resolved') {
-    await reply('Visszajelzést nem kell adnod. Az Emberi ügyintéző gombbal kérhetsz további segítséget.');
-    return true;
-  }
+  if (id === PREFIX+'resolved') return true;
   await reply('Itt jelenleg az emberi ügyintézés elérhető.');
   return true;
 }
 
 async function channelNotice(interaction, content, stop = false, roles = []) {
-  await interaction.channel.send({ content, allowedMentions: { parse: [], roles },
-    components: stop ? [row(true)] : [],
-    nonce: interaction.id, enforceNonce: true }).catch(error =>
-    require('./telemetry').recordError(error, { guildId: interaction.guildId, command: 'ticket_ai_notice' }));
+  try {
+    await interaction.channel.send({ content, allowedMentions: { parse: [], roles },
+      components: stop ? [row(true)] : [], nonce: interaction.id, enforceNonce: true });
+    return true;
+  } catch (error) {
+    await require('./telemetry').recordError(error, { guildId: interaction.guildId, command: 'ticket_ai_notice' });
+    return false;
+  }
 }
 
 async function reviewState(guildId,ticketId) {
@@ -38688,8 +38783,10 @@ async function choose(guild, task) {
   if (!rows.length) return clarification();
   const afterReply=rows.findIndex(row=>String(row.id)===String(task.last_answered_id));
   if (task.last_reply) rows.splice(afterReply+1,0,{assistant:true,content:task.last_reply});
-  if (opening) rows.unshift({content:opening});
-  return answerQuestion(guild.id,task.category,rows,{guild,userId:task.owner_id});
+  const turns=ticketTurns(rows,task.last_answered_id);
+  if (!turns.length) return {silent:true};
+  if (opening && !isAcknowledgement(opening)) turns.unshift({content:opening});
+  return answerQuestion(guild.id,task.category,turns,{guild,userId:task.owner_id});
 }
 
 function safeAnswer(value) {
@@ -38744,13 +38841,11 @@ function quoted(value) {
 async function answerQuestion(guildId,category,rows,{guild=null,userId=null}={}) {
   if (!rows.length) return clarification();
   const latest=rows.at(-1).content;
+  if (isAcknowledgement(latest)) return {silent:true};
   if (restricted(latest)) return {language:'hu',reason:'sensitive_or_human'};
   const question=redact(latest,3000).trim();
   if (!question || question==='[redacted]') return clarification();
   const lookupQuestion=redact(rows.at(-1).lookupContent ?? question,3000).trim();
-  if (/^(?:köszi|köszönöm|köszönjük)(?: szépen)?[!. ]*$/iu.test(lookupQuestion)) {
-    return {language:'hu',answer:'Szívesen! Ha van még kérdésed, írd meg itt.'};
-  }
   const history=rows.slice(0,-1).filter(item=>!restricted(item.content));
   const messages=history.map(item=>({speaker:item.assistant?'assistant':'requester',text:redact(item.content)}));
   const continuation=history.length && (lookupQuestion.split(/\s+/).length<=3 || /^(?:és|akkor|ahhoz|ehhez|ott|ezzel)\b/iu.test(lookupQuestion));
@@ -38877,6 +38972,10 @@ async function run(client, claim) {
   } catch (error) {
     await require('./telemetry').recordError(error, { guildId: guild.id, command: 'ticket_ai_provider' });
     decision = providerDecision(error,task.retry_attempts);
+  }
+  if (decision.silent) {
+    // settle only clears the claimed ID, preserving a newer pending question.
+    return settle(claim,'active','acknowledged',task.opening_pending?null:task.pending_id,task.opening_pending);
   }
   if (decision.notice) decision = await publicChannelAnswer(guild,task).catch(() => null) || decision;
   let channel;
@@ -41782,8 +41881,46 @@ function embed(title,description,color=0x7d70ff,guildId=null){const s=get(guildI
 function card(title,description,rows=[],{guildId=null,color=null,footer=null,image=null,thumbnail=null}={}){const s=get(guildId),container=new d.ContainerBuilder().setAccentColor(color||parseInt(s.accent.slice(1),16));const heading=clean((s.icon?s.icon+' ':'')+(s.header||'NEXA'),100)+'\n## '+clean(title,160);container.addTextDisplayComponents(new d.TextDisplayBuilder().setContent(heading));container.addSeparatorComponents(new d.SeparatorBuilder().setDivider(true));const content=new d.TextDisplayBuilder().setContent(String(description||'—').slice(0,3000));if(thumbnail)container.addSectionComponents(new d.SectionBuilder().addTextDisplayComponents(content).setThumbnailAccessory(new d.ThumbnailBuilder().setURL(thumbnail)));else container.addTextDisplayComponents(content);if(image)container.addMediaGalleryComponents(new d.MediaGalleryBuilder().addItems(new d.MediaGalleryItemBuilder().setURL(image)));for(const row of rows.slice(0,5))container.addActionRowComponents(row);container.addSeparatorComponents(new d.SeparatorBuilder().setDivider(true));container.addTextDisplayComponents(new d.TextDisplayBuilder().setContent('-# '+clean(footer||s.footer||DEFAULT.footer,160)));return{flags:d.MessageFlags.IsComponentsV2,components:[container],allowedMentions:{parse:[]}};}
 function legacyV2(payload,guildId=null){const embeds=(payload.embeds||[]).map(e=>e.toJSON?e.toJSON():e);const title=embeds[0]?.title||'NEXA';const text=[payload.content,...embeds.map(e=>[e.description,...(e.fields||[]).map(f=>'**'+f.name+'**\n'+f.value)].filter(Boolean).join('\n\n'))].filter(Boolean).join('\n\n');const body=card(title,text,payload.components||[],{guildId,color:embeds[0]?.color,image:embeds[0]?.image?.url,thumbnail:embeds[0]?.thumbnail?.url});if(payload.flags)body.flags|=Number(payload.flags);return body;}
 function prepareEdit(message,payload,guildId=null){const isV2=Boolean(Number(message?.flags?.bitfield||message?.flags||0)&d.MessageFlags.IsComponentsV2),nextV2=Boolean(Number(payload.flags?.bitfield||payload.flags||0)&d.MessageFlags.IsComponentsV2);if(nextV2)return{...payload,content:null,embeds:[]};if(isV2)return{...legacyV2(payload,guildId),content:null,embeds:[]};return payload;}
-function feedback(message,guildId=null){const text=String(message||'').trim(),error=/^(?:❌|⛔|🔒)|(?:Váratlan hiba|Unexpected error)/i.test(text),warning=/^(?:⚠|⚠️)/.test(text),success=/^(?:✅|✓)/.test(text);const s=get(guildId),hu=s.language==='hu',title=error?(hu?'A művelet nem hajtható végre':'Action unavailable'):warning?(hu?'Ellenőrzés szükséges':'Review needed'):success?(hu?'Sikeres művelet':'Action completed'):(hu?'Műveleti visszajelzés':'Operation result');const safe=/(?:postgres(?:ql)?:\/\/|Bearer\s+\S+|(?:sk-|whsec_)[\w-]{12,}|stack trace)/i.test(text)?(hu?'A kérés nem fejezhető be. A részletek a védett hibanaplóban találhatók.':'The request could not be completed. Details are in the protected error log.'):clean(text,3800);return{embeds:[embed(title,safe,error?0xe56a7b:warning?0xf0aa53:success?0x45c9a4:parseInt(s.accent.slice(1),16),guildId)],allowedMentions:{parse:[]}};}
-function install(i){if(i.nexaDesignInstalled)return;i.nexaDesignInstalled=true;for(const key of ['reply','editReply','followUp','update'])if(typeof i[key]==='function'){const original=i[key].bind(i);i[key]=async payload=>{if(typeof payload==='string')payload=feedback(payload,i.guildId);else if(payload?.content&&!payload.embeds?.length&&!payload.files?.length&&!(Number(payload.flags||0)&d.MessageFlags.IsComponentsV2)){const {content,embeds,...rest}=payload;payload={...feedback(content,i.guildId),...rest};}if(key==='update')payload=prepareEdit(i.message,payload,i.guildId);return original(payload);};}}
+function feedback(message,guildId=null,compact=false) {
+  const text=String(message||'').trim();
+  const error=/^(?:❌|⛔|🔒)|(?:Váratlan hiba|Unexpected error)/i.test(text);
+  const warning=/^⚠/.test(text),success=/^(?:✅|✓)/.test(text);
+  const sensitive=/(?:postgres(?:ql)?:\/\/|Bearer\s+\S+|(?:sk-|whsec_)[\w-]{12,}|stack trace)/i.test(text);
+  const allowedMentions={parse:[]};
+  if (compact && !error && !warning && !sensitive && text && text.length<=240 && !/[\r\n]|https?:\/\//i.test(text)) {
+    return {content:text,allowedMentions};
+  }
+  const s=get(guildId),hu=s.language==='hu';
+  const title=error?(hu?'A művelet nem hajtható végre':'Action unavailable')
+    :warning?(hu?'Ellenőrzés szükséges':'Review needed')
+    :success?(hu?'Sikeres művelet':'Action completed'):(hu?'Műveleti visszajelzés':'Operation result');
+  const safe=sensitive?(hu?'A kérés nem fejezhető be. A részletek a védett hibanaplóban találhatók.'
+    :'The request could not be completed. Details are in the protected error log.'):clean(text,3800);
+  return {embeds:[embed(title,safe,error?0xe56a7b:warning?0xf0aa53:success?0x45c9a4:parseInt(s.accent.slice(1),16),guildId)],allowedMentions};
+}
+function install(i) {
+  if (i.nexaDesignInstalled) return;
+  i.nexaDesignInstalled=true;
+  for (const key of ['reply','editReply','followUp','update']) {
+    if (typeof i[key]!=='function') continue;
+    const original=i[key].bind(i);
+    i[key]=async payload=>{
+      if (typeof payload==='string') payload={content:payload};
+      const flags=Number(payload?.flags?.bitfield??payload?.flags??0);
+      if (payload?.content && !payload.embeds?.length && !payload.files?.length && !(flags&d.MessageFlags.IsComponentsV2)) {
+        const {content,embeds,...rest}=payload;
+        const ephemeral=key==='editReply'?i.ephemeral:(flags&d.MessageFlags.Ephemeral);
+        const mentions=rest.allowedMentions;
+        const compact=ephemeral && key!=='update' && !embeds && !rest.components &&
+          !mentions?.users?.length && !mentions?.roles?.length && !mentions?.parse?.length;
+        payload={...feedback(content,i.guildId,compact),...rest};
+        if (key==='editReply' && payload.content) payload.embeds=[];
+      }
+      if (key==='update') payload=prepareEdit(i.message,payload,i.guildId);
+      return original(payload);
+    };
+  }
+}
 function moderation(guild,actor,target,action,reason,caseId){const hu=get(guild.id).language==='hu';return embed('NEXA MODERATION',hu?'Rögzített moderációs intézkedés.':'Recorded moderation action.',parseInt(get(guild.id).moderationColor.slice(1),16),guild.id).addFields({name:hu?'Művelet':'Action',value:clean(action,200),inline:true},{name:hu?'Ügyazonosító':'Case ID',value:'NX-'+String(caseId).slice(0,30),inline:true},{name:hu?'Érintett':'Member',value:String(target.id||target),inline:true},{name:hu?'Végrehajtó':'Moderator',value:String(actor.id||actor),inline:true},{name:hu?'Indok':'Reason',value:String(reason||'—').slice(0,1000)});}
 const COMPACT_TICKET_GUILD='1461695326409719966';
 async function ticketRequester(guild,ownerId){

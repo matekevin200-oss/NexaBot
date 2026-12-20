@@ -72,7 +72,16 @@ test('web support AI keeps the conversation private, replies to its question, an
   assert.equal(calls.mock.callCount(),1);
   const first = (await db.query("SELECT content FROM nexabot_web_support_messages WHERE author_id='nexa-ai'")).rows;
   assert.deepEqual(first,[{content:'Which input is selected in Voice & Video settings?'}]);
-  await db.exec("INSERT INTO nexabot_web_support_messages(ticket_id,author_id,source,content) VALUES (1,'requester','web','The laptop microphone is selected.')");
+  await db.exec("INSERT INTO nexabot_web_support_messages(ticket_id,author_id,source,content) VALUES (1,'requester','web','Thank you! 🙏')");
+  await ai.tick();
+  await ai.tick();
+  assert.equal(calls.mock.callCount(),1);
+  assert.deepEqual((await db.query(`SELECT ai_state,ai_responses,ai_lease_token,
+    ai_processed_id=(SELECT MAX(id) FROM nexabot_web_support_messages) AS processed
+    FROM nexabot_web_support_tickets WHERE id=1`)).rows[0],
+    {ai_state:'active',ai_responses:1,ai_lease_token:null,processed:true});
+  await db.exec(`INSERT INTO nexabot_web_support_messages(ticket_id,author_id,source,content) VALUES
+    (1,'requester','web','The laptop microphone is selected.'),(1,'requester','web','OK')`);
   await ai.tick();
   assert.deepEqual((await db.query("SELECT ai_retry_attempts,ai_retry_at>NOW() AS waiting FROM nexabot_web_support_tickets WHERE id=1")).rows[0],
     {ai_retry_attempts:1,waiting:true});
