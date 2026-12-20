@@ -266,6 +266,9 @@ async function handleTicketOperations(interaction, createTicket) {
     const current=saved.rows[0];
     const warnings=[];
     try{const sync=await syncGenericTicket(interaction.channel,current);if(sync.warning)warnings.push(sync.warning);}catch(error){await query("UPDATE nexabot_tickets SET discord_state='failed' WHERE id=$1",[current.id]);warnings.push('A Discord-szinkron javításra vár: '+error.message);}
+    if (staff && id==='ticket_close_submit' && current.status==='closed') {
+      require('./ticket-learning').schedule(interaction.guild,current,interaction.user.id);
+    }
     if(policy.transcriptOnClose&&current.status==='closed'&&id==='ticket_close_submit'){
       try{await saveTranscript(interaction.channel);}catch(error){warnings.push('A ticket lezárult, de az előzmény adatbázisba mentése nem sikerült.');}
     }

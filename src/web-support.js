@@ -257,6 +257,9 @@ async function manageWebTicket(client, ticketId, actor, action, value = '', opti
     WHERE id=$${count+1} AND revision=$${count+2} RETURNING *`,values);
   if (!result.rowCount) throw new Error('Más ügyintéző időközben módosította a ticketet. Frissítsd az állapotot.');
   const updated=result.rows[0];
+  if (action==='status' && value==='closed' && ticket.status!=='closed') {
+    require('./ticket-learning').schedule(client.guilds.cache.get(SUPPORT_GUILD_ID),updated,actor.id,true);
+  }
   await query(`INSERT INTO nexabot_web_support_messages(ticket_id,author_id,author_name,source,content) VALUES($1,$2,$3,'system',$4)`,[ticketId,actor.id,'NEXA Support',eventText]);
   await query(`INSERT INTO nexabot_web_notifications(user_id,type,title,body,link) VALUES($1,'support',$2,$3,$4)`,[ticket.user_id,`Support #${ticketId}`,eventText.slice(0,300),`/support/${ticketId}`]);
   await recordAudit('support_ticket_'+action,{actorId:actor.id,targetId:String(ticketId),metadata:{status:updated.status}});

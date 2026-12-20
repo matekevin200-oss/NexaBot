@@ -18,6 +18,14 @@ A szolgáltatások működéséhez a bot az alábbi adatokat kezelheti:
 
 A bot jelszót, bankkártyaadatot vagy Discord bejelentkezési jelszót nem kér és nem tárol. A privát AI-beszélgetések tartalmát az Owner Center nem jeleníti meg. A személyes AI-memória csak külön felhasználói engedéllyel kapcsolható be.
 
+### Szerverenkénti tudás és jóváhagyás
+
+A ticketmodult használó szervereken a NEXA a szerver nevéből, leírásából és nyilvános csatornáinak adataiból helyben állapítja meg a témát. Témacímkéket vagy a szerver kezelője által megadott leírást tárol. A hivatalos közleményeket és szabályokat szerverenként indexeli. A hivatkozott forrás szövegét és elérhetőségét válaszadáskor ellenőrzi.
+
+Lezárt segítségkéréseknél a bot helyben felismerhet ismert problémákat és megoldásokat. A tulajdonosnak küldött javaslat kizárólag előre megírt szövegekből állhat. A javaslathoz a szerver, a tulajdonos, az ügy és a jóváhagyó üzenet azonosítóját, az ügy verzióját és a döntés állapotát tárolja. A jóváhagyás hét nap után lejár, a javaslat adatait a következő takarítás törli. A már elküldött Discord-üzenet a privát beszélgetésben maradhat. Csak a jóváhagyott válasz válik az adott szerver tudásbázisának részévé. A szerver kezelője a webes felületen visszavonhatja a bejegyzést.
+
+A nyilvános AI-válaszokhoz személyes emlékeket és privát beszélgetési előzményeket nem használunk. A zenekereső a cím értelmezéséhez a Geminit, a felvételek kereséséhez az Audiust használhatja. E szolgáltatásoknak ne küldj személyes vagy titkos adatokat.
+
 ## 2. Az adatkezelés célja
 
 Az adatokat kizárólag a kért botfunkciók biztosítására, a szerverbeállítások megőrzésére, visszaélések megelőzésére, hibakeresésre, biztonságra és használati statisztikák készítésére használjuk.

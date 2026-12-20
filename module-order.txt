@@ -116,6 +116,9 @@ src/next-autopilot.js
 src/next-ticket-autopilot.js
 src/ticket-announcements.js
 src/ticket-rules.js
+src/local-assistant.js
+src/server-learning.js
+src/ticket-learning.js
 src/next-autopilot-web.js
 src/next-genesis.js
 src/next-godmode.js

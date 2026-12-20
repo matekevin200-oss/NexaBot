@@ -7,7 +7,8 @@ function selectedProvider() {
   if (selector === 'gemini' || selector === 'auto' && process.env.GEMINI_API_KEY?.trim()) {
     return process.env.GEMINI_API_KEY?.trim() ? 'gemini' : null;
   }
-  if (selector === 'openai' || selector === 'auto') {
+  // A separate OpenAI key used by other modules is not consent for ticket fallback.
+  if (selector === 'openai') {
     return process.env.OPENAI_API_KEY?.trim() ? 'openai' : null;
   }
   return null;
@@ -29,6 +30,7 @@ async function requestTicketPlan(options) {
   const { prompt,context,schema,instructions,maxOutputTokens=1800 }=options;
   const {text:output}=await generateGemini({
     model,instructions,maxOutputTokens,schema,
+    ...(options.name==='nexa_ticket_auto'?{timeoutMs:18000,fastFallback:true}:{}),
     contents:[{role:'user',parts:[{text:JSON.stringify({prompt,context})}]}]
   });
   try { return JSON.parse(output); }

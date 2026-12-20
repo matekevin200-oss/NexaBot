@@ -22,6 +22,8 @@ test('Autopilot limits context, scopes draft access, and uses approved active kn
   t.after(() => db.close());
   process.env.NEXA_AUTOPILOT_GUILDS = guildId;
   process.env.OPENAI_API_KEY = 'test-fixture';
+  process.env.NEXA_TICKET_AI_PROVIDER='openai';
+  t.after(()=>delete process.env.NEXA_TICKET_AI_PROVIDER);
   process.env.BOT_OWNER_ID = owner;
   t.mock.method(config, 'moduleEnabled', () => true);
   t.mock.method(config, 'isAiAllowedUser', () => true);
@@ -293,6 +295,7 @@ test('Autopilot limits context, scopes draft access, and uses approved active kn
   assert.match(edited.components[0].toJSON().components[0].content,/NX-92/);
   assert.match(edited.components[0].toJSON().components[0].content,/Mit lehet a szerveren csinálni/);
 
+  delete process.env.NEXA_TICKET_AI_PROVIDER;
   process.env.GEMINI_API_KEY='gemini-test-fixture';
   t.after(() => delete process.env.GEMINI_API_KEY);
   const provider=require('../src/ticket-ai-provider');

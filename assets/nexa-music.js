@@ -61,8 +61,26 @@ for (const root of document.querySelectorAll('[data-music-root]')) {
     drawArtwork(null);
   }
 
+  const timeline=find('timeline'), progress=find('progress');
+  let sampleAt=performance.now(), elapsed=progress?.value||0;
+  function paintTime() {
+    if (document.hidden || !timeline || timeline.hidden) return;
+    const running=playing.dataset.status==='playing';
+    const current=Math.min(progress.max,elapsed+(running?Math.min(15000,performance.now()-sampleAt):0));
+    progress.value=current;
+    setText('elapsed', current<1000?'0:00':displayLength(current));
+  }
+  let clock=setInterval(paintTime,1000);
   function apply(view, { editedVolume = false, editedLoop = false } = {}) {
     playing.dataset.status = view.status;
+    if (timeline && progress) {
+      timeline.hidden=!(view.current?.durationMs>0);
+      progress.max=view.current?.durationMs||1;
+      elapsed=view.elapsedMs||0;
+      sampleAt=performance.now();
+      setText('total',displayLength(progress.max));
+      paintTime();
+    }
     setText('state', labels.states[view.status] || labels.states.idle);
     setText('title', view.current?.title || labels.empty);
     setText('artist', view.current?.artist || '');
@@ -223,13 +241,13 @@ for (const root of document.querySelectorAll('[data-music-root]')) {
       const result = await response.json();
       if (!response.ok || result?.ok === false || !result?.player) throw new Error(errorMessage(result));
       apply(result.player, { editedVolume: action === 'volume', editedLoop: action === 'loop' });
-      if (action === 'search') showResults(result.results);
-      if (action === 'play') {
+      if (result.results) showResults(result.results);
+      if (action === 'play' && !result.results) {
         search.value = '';
         showResults();
       }
       feedback.dataset.kind = 'success';
-      feedback.textContent = action === 'search' ? '' : action === 'play' ? labels.added : result.message || labels.saved;
+      feedback.textContent = action === 'search' ? '' : action === 'play' ? (result.results ? labels.alternatives : labels.added) : result.message || labels.saved;
       failures = 0;
       syncStatus.textContent = '';
     } catch (error) {
@@ -250,10 +268,11 @@ for (const root of document.querySelectorAll('[data-music-root]')) {
     else schedule(0);
   });
   window.addEventListener('pagehide', () => {
+    clearInterval(clock);
     clearTimeout(timer);
     request?.abort();
   });
-  window.addEventListener('pageshow', event => { if (event.persisted) schedule(0); });
+  window.addEventListener('pageshow', event => { if (event.persisted) {clock=setInterval(paintTime,1000);schedule(0);} });
   schedule();
 }
 })();
