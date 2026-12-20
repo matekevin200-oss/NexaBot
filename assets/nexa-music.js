@@ -247,7 +247,8 @@ for (const root of document.querySelectorAll('[data-music-root]')) {
         showResults();
       }
       feedback.dataset.kind = 'success';
-      feedback.textContent = action === 'search' ? '' : action === 'play' ? (result.results ? labels.alternatives : labels.added) : result.message || labels.saved;
+      feedback.textContent = action === 'play' ? (result.results ? labels.alternatives : labels.added)
+        : ['settings', '247'].includes(action) ? result.message || labels.saved : '';
       failures = 0;
       syncStatus.textContent = '';
     } catch (error) {

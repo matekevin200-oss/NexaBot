@@ -277,3 +277,26 @@ test('Starboard only mirrors public messages once, keeps mentions silent and rem
   await removeStarCopy(message);
   assert.equal(deleted,1);
 });
+
+test('Short private replies stay compact and a failed panel action never overwrites the shared message',async()=>{
+  const flags=MessageFlags.Ephemeral;
+  const i={guildId:id(),reply:async payload=>payload,followUp:async payload=>payload,editReply:async payload=>payload};
+  require('../src/next-design').install(i);
+  const confirmation=await i.reply({content:'✅ Mentve.',flags});
+  assert.equal(confirmation.content,'✅ Mentve.');
+  assert.equal(confirmation.flags,flags);
+  assert.deepEqual(confirmation.allowedMentions,{parse:[]});
+  assert.equal(confirmation.embeds,undefined);
+  i.ephemeral=true;
+  const saved=await i.editReply('Kész.');
+  assert.equal(saved.content,'Kész.');
+  assert.deepEqual(saved.embeds,[]);
+  assert.equal((await i.editReply('⚠️ Ellenőrizd a jogosultságokat.')).embeds.length,1);
+  assert.doesNotMatch(JSON.stringify(await i.editReply('Bearer test-secret')),/test-secret/);
+  i.ephemeral=null;
+  i.deferred=true;
+  i.editReply=()=>assert.fail('never edit the panel on error');
+  const error=await require('../src/utils').ephemeralError(i,'Nincs hozzáférésed.');
+  assert.equal(error.flags,flags);
+  assert.match(JSON.stringify(error),/Nincs hozzáférésed/);
+});

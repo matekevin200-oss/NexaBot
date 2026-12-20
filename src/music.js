@@ -7,6 +7,8 @@ const {
 } = require('discord.js');
 const { localeFor } = require('./i18n');
 const music = require('./music-player');
+const { explicitRequest } = require('./music-search');
+const { isAcknowledgement } = require('./conversation-filter');
 
 const PREFIX = 'nexa_music:';
 const MARKER = 'NEXA MUSIC';
@@ -215,19 +217,21 @@ function queueEmbed(snapshot, t) {
     .setDescription(now + (lines.join('\n') || t('A várólista üres.', 'The queue is empty.')));
 }
 
+// Public panels must never reveal the title, queue or ID of a restricted voice room.
+function visibleOnPanel(guild, item) {
+  if (!guild || !item.channelId) return true;
+  const ch=guild.channels.cache.get(item.channelId);
+  const everyone=guild.roles?.everyone;
+  const access=[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.Connect];
+  return ch?.guildId===guild.id && everyone && !ch.nsfw && !ch.parent?.nsfw &&
+    ch.permissionsFor(everyone)?.has(access) && !ch.permissionOverwrites?.cache?.some(entry=>entry.deny.any(access));
+}
+
 function musicPanel(guild, language = 'hu', state = {}) {
   const t = translate(language);
   const active = guild ? music.activeRooms(guild.id) : [];
   const rooms = active.length ? active : [state];
-  // Public panels must never reveal the title, queue or ID of a restricted voice room.
-  const visible = rooms.filter(item=>{
-    if (!guild || !item.channelId) return true;
-    const ch=guild.channels.cache.get(item.channelId);
-    const everyone=guild.roles?.everyone;
-    const access=[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.Connect];
-    return ch?.guildId===guild.id && everyone && !ch.nsfw && !ch.parent?.nsfw &&
-      ch.permissionsFor(everyone)?.has(access) && !ch.permissionOverwrites?.cache?.some(entry=>entry.deny.any(access));
-  });
+  const visible = rooms.filter(item => visibleOnPanel(guild, item));
   const paused = rooms.every(room => room.status === 'paused');
   const current = rooms.some(room => room.current);
   const queued = rooms.some(room => room.queue?.length);
@@ -568,14 +572,19 @@ async function handleMusicMessage(message) {
   if (!panel || panel.message.channelId !== message.channelId || /^nexabot-(?:ticket|web-support)\|/i.test(message.channel?.topic || '')) return;
   const text = message.content?.trim();
   if (!text || text.length < 2 || text.length > 200 || /^[!/.#?]/.test(text) || /[\r\n]|<@|@everyone|@here|https?:\/\//i.test(text)) return;
+  const requested = explicitRequest(text);
+  if (!requested && (message.reference?.messageId || isAcknowledgement(text))) return;
+  let result;
   try {
-    const result = await searchReply(guild, author.id, text, panel.language, { plainMessage: true });
-    if (result) await message.reply({ ...result, allowedMentions: { parse: [], repliedUser: false } });
+    result = await searchReply(guild, author.id, text, panel.language, { plainMessage: true });
   } catch (error) {
-    if (error.status === 404 || error.userSafe && error.status === 503) {
-      await message.reply({ ...replyPayload(errorMessage(error, translate(panel.language))), allowedMentions: { parse: [], repliedUser: false } });
-    }
+    // Don't post "no results" for an ordinary conversation in the music room.
+    if (!requested) return;
+    result = replyPayload(errorMessage(error, translate(panel.language)));
   }
+  if (!result) return;
+  await message.reply({ ...result, allowedMentions: { parse: [], repliedUser: false } });
+  return true;
 }
 
 async function handleMusicCommand(interaction) {
@@ -673,7 +682,10 @@ async function handleMusicComponent(interaction) {
     await interaction.showModal(legacyModal(modern ? 'search' : name, language, t));
     return true;
   }
-  await interaction.deferReply({ flags: EPHEMERAL });
+  const quiet = modern && interaction.isButton() && !['v2_queue','v2_nowplaying'].includes(name)
+    && panelBindings.get(interaction.guildId)?.message.id === interaction.message.id;
+  if (quiet) await interaction.deferUpdate();
+  else await interaction.deferReply({ flags: EPHEMERAL });
   let output;
   try {
     if (interaction.isStringSelectMenu() && name === 'pick') {
@@ -703,7 +715,13 @@ async function handleMusicComponent(interaction) {
       else await checkPolicy(interaction, command);
       const input = volumeChange ? { delta:volumeChange } : {};
       const state = await music.act(interaction.guild, interaction.user.id, volumeChange ? 'volume' : action, input);
-      output = actionReply(volumeChange ? 'volume' : action, state, t);
+      // The active panel refreshes through music.onChange. Restricted rooms
+      // still need private feedback because their state is never published.
+      if (quiet && state.status !== 'error' && visibleOnPanel(interaction.guild, state)
+          && panelBindings.get(interaction.guildId)?.message.id === interaction.message.id) return true;
+      output = state.status === 'error' && !['queue','nowplaying'].includes(action)
+        ? replyPayload(t('A hangforrás nem indult el.', 'The audio source could not start.'))
+        : actionReply(volumeChange ? 'volume' : action, state, t);
       if (modern) {
         await restoreGuildPanel(interaction.guild, interaction.message)
           .catch(error => console.warn('NEXA MUSIC panel restore failed:', error.message));
@@ -715,7 +733,8 @@ async function handleMusicComponent(interaction) {
     output = await linkAlternatives(interaction,error,language,t,selectedVoice(interaction));
   }
   if (modern && interaction.isButton()) addPanelShortcut(interaction, output, t);
-  await interaction.editReply(output);
+  if (quiet) await interaction.followUp({ ...output, flags: EPHEMERAL });
+  else await interaction.editReply(output);
   return true;
 }
 

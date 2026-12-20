@@ -2,6 +2,7 @@ const { randomUUID } = require('node:crypto');
 const { SUPPORT_GUILD_ID } = require('./constants');
 const { query } = require('./platform-core');
 const autopilot = require('./next-ticket-autopilot');
+const { isAcknowledgement, ticketTurns } = require('./conversation-filter');
 const { recordError } = require('./telemetry');
 
 const CATEGORIES = { technical: 'support', bug: 'support', other: 'other' };
@@ -51,14 +52,27 @@ async function tick(client) {
     const latest = rows.at(-1);
     if (latest?.assistant) return;
     if (!latest || !offered(claim.category, claim.priority)) return;
-    if (String(claim.ai_processed_id) === '0') {
-      latest.lookupContent=latest.content;
-      latest.content=claim.subject+'\n'+latest.content;
+    const opening = String(claim.ai_processed_id) === '0';
+    const turns = ticketTurns(rows, claim.ai_processed_id);
+    if (opening) {
+      // A descriptive subject still needs a response even if the body is "Thanks".
+      if (!turns.length && claim.subject && !isAcknowledgement(claim.subject)) {
+        turns.push({ ...latest, content:claim.subject });
+      } else if (turns.length) {
+        const question=turns.at(-1);
+        question.lookupContent=question.content;
+        question.content=claim.subject+'\n'+question.content;
+      }
+    }
+    if (!turns.length) {
+      await query(`UPDATE nexabot_web_support_tickets SET ai_processed_id=$3,ai_retry_at=NULL,ai_retry_attempts=0
+        WHERE id=$1 AND ai_lease_token=$2 AND ${ACTIVE} AND priority<>'urgent'`, [claim.id,token,latest.id]);
+      return;
     }
     const guild=client?.guilds?.cache.get(claim.form_data?.serverId || SUPPORT_GUILD_ID);
     let decision;
     try {
-      decision = await autopilot.answerQuestion(SUPPORT_GUILD_ID,CATEGORIES[claim.category],rows,{guild,userId:claim.user_id});
+      decision = await autopilot.answerQuestion(SUPPORT_GUILD_ID,CATEGORIES[claim.category],turns,{guild,userId:claim.user_id});
     } catch (error) {
       await recordError(error, {command:'web_ticket_ai_provider'}).catch(() => null);
       decision = autopilot.providerDecision(error,claim.ai_retry_attempts);

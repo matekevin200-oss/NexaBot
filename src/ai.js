@@ -14,6 +14,7 @@ const {
 } = require('./config');
 const { isStaff } = require('./utils');
 const { recordUsage, recordError } = require('./telemetry');
+const { isAcknowledgement } = require('./conversation-filter');
 const { generateGemini } = require('./gemini');
 const local = require('./local-assistant');
 const learning = require('./server-learning');
@@ -690,7 +691,7 @@ async function handleAiMessage(message) {
   if (!message.guild && !isPrivate) return;
   if (message.guild && /^nexabot-(?:ticket|web-support)\|/i.test(message.channel?.topic||'')) return;
   const cleanContent=cleanBotMention(message.content,message.client.user?.id);
-  if (!cleanContent) return;
+  if (!cleanContent || isAcknowledgement(cleanContent)) return;
   const allowed=isAiAllowedUser(message.author.id);
   if (isPrivate && (allowed || RESET_DM.test(cleanContent))) return handlePrivateMessage(message,cleanContent);
 
@@ -698,7 +699,12 @@ async function handleAiMessage(message) {
   const state=message.guild ? getModuleState(message.guild.id,'ai') : null;
   const mentioned=Boolean(message.guild && message.client.user && message.mentions.users.has(message.client.user.id));
   const inAiChannel=Boolean(state?.enabled && config.channels.ai && message.channel.id===config.channels.ai);
-  if (!isPrivate && !mentioned && !inAiChannel) return;
+  if (!isPrivate && !mentioned) {
+    if (!inAiChannel || /^[!/]/.test(cleanContent)) return;
+    const recipient=message.mentions.repliedUser?.id ??
+      message.channel.messages?.cache?.get(message.reference?.messageId)?.author?.id;
+    if ((recipient && recipient!==message.client.user?.id) || /^<@!?\d+>/.test(cleanContent)) return;
+  }
 
   if (allowed && (inAiChannel || mentioned && !state?.remotelyDisabled)) {
     void message.channel.sendTyping().catch(()=>null);

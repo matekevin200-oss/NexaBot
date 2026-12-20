@@ -231,7 +231,7 @@ async function render(guild, session, { readOnly = false } = {}) {
     alternatives: t('A linkhez nincs beállított hang. Válassz az Audius találatai közül.', 'No audio is configured for this link. Choose an Audius result.'),
     searching: t('Zeneszámok keresése…', 'Searching for tracks…'), play: t('Lejátszás', 'Play'),
     added: t('A számot hozzáadtam a lejátszáshoz.', 'Track added to playback.'),
-    saved: t('Művelet végrehajtva.', 'Action completed.'), failure: t('A művelet nem sikerült.', 'The action failed.'),
+    saved: t('Beállítások mentve.', 'Settings saved.'), failure: t('A művelet nem sikerült.', 'The action failed.'),
     disconnected: t('A kapcsolat szünetel. A felület újrapróbálja.', 'The connection is interrupted. The page will retry.'),
     forbidden: t('A felület használatához jelentkezz be újra vagy ellenőrizd a jogosultságod.', 'Sign in again or check your permission to use this page.'),
     pause: t('Szünet', 'Pause'), resume: t('Folytatás', 'Resume')

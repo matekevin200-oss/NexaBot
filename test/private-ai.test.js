@@ -36,7 +36,7 @@ test('Gemini handles real DM messages with per-server context and gated channel 
   foreign.members.cache.clear();
   const client={user:{id:BOT},guilds:{cache:new Map([first,second,foreign].map(guild=>[guild.id,guild]))}};
   await config.setGuildConfig(first.id,{modules:{ai:false}});
-  await config.setGuildConfig(second.id,{modules:{ai:true}});
+  await config.setGuildConfig(second.id,{modules:{ai:true},channels:{ai:'323456789012345678'}});
   let now=Date.now();
   t.mock.method(Date,'now',()=>now);
   const calls=[];
@@ -51,12 +51,12 @@ test('Gemini handles real DM messages with per-server context and gated channel 
     ]}}]}),{status:200});
   });
 
-  async function send(content,{id=OWNER,guild=null,type=guild?ChannelType.GuildText:ChannelType.DM,mention=false,topic=null}={}) {
+  async function send(content,{id=OWNER,guild=null,type=guild?ChannelType.GuildText:ChannelType.DM,mention=false,topic=null,repliedUser=null}={}) {
     now+=6_000;
     const replies=[];
     const channel={id:'323456789012345678',type,topic,sendTyping:async()=>{}};
     await ai.handleAiMessage({content,guild,channel,client,author:{id,username:'Test user',bot:false},
-      member:guild?.members.cache.get(id),mentions:{users:new Set(mention?[BOT]:[])},
+      member:guild?.members.cache.get(id),mentions:{repliedUser,users:new Set(mention?[BOT]:[])},
       async reply(payload){replies.push(payload);}
     });
     for(const entry of replies) assert.deepEqual(entry.allowedMentions,{parse:[],repliedUser:false});
@@ -94,6 +94,17 @@ test('Gemini handles real DM messages with per-server context and gated channel 
 
   assert.match(await send('<@'+BOT+'> Milyen csatornáid vannak?',{guild:first,mention:true}),/Itt a válasz/);
   assert.equal(JSON.parse(calls.at(-1).at(-1).parts[0].text).server.id,first.id);
+  second.members.cache.set(OWNER,{id:OWNER});
+  const beforeQuiet=calls.length;
+  for (const text of ['👍🏽','Oké, köszi!','Köszönöm szépen.','rendben','Thanks a lot!','👌']) {
+    assert.equal(await send(text),undefined);
+    assert.equal(await send('<@'+BOT+'> '+text,{guild:first,mention:true}),undefined);
+    assert.equal(await send(text,{guild:second}),undefined);
+  }
+  assert.equal(await send('Mikor jössz?',{guild:second,repliedUser:{id:OUTSIDER}}),undefined);
+  assert.equal(calls.length,beforeQuiet);
+  assert.match(await send('Köszi, de továbbra sincs hang.'),/Itt a válasz/);
+  assert.match(await send('Ezt így kell csinálni?',{guild:second}),/Itt a válasz/);
   const callCount=calls.length;
   assert.equal(await send('Ennek nem kell választ kapnia.',{guild:first}),undefined);
   assert.equal(await send('<@'+BOT+'> Meglévő ticket',{guild:first,mention:true,topic:'nexabot-ticket|test'}),undefined);
@@ -101,4 +112,12 @@ test('Gemini handles real DM messages with per-server context and gated channel 
   await send('Engedély nélküli kérés.',{id:OUTSIDER});
   assert.match(await send('AIza'+'X'.repeat(35)),/API-kulcs nélkül/);
   assert.equal(calls.length,callCount);
+});
+
+test('Only standalone acknowledgements are silent, while follow-up answers and questions pass through',()=>{
+  const {isAcknowledgement}=require('../src/conversation-filter');
+  for (const text of ['Okés :)','Rendben, köszi!','Got it, thank you very much','👍🏽','<:thanks:123456789012345678>'])
+    assert.equal(isAcknowledgement(text),true,text);
+  for (const text of ['oké?', 'Köszi, de nem megy', 'igen', 'nem', '4', '❓', 'Emberi ügyintézőt kérek', 'play Thanks'])
+    assert.equal(isAcknowledgement(text),false,text);
 });

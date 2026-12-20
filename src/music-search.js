@@ -23,8 +23,10 @@ function isLink(text) {
 
 // Strip only explicit requests. Never use a guessed title or forward chat
 // containing secrets, account mentions, e-mail addresses or credential links.
+const REQUEST_PREFIX = /^(?:(?:please|k[eé]rlek|l[eé]gyszi|l[eé]cci)[ ,]+)?(?:play|search for|put on|tedd be|rakd be|j[aá]tszd le|ind[ií]tsd el|keress r[aá])\s+(?:(?:az?|the|l[eé]cci|l[eé]gyszi)\s+)?/iu;
+function explicitRequest(text) { return REQUEST_PREFIX.test(text); }
 function localTitle(value) {
-  return value.replace(/^(?:(?:please|k[eé]rlek|l[eé]gyszi|l[eé]cci)[ ,]+)?(?:play|search for|put on|tedd be|rakd be|j[aá]tszd le|ind[ií]tsd el|keress r[aá])\s+(?:(?:az?|the|l[eé]cci|l[eé]gyszi)\s+)?/iu,'')
+  return value.replace(REQUEST_PREFIX,'')
     .replace(/\s+(?:please|l[eé]gyszi|l[eé]cci)[!.?]*$/iu,'').trim();
 }
 
@@ -166,4 +168,4 @@ function claim(id, guildId, userId) {
   return entry;
 }
 
-module.exports = { find, offer, claim, isLink };
+module.exports = { find, offer, claim, isLink, explicitRequest };

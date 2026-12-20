@@ -172,7 +172,13 @@ async function handleTicketOperations(interaction, createTicket) {
       : ['ticket_close_submit','Ticket lezárása',[{id:'value',label:'Lezárás indoka',paragraph:true,max:1000,required:ticketOptions(getGuildConfig(interaction.guildId).tickets).requireCloseReason}]];
     await interaction.showModal(form(...options)); return true;
   }
-  if(id==='ticket_claim')await interaction.deferUpdate();else await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  const panelAction=['ticket_claim','ticket_unclaim','ticket_pending','ticket_reopen','ticket_reply_select'].includes(id)
+    || (interaction.isFromMessage?.() && ['ticket_assign_submit','ticket_priority_submit','ticket_close_submit','ticket_rename_submit'].includes(id));
+  if (panelAction) await interaction.deferUpdate();
+  else await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  const notify = content => panelAction
+    ? interaction.followUp({content,flags:MessageFlags.Ephemeral,allowedMentions:{parse:[]}})
+    : interaction.editReply(content);
   try {
     const { member: actorMember } = await ticketActor(interaction), ticket = await getTicket(interaction), staff=isTicketStaff(actorMember,ticket.category), own = ticket.owner_id === interaction.user.id, policy=ticketOptions(getGuildConfig(interaction.guildId).tickets);
     if(interaction.expectedRevision!==undefined&&Number(interaction.expectedRevision)!==ticket.revision)throw new Error('A ticket időközben megváltozott. Frissítsd az oldalt.');
@@ -195,7 +201,9 @@ async function handleTicketOperations(interaction, createTicket) {
     if(id==='ticket_rename_submit') {
       const requested=interaction.fields.getTextInputValue('ticket_new_name').trim();if(!requested)throw new Error('Adj meg csatornanevet.');
       const name=safeChannelName(requested).replace(/^lezart-/,'');await interaction.channel.setName((ticket.status==='closed'?'lezart-':'')+name);
-      await recordAudit('ticket_rename',{actorId:interaction.user.id,guildId:interaction.guildId,targetId:interaction.channelId,metadata:{name}});await interaction.editReply('✅ A ticket új neve mentve.');return true;
+      await recordAudit('ticket_rename',{actorId:interaction.user.id,guildId:interaction.guildId,targetId:interaction.channelId,metadata:{name}});
+      if (!panelAction) await notify('✅ A ticket új neve mentve.');
+      return true;
     }
     if(id==='ticket_user_add'||id==='ticket_user_remove') {
       const target=String(interaction.values?.[0]||''),add=id.endsWith('_add');if(!/^\d{16,22}$/.test(target))throw new Error('Érvénytelen Discord-ID.');
@@ -224,7 +232,7 @@ async function handleTicketOperations(interaction, createTicket) {
       if(ticket.status==='closed')throw new Error('A lezárt ticketet előbb nyisd újra.');
       const key=String(interaction.values?.[0]||'');if(!/^\d$/.test(key)||!policy.quickReplies[Number(key)])throw new Error('Ez a gyorsválasz már nem érhető el.');
       const reply=policy.quickReplies[Number(key)];await interaction.channel.send({embeds:[baseEmbed(reply.title,reply.content)],allowedMentions:{parse:[]},nonce:`TQR${interaction.id}`,enforceNonce:true});
-      await interaction.editReply('✅ Gyors válasz elküldve.');return true;
+      return true;
     }
     if(id==='ticket_sync') {
       const result=await syncGenericTicket(interaction.channel,ticket);
@@ -273,8 +281,11 @@ async function handleTicketOperations(interaction, createTicket) {
       try{await saveTranscript(interaction.channel);}catch(error){warnings.push('A ticket lezárult, de az előzmény adatbázisba mentése nem sikerült.');}
     }
     try{await recordAudit('ticket_operation',{actorId:interaction.user.id,guildId:interaction.guildId,targetId:interaction.channelId,metadata:{operation:id,status:current.status}});}catch(error){warnings.push('Az auditnapló írását ellenőrizni kell.');}
-    if(id!=='ticket_claim')await interaction.editReply(warnings.length?'⚠️ A ticketművelet mentve. '+warnings.join(' '):'✅ A ticketművelet mentve.');
-  } catch(error) { if(id==='ticket_claim')await interaction.followUp({content:`❌ ${error.message}`,flags:MessageFlags.Ephemeral}).catch(()=>null);else await interaction.editReply(`❌ ${error.message}`); }
+    if (warnings.length) await notify('⚠️ A ticketművelet mentve. '+warnings.join(' '));
+    else if (!panelAction) await notify('✅ A ticketművelet mentve.');
+  } catch (error) {
+    await notify(`❌ ${error.message}`);
+  }
   return true;
 }
 

@@ -156,7 +156,8 @@ function registerEvents(client) {
   listen(Events.MessageCreate, async message=>{
     if(message.guild&&!message.author?.bot)await require('./platform-core').observed(message.guild.id,'message',message.id);
     await require('./platform-tickets').capture(message);
-    if(message.guild&&!message.author?.bot&&String(message.channel?.topic||'').startsWith('nexabot-ticket|')){
+    if(message.guild&&!message.author?.bot&&String(message.channel?.topic||'').startsWith('nexabot-ticket|') &&
+        (message.attachments?.size || !require('./conversation-filter').isAcknowledgement(message.content))){
       await require('./next-ticket-autopilot').enqueue(message.guild.id,message.id,client);
     }
   });
@@ -175,8 +176,10 @@ function registerEvents(client) {
   listen(Events.MessageCreate, handleMessageXp);
   listen(Events.MessageCreate, handleAfkMessage);
   listen(Events.MessageCreate, handleAutoResponse);
-  listen(Events.MessageCreate, handleAiMessage);
-  listen(Events.MessageCreate, message => require('./music').handleMusicMessage(message));
+  listen(Events.MessageCreate, async message => {
+    // When the AI room is also a music room, send only one result.
+    if (!await require('./music').handleMusicMessage(message)) await handleAiMessage(message);
+  });
   listen(Events.MessageCreate, handleCustomCommand);
   listen(Events.MessageCreate, (message) => captureDiscordSupportReply(message).catch(() => null));
   listen(Events.MessageCreate, (message) => captureTicketFirstResponse(message).catch(() => null));

@@ -8,6 +8,7 @@ src/ticket-operations.js
 src/automod-policy.js
 src/platform-update.js
 src/aegis.js
+src/conversation-filter.js
 src/ai.js
 src/ai-tools.js
 src/diagnosis.js

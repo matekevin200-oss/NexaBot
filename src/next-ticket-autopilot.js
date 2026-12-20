@@ -8,6 +8,7 @@ const announcements=require('./ticket-announcements');
 const rules=require('./ticket-rules');
 const learning=require('./server-learning');
 const local=require('./local-assistant');
+const {isAcknowledgement,ticketTurns}=require('./conversation-filter');
 const {memberOf,guildContext}=require('./ai-discord-context');
 
 const PREFIX = 'ticket-ai:';
@@ -109,8 +110,8 @@ async function announceOpen(channel, ticket, staffIds, { web = false, started = 
 async function handle(interaction) {
   const id = String(interaction.customId || '');
   if (!id.startsWith(PREFIX)) return false;
-  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-  const reply = text => interaction.editReply(text);
+  await interaction.deferUpdate();
+  const reply = content => interaction.followUp({content,flags:MessageFlags.Ephemeral,allowedMentions:{parse:[]}});
   const guildId = interaction.guildId;
   const ticket = (await core.query('SELECT * FROM nexabot_tickets WHERE guild_id=$1 AND channel_id=$2', [guildId, interaction.channelId])).rows[0];
   if (!ticket || ticket.owner_id !== interaction.user.id) {
@@ -122,12 +123,12 @@ async function handle(interaction) {
     const started=await start(guildId,ticket,openingConsent);
     if(started) {
       const hasQuestion=openingConsent&&String(ticket.form_data?.content||'').trim().length>=5;
-      await channelNotice(interaction,hasQuestion
+      const posted=await channelNotice(interaction,hasQuestion
         ? 'A NEXA feldolgozza a nyitáskor megadott kérdésedet.'
         : 'Szia! A NEXA vagyok. Miben segíthetek?',true);
       if (hasQuestion) wake(interaction.client);
-    }
-    await reply(started?'Az AI bekapcsolva.':'Ehhez a tickethez már választottál ügyintézést, vagy az AI nem elérhető.');
+      if (!posted) await reply('Az AI bekapcsolva, de az értesítés nem jelent meg a ticketben.');
+    } else await reply('Ehhez a tickethez már választottál ügyintézést, vagy az AI nem elérhető.');
     return true;
   }
   if (id === PREFIX+'stop') {
@@ -138,24 +139,25 @@ async function handle(interaction) {
       await core.audit('autopilot_handoff', {guildId,actorId:ticket.owner_id,targetId:String(ticket.id),metadata:{reason:'requested'}});
       const {ping}=staffMentions(interaction.channel,ticket.agent_role_ids||[]);
       const notice='A ticket nyitója emberi ügyintézőt kért.';
-      await channelNotice(interaction,[notice,...ping.map(id=>'<@&'+id+'>')].join(' '),false,ping);
-    }
-    await reply('Emberi ügyintézést kértél.');
+      const posted=await channelNotice(interaction,[notice,...ping.map(id=>'<@&'+id+'>')].join(' '),false,ping);
+      if (!posted) await reply('A kérelmet mentettem, de az ügyintézők értesítése nem sikerült.');
+    } else await reply('Az AI már nem kezeli ezt a ticketet.');
     return true;
   }
-  if (id === PREFIX+'resolved') {
-    await reply('Visszajelzést nem kell adnod. Az Emberi ügyintéző gombbal kérhetsz további segítséget.');
-    return true;
-  }
+  if (id === PREFIX+'resolved') return true;
   await reply('Itt jelenleg az emberi ügyintézés elérhető.');
   return true;
 }
 
 async function channelNotice(interaction, content, stop = false, roles = []) {
-  await interaction.channel.send({ content, allowedMentions: { parse: [], roles },
-    components: stop ? [row(true)] : [],
-    nonce: interaction.id, enforceNonce: true }).catch(error =>
-    require('./telemetry').recordError(error, { guildId: interaction.guildId, command: 'ticket_ai_notice' }));
+  try {
+    await interaction.channel.send({ content, allowedMentions: { parse: [], roles },
+      components: stop ? [row(true)] : [], nonce: interaction.id, enforceNonce: true });
+    return true;
+  } catch (error) {
+    await require('./telemetry').recordError(error, { guildId: interaction.guildId, command: 'ticket_ai_notice' });
+    return false;
+  }
 }
 
 async function reviewState(guildId,ticketId) {
@@ -237,8 +239,10 @@ async function choose(guild, task) {
   if (!rows.length) return clarification();
   const afterReply=rows.findIndex(row=>String(row.id)===String(task.last_answered_id));
   if (task.last_reply) rows.splice(afterReply+1,0,{assistant:true,content:task.last_reply});
-  if (opening) rows.unshift({content:opening});
-  return answerQuestion(guild.id,task.category,rows,{guild,userId:task.owner_id});
+  const turns=ticketTurns(rows,task.last_answered_id);
+  if (!turns.length) return {silent:true};
+  if (opening && !isAcknowledgement(opening)) turns.unshift({content:opening});
+  return answerQuestion(guild.id,task.category,turns,{guild,userId:task.owner_id});
 }
 
 function safeAnswer(value) {
@@ -293,13 +297,11 @@ function quoted(value) {
 async function answerQuestion(guildId,category,rows,{guild=null,userId=null}={}) {
   if (!rows.length) return clarification();
   const latest=rows.at(-1).content;
+  if (isAcknowledgement(latest)) return {silent:true};
   if (restricted(latest)) return {language:'hu',reason:'sensitive_or_human'};
   const question=redact(latest,3000).trim();
   if (!question || question==='[redacted]') return clarification();
   const lookupQuestion=redact(rows.at(-1).lookupContent ?? question,3000).trim();
-  if (/^(?:köszi|köszönöm|köszönjük)(?: szépen)?[!. ]*$/iu.test(lookupQuestion)) {
-    return {language:'hu',answer:'Szívesen! Ha van még kérdésed, írd meg itt.'};
-  }
   const history=rows.slice(0,-1).filter(item=>!restricted(item.content));
   const messages=history.map(item=>({speaker:item.assistant?'assistant':'requester',text:redact(item.content)}));
   const continuation=history.length && (lookupQuestion.split(/\s+/).length<=3 || /^(?:és|akkor|ahhoz|ehhez|ott|ezzel)\b/iu.test(lookupQuestion));
@@ -426,6 +428,10 @@ async function run(client, claim) {
   } catch (error) {
     await require('./telemetry').recordError(error, { guildId: guild.id, command: 'ticket_ai_provider' });
     decision = providerDecision(error,task.retry_attempts);
+  }
+  if (decision.silent) {
+    // settle only clears the claimed ID, preserving a newer pending question.
+    return settle(claim,'active','acknowledged',task.opening_pending?null:task.pending_id,task.opening_pending);
   }
   if (decision.notice) decision = await publicChannelAnswer(guild,task).catch(() => null) || decision;
   let channel;
