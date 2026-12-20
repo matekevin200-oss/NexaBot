@@ -221,6 +221,11 @@ function sanitizeOwnerSettings(input = {}) {
       if(id&&ownerUsers.includes(id))ownerGuildAccess[id]=ids(guildIds,5000);
     }
   }
+  const themeGrants={};
+  for (const ownerId of ownerUsers) {
+    const requested=input.themeGrants?.[ownerId];
+    if (Array.isArray(requested)) themeGrants[ownerId]=require('./access-policy').actions.filter(key=>requested.includes(key));
+  }
   const ownerSelfVisibility={};
   if(input.ownerSelfVisibility&&typeof input.ownerSelfVisibility==='object'&&!Array.isArray(input.ownerSelfVisibility)){
     for(const [ownerId,enabled] of Object.entries(input.ownerSelfVisibility).slice(0,25)){
@@ -243,6 +248,7 @@ function sanitizeOwnerSettings(input = {}) {
     ownerAclEnabled,
     ownerUsers,
     ownerGuildAccess,
+    themeGrants,
     ownerSelfVisibility,
     ownerSelfGuildAccess,
     ownerPinnedGuilds,

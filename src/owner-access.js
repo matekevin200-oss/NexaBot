@@ -60,6 +60,11 @@ function ownerAccessPanel({ session, settings, guilds, delegates, aiUsers, canSe
         <label class="nx-choice"><input type="checkbox" name="self_visibility_enabled" value="1"${settings.ownerSelfVisibility[user.id] ? ' checked' : ''}>
           <span>A kezelő a kijelölt szervereken belül szűkítheti saját listáját.</span></label>
         <p>Mentés után csak a kijelölt szerverekre szól az engedély. A globálisan rejtett szerverekre külön szabály vonatkozik.</p>
+        ${process.env.NEXA_EVOLUTION_ENABLED==='1' ? `<fieldset><legend>Theme Center</legend>
+          <input type="hidden" name="theme_grants_present" value="1">
+          ${[['edit','Piszkozatok szerkesztése'],['test','Próba az engedélyezett szervereken'],['publish','Globális aktiválás, időzítés és újrapróbálás']].map(([key,title])=>
+            `<label class="nx-choice"><input type="checkbox" name="theme_action" value="${key}"${settings.themeGrants?.[user.id]?.includes(key)?' checked':''}>${title}</label>`).join('')}
+        </fieldset>` : ''}
         ${choices(selected, user.id)}
         <button class="btn primary" type="submit">Kijelölt szerverek mentése</button>
       </form>

@@ -2204,6 +2204,738 @@ function ticketTurns(rows, processedId) {
 module.exports = { isAcknowledgement, ticketTurns };
 
 },
+"src/access-policy.js": function(module, exports, require) {
+'use strict';
+const {getOwnerSettings,isBotOwner}=require('./config');
+
+function guildHiddenFromUser(settings, guildId, userId, guildOwnerId = null) {
+  const hidden=(settings?.hiddenGuilds||[]).includes(String(guildId||''));
+  if(!hidden)return false;
+  return !isBotOwner(userId)&&(!userId||String(userId)!==String(guildOwnerId||''));
+}
+
+function ownerCanSeeGuild(userId, guildId, settings = getOwnerSettings(), guildOwnerId = null) {
+  const id=String(userId||''), serverId=String(guildId||'');
+  if(isBotOwner(id))return true;
+  if(guildHiddenFromUser(settings,serverId,id,guildOwnerId))return false;
+  if(!settings.ownerUsers?.includes(id))return false;
+  const allowed=settings.ownerGuildAccess?.[id];
+  if(Array.isArray(allowed)&&!allowed.includes(serverId))return false;
+  if(settings.ownerSelfVisibility?.[id]===true&&Array.isArray(settings.ownerSelfGuildAccess?.[id]))return settings.ownerSelfGuildAccess[id].includes(serverId);
+  return true;
+}
+
+const actions = Object.freeze(['edit','test','publish']);
+function themeAccess(actor, action, settings=getOwnerSettings()) {
+  if (!actions.includes(action)) return false;
+  return isBotOwner(actor) || Boolean(settings.ownerUsers?.includes(actor)
+    && settings.themeGrants?.[actor]?.includes(action));
+}
+function themeActions(actor) {
+  const settings=getOwnerSettings();
+  return actions.filter(action=>themeAccess(actor,action,settings));
+}
+
+module.exports={guildHiddenFromUser,ownerCanSeeGuild,themeAccess,themeActions,actions};
+
+},
+"src/evolution-art.js": function(module, exports, require) {
+'use strict';
+const {randomUUID}=require('node:crypto');
+const {PNG}=require('pngjs');
+const {themeAccess,themeActions}=require('./access-policy');
+const {query}=require('./platform-core');
+const slots=['logo','background','avatar','banner','font'];
+const limit=2*1024*1024;
+const invalid=(error='artwork',status=400)=>{throw Object.assign(new Error(error),{status,reason:error});};
+function sanitize(slot,bytes) {
+  if(!slots.includes(slot) || !bytes?.length || bytes.length>limit) invalid();
+  if(slot==='font'){
+    // WOFF2 only. The browser's font sanitizer must also accept the file.
+    if(bytes.length<48 || bytes.toString('ascii',0,4)!=='wOF2' || bytes.readUInt32BE(8)!==bytes.length ||
+       !bytes.readUInt16BE(12) || bytes.readUInt16BE(14)!==0 || bytes.readUInt32BE(16)>8*1024*1024 ||
+       bytes.readUInt32BE(20)>bytes.length-48) invalid();
+    return bytes;
+  }
+  if(bytes.length<33 || bytes.toString('hex',0,8)!=='89504e470d0a1a0a' ||
+     bytes.toString('ascii',12,16)!=='IHDR' || bytes.readUInt32BE(16)>2048 || bytes.readUInt32BE(20)>2048 ||
+     bytes.readUInt32BE(16)*bytes.readUInt32BE(20)>2097152 || bytes[28]!==0) invalid();
+  try {
+    const {width,height,data}=PNG.sync.read(bytes,{checkCRC:true});
+    const result=PNG.sync.write({width,height,data});
+    if(result.length>limit) invalid();
+    return result;
+  } catch { invalid(); }
+}
+async function references(input,previous={}) {
+  const result={};
+  for(const slot of slots) {
+    const id=input['art_'+slot]??previous[slot];
+    if(!id)continue;
+    if(!/^[a-f0-9-]{36}$/.test(id))invalid();
+    result[slot]=id;
+  }
+  const ids=Object.values(result);
+  if(ids.length) {
+    const files=(await query('SELECT id,slot FROM nexa6_assets WHERE id::text=ANY($1::text[])',[ids])).rows;
+    if (files.length!==ids.length || files.some(f=>result[f.slot]!==f.id)) invalid();
+  }
+  return result;
+}
+async function serve(request,response,url,session,h) {
+  const upload=url.pathname.match(/^\/owner\/themes\/assets\/([a-z]+)$/);
+  const download=url.pathname.match(/^\/evolution\/assets\/([0-9a-f-]{36})$/);
+  const actor=session?.user.id;
+  if (upload && request.method==='POST') {
+    if(!actor || !themeAccess(actor,'edit') || !session.csrf || request.headers['x-nexa-csrf']!==session.csrf) invalid('forbidden',403);
+    const slot=upload[1];
+    if(!slots.includes(slot)||!(Number(request.headers['content-length'])<=limit))invalid();
+    const bytes=sanitize(slot,await h.readRawBody(request,limit));
+    const id=randomUUID();
+    const saved=await query(`WITH uploaded AS (
+      INSERT INTO nexa6_assets(id,slot,pixels,actor_id)
+      SELECT $1::uuid,$2::text,$3::bytea,$4::text WHERE
+        (SELECT coalesce(sum(octet_length(pixels)),0) FROM nexa6_assets)+octet_length($3::bytea)<=67108864
+      RETURNING id,slot,actor_id
+    ) INSERT INTO nexabot_audit_logs(action,actor_id,metadata)
+      SELECT 'evolution_asset_upload',actor_id,jsonb_build_object('id',id,'slot',slot) FROM uploaded RETURNING action`,
+    [id,slot,bytes,actor]);
+    if(!saved.rows.length)invalid('storage',409);
+    h.sendJson(response,201,{id});return true;
+  }
+  if(download && request.method==='GET'){
+    const id=download[1],active=require('./evolution-theme').current()?.artwork||{};
+    const publicFile=['logo','background','font'].some(slot=>active[slot]===id);
+    if(!publicFile && !themeActions(actor).length)invalid('missing',404);
+    const asset=(await query('SELECT slot,pixels FROM nexa6_assets WHERE id::text=$1',[id])).rows[0];
+    if (!asset)invalid('missing',404);
+    response.writeHead(200,h.baseHeaders({'Content-Type':asset.slot==='font'?'font/woff2':'image/png',
+      'Content-Security-Policy':"default-src 'none'; sandbox"}));
+    response.end(Buffer.from(asset.pixels));return true;
+  }
+  invalid('missing',404);
+}
+module.exports={sanitize,references,serve,slots};
+
+},
+"src/evolution-theme.js": function(module, exports, require) {
+'use strict';
+const {randomUUID}=require('node:crypto');
+const core=require('./platform-core');
+const config=require('./config');
+const {themeAccess,themeActions,ownerCanSeeGuild}=require('./access-policy');
+
+const enabled=()=>process.env.NEXA_EVOLUTION_ENABLED==='1';
+const presets=[
+  ['original','Original','#50e8d1','#091526','lines'],
+  ['christmas','Christmas','#8ff0b2','#092822','snow'],
+  ['halloween','Halloween','#ffac54','#20162c','mist'],
+  ['newyear','New Year','#f8d887','#16192e','sparks'],
+  ['easter','Easter','#fbb9df','#26203a','bloom'],
+  ['summer','Summer','#5eddf4','#08273b','waves'],
+  ['winter','Winter','#a6dcff','#102844','aurora'],
+  ['cyberpunk','Cyberpunk','#53f8ec','#20133d','neon'],
+  ['midnight','Midnight','#b5c3e2','#0c1120','none'],
+  ['anniversary','Anniversary','#f7d992','#231c32','sparks'],
+  ['custom','Custom','#8aaefa','#12233b','lines']
+].map(([key,name,accent,background,effect])=>({key,name,accent,background,effect,intensity:45,activity:''}));
+const effects=[...new Set(presets.map(p=>p.effect))];
+const empty=()=>({drafts:{},base:null,manual:null,calendar:[],tests:{}});
+let cached={revision:-1,settings:empty()};
+const formatters=new Map();
+function bad(field,code='invalid',status=400){
+  throw Object.assign(new Error(code),{status,field,reason:code});
+}
+function preset(key) {
+  return presets.find(p=>p.key===key) || bad('theme');
+}
+function luminance(hex){
+  const rgb=hex.slice(1).match(/../g).map(v=>parseInt(v,16)/255).map(v=>v<=0.04045?v/12.92:((v+0.055)/1.055)**2.4);
+  return rgb[0]*0.2126+rgb[1]*0.7152+rgb[2]*0.0722;
+}
+function parseStyle(input) {
+  const {key,name}=preset(input.theme);
+  for (const field of ['accent','background']) if(!/^#[a-f0-9]{6}$/i.test(input[field])) bad(field);
+  const background=luminance(input.background);
+  if (background>0.1) bad('background','dark');
+  if ((luminance(input.accent)+0.05)/(background+0.05)<4.5) bad('accent','contrast');
+  const intensity=Number(input.intensity);
+  if (!Number.isInteger(intensity)||intensity<0||intensity>100) bad('intensity');
+  if (!effects.includes(input.effect)) bad('effect');
+  const activity=String(input.activity||'').trim();
+  if (activity.length>100 || /[\u0000-\u001f@]/.test(activity)) bad('activity');
+  return {key,name,accent:input.accent,background:input.background,effect:input.effect,intensity,activity};
+}
+
+function localMinute(at,zone) {
+  if (!formatters.has(zone)) {
+    if (!zone || zone.length>64) bad('zone');
+    try {
+      const fmt=new Intl.DateTimeFormat('sv-SE',{timeZone:zone,year:'numeric',month:'2-digit',
+        day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+      if(formatters.size>100) formatters.clear();
+      formatters.set(zone,fmt);
+    } catch { bad('zone'); }
+  }
+  return formatters.get(zone).format(at).replace(' ','T');
+}
+function validDate(value,field) {
+  if (!/^20\d\d-\d\d-\d\dT\d\d:\d\d$/.test(value) || !Number.isFinite(Date.parse(value+'Z')) ||
+      new Date(value+'Z').toISOString().slice(0,16)!==value) bad(field);
+}
+// All windows in a calendar use the same local clock. Start is inclusive,
+// end is exclusive. An annual interval may cross New Year's Eve.
+function interval(slot,year) {
+  const first=Number(slot.start.slice(0,4));
+  if (year<first || (!slot.annual && year!==first)) return null;
+  const suffix=slot.start.slice(4), endSuffix=slot.end.slice(4);
+  return [year+suffix,(year+Number(slot.end.slice(0,4))-first)+endSuffix];
+}
+function overlaps(a,b) {
+  const year=Math.max(+a.start.slice(0,4),+b.start.slice(0,4));
+  for (const i of [year-1,year,year+1]) for (const j of [year-1,year,year+1]) {
+    const x=interval(a,i),y=interval(b,j);
+    if (x && y && x[0]<y[1] && y[0]<x[1]) return true;
+  }
+  return false;
+}
+function schedule(input,theme,calendar) {
+  const {start,end,zone}=input;
+  validDate(start,'start');validDate(end,'end');
+  localMinute(Date.now(),zone);
+  const annual=input.annual==='1';
+  if(end<=start || end>String(+start.slice(0,4)+1)+start.slice(4)) bad('end','period');
+  if(annual && [start,end].some(v=>v.slice(5,10)==='02-29')) bad('annual','leap');
+  if(calendar.length>=32) bad('start','limit');
+  if(calendar.length && calendar[0].zone!==zone) bad('zone','sameZone');
+  const entry={id:randomUUID(),theme,start,end,zone,annual};
+  if(calendar.some(slot=>overlaps(entry,slot))) bad('start','conflict',409);
+  return entry;
+}
+function resolve(settings,at=Date.now(),guildId=null) {
+  if (guildId && settings.tests?.[guildId]) return settings.tests[guildId];
+  if (settings.manual) return settings.manual;
+  if (settings.calendar?.length) {
+    const now=localMinute(at,settings.calendar[0].zone), year=+now.slice(0,4);
+    for(const slot of settings.calendar) {
+      for(const y of [year-1,year]) {
+        const bounds=interval(slot,y);
+        if (bounds && now>=bounds[0] && now<bounds[1]) return slot.theme;
+      }
+    }
+  }
+  return settings.base || null;
+}
+function current(guildId=null) {
+  return enabled()?resolve(cached.settings,Date.now(),guildId):null;
+}
+function remember(row) {
+  const state={revision:row.revision,settings:{...empty(),...row.settings}};
+  if (state.revision>=cached.revision) cached=state;
+  return state;
+}
+async function refresh() {
+  const row=(await core.query('SELECT revision,settings FROM nexa6_theme WHERE singleton')).rows[0];
+  if (!row) bad('','unavailable',503);
+  return remember(row);
+}
+function permissions(actor) {
+  const rights=themeActions(actor);
+  if (!enabled() || !rights.length) bad('','forbidden',403);
+  return rights;
+}
+function testGuilds(client,actor) {
+  const settings=config.getOwnerSettings();
+  return [...client.guilds.cache.values()].filter(g=>g.available!==false && ownerCanSeeGuild(actor,g.id,settings,g.ownerId));
+}
+async function read(client,actor) {
+  const rights=permissions(actor);
+  const {revision,settings}=await refresh();
+  const guilds=rights.includes('test')?testGuilds(client,actor).map(g=>({id:g.id,name:g.name,test:settings.tests[g.id]?.name})):[];
+  let jobs=[],history=[],failures=[];
+  if (rights.includes('publish')) {
+    jobs=(await core.query('SELECT state,count(*)::int AS count FROM nexa6_panel_jobs GROUP BY state')).rows;
+    const visible=testGuilds(client,actor).map(g=>g.id);
+    if(visible.length) {
+      const rows=(await core.query(`SELECT guild_id,channel_id,message_id,last_error
+        FROM nexa6_panel_jobs WHERE state='failed' AND guild_id=ANY($1::text[])
+        ORDER BY updated_at DESC LIMIT 20`,[visible])).rows;
+      failures=rows.map(({guild_id,channel_id,message_id,last_error})=>{
+        const guild=client.guilds.cache.get(guild_id);
+        return {guild:guild?.name||guild_id,channel:guild?.channels.cache.get(channel_id)?.name||channel_id,
+          message:message_id,error:last_error};
+      });
+    }
+    history=(await core.query(`SELECT revision,operation,changed_at FROM nexa6_theme_history
+      ORDER BY revision DESC LIMIT 10`)).rows;
+  }
+  return {revision,rights,guilds,jobs,failures,history,active:resolve(settings),manual:!!settings.manual,
+    calendar:settings.calendar,base:settings.base,styles:presets.map(p=>settings.drafts[p.key]||p),presets,effects};
+}
+const rightsByAction={
+  save:'edit',copy:'edit',reset:'edit',test:'test',untest:'test',publish:'publish',manual:'publish',
+  resume:'publish',schedule:'publish',remove:'publish',restore:'publish',rollback:'publish',retry:'publish'
+};
+async function change(client,actor,input) {
+  const operation=input.action;
+  if (!Object.hasOwn(rightsByAction,operation) || !permissions(actor).includes(rightsByAction[operation])) bad('','forbidden',403);
+  const {revision,settings}=await refresh();
+  if (String(revision)!==input.revision) bad('','stale',409);
+  let next=structuredClone(settings);
+  const base=preset(input.theme);
+  // Publish a saved snapshot, never a draft pointer. Editors cannot mutate
+  // a live theme, a trial, or a schedule through a subsequent save.
+  const snapshot=settings.drafts[base.key]||base;
+  switch (operation) {
+    case 'save': {
+      const updated=parseStyle(input);
+      const artwork=await require('./evolution-art').references(input,snapshot.artwork);
+      next.drafts[base.key]={...updated,artwork};
+      break;
+    }
+    case 'copy': next.drafts.custom={...snapshot,key:'custom',name:'Custom'};break;
+    case 'reset': delete next.drafts[base.key];break;
+    case 'test':case 'untest':
+      if (!testGuilds(client,actor).some(g=>g.id===input.guild)) bad('guild','forbidden',403);
+      if (operation==='test') next.tests[input.guild]=snapshot;
+      else delete next.tests[input.guild];
+      break;
+    case 'publish': next.base=snapshot;next.manual=null;break;
+    case 'manual': next.manual=snapshot;break;
+    case 'resume': next.manual=null;break;
+    case 'schedule': next.calendar.push(schedule(input,snapshot,next.calendar));break;
+    case 'remove':
+      if (!next.calendar.some(slot=>slot.id===input.slot)) bad('slot');
+      next.calendar=next.calendar.filter(slot=>slot.id!==input.slot);break;
+    case 'restore':
+      if(!config.isBotOwner(actor)) bad('','forbidden',403);
+      next={...empty(),drafts:settings.drafts};break;
+    case 'rollback': {
+      if(!config.isBotOwner(actor)) bad('','forbidden',403);
+      if (!/^[1-9]\d{0,8}$/.test(input.target)) bad('target');
+      const old=(await core.query('SELECT previous FROM nexa6_theme_history WHERE revision=$1',[input.target])).rows[0];
+      if(!old) bad('target');
+      next={...empty(),...old.previous};break;
+    }
+  }
+  if (!themeAccess(actor,rightsByAction[operation])) bad('','forbidden',403);
+  const saved=await core.query(`WITH changed AS (
+    UPDATE nexa6_theme SET revision=revision+1,settings=$1::jsonb
+    WHERE singleton AND revision=$2 RETURNING revision,settings
+  ), journal AS (
+    INSERT INTO nexa6_theme_history(revision,actor_id,operation,previous)
+    SELECT revision,$3,$4,$5::jsonb FROM changed
+  ), audit AS (
+    INSERT INTO nexabot_audit_logs(action,actor_id,metadata)
+    SELECT 'evolution_theme_' || $4,$3,jsonb_build_object('revision',revision,'theme',$6::text,'guild',$7::text) FROM changed
+  ), retried AS (
+    UPDATE nexa6_panel_jobs SET state='pending',last_error=NULL,updated_at=now()
+    WHERE $4='retry' AND state='failed' AND EXISTS (SELECT 1 FROM changed)
+  ) SELECT * FROM changed`,[JSON.stringify(next),revision,actor,operation,JSON.stringify(settings),base.key,
+    ['test','untest'].includes(operation)?input.guild:null]);
+  if(!saved.rows.length) bad('','stale',409);
+  remember(saved.rows[0]);
+  return read(client,actor);
+}
+function start(client) {
+  if (!enabled()) return;
+  let busy=false;
+  async function cycle(){
+    if (busy || !client.isReady() || require('./next-power').isPaused()) return;
+    busy=true;
+    try {
+      await refresh();
+      await require('./evolution-panels').sync(client,cached.settings);
+    } catch {
+      console.warn('NEXA Evolution theme sync unavailable. Check the migration and database connection.');
+    } finally {busy=false;}
+  }
+  void cycle();
+  const timer=setInterval(cycle,15000);
+  timer.unref();
+  return timer;
+}
+module.exports={enabled,presets,effects,schedule,resolve,current,refresh,read,change,start};
+
+},
+"src/evolution-panels.js": function(module, exports, require) {
+'use strict';
+const {randomUUID}=require('node:crypto');
+const core=require('./platform-core');
+const {ticketPayload}=require('./platform-panels');
+const {resolve,enabled}=require('./evolution-theme');
+
+function kindOf(components) {
+  const ids=[];
+  const visit=items=>{
+    for(const c of items||[]){
+      if (c.customId||c.custom_id) ids.push(c.customId||c.custom_id);
+      if (c.components) visit(c.components);
+    }
+  };
+  visit(components);
+  if(ids.includes('shift_start') && ids.includes('shift_end')) return 'shift';
+  if(ids.some(id=>id==='application_open'||id.startsWith('tgf_start:'))) return 'application';
+  if(ids.includes('game_voice:choose') || ids.includes('game_voice:public_choose')) return 'voice';
+  if(ids.some(id=>id==='community_self_roles'||id.startsWith('community_role_toggle:'))) return 'role';
+  if(ticketPayload({components})) return 'ticket';
+  return null;
+}
+async function track(message,botId,updated=false) {
+  if (!enabled() || !message?.guildId || !botId || message.author?.id!==botId || message.webhookId) return;
+  const kind=kindOf(message.components);
+  if(!['application','shift'].includes(kind))return;
+  await core.query(`INSERT INTO nexa6_panel_refs(guild_id,channel_id,message_id,kind) VALUES($1,$2,$3,$4)
+    ON CONFLICT(guild_id,channel_id,message_id) DO UPDATE SET updated_at=now() WHERE $5::boolean`,
+    [message.guildId,message.channelId,message.id,kind,updated]);
+}
+async function forget(message) {
+  if(!enabled() || !message.guildId || !message.id || message.author && !message.author.bot)return;
+  await core.query('DELETE FROM nexa6_panel_refs WHERE guild_id=$1 AND channel_id=$2 AND message_id=$3',
+    [message.guildId,message.channelId,message.id]);
+}
+
+// Reconcile from the registered panel identities, never by scanning user messages.
+// Persist the desired state, so a process restart can't replay completed edits.
+async function reconcile(settings,at=Date.now()) {
+  const tests=Object.fromEntries(Object.entries(settings.tests||{}).map(([id,t])=>[id,t.accent]));
+  const global=resolve(settings,at)?.accent || null;
+  await core.query(`WITH desired AS (
+    SELECT p.guild_id,p.channel_id,p.message_id,p.updated_at,coalesce($1::jsonb->>p.guild_id,$2::text) AS color
+    FROM nexa6_panel_sources p
+  )
+  INSERT INTO nexa6_panel_jobs(guild_id,channel_id,message_id,desired)
+  SELECT d.guild_id,d.channel_id,d.message_id,d.color FROM desired d
+    LEFT JOIN nexa6_panel_jobs j USING(guild_id,channel_id,message_id)
+    WHERE d.color IS DISTINCT FROM j.desired
+      OR (d.color IS NOT NULL AND j.state='done' AND d.updated_at>j.updated_at)
+  ON CONFLICT(guild_id,channel_id,message_id) DO UPDATE SET desired=excluded.desired,state='pending',
+    lease=NULL,lease_until=NULL,last_error=NULL,updated_at=now()
+    WHERE nexa6_panel_jobs.desired IS DISTINCT FROM excluded.desired OR nexa6_panel_jobs.state='done'`,[JSON.stringify(tests),global]);
+  await core.query(`DELETE FROM nexa6_panel_jobs j WHERE NOT EXISTS (
+    SELECT 1 FROM nexa6_panel_sources p WHERE p.guild_id=j.guild_id AND p.channel_id=j.channel_id
+      AND p.message_id=j.message_id)`);
+}
+function payloadFor(message,job) {
+  const components=JSON.parse(JSON.stringify(message.components||[]));
+  const embeds=JSON.parse(JSON.stringify(message.embeds||[]));
+  const expected=job.kind||'ticket';
+  if (expected==='reaction'?components.length!==0:kindOf(components)!==expected) throw Error('not_panel');
+  const containers=components.filter(c=>c.type===17 && kindOf([c])===expected);
+  const targets=containers.length?containers:embeds.slice(0,1);
+  if (!targets.length) throw Error('format');
+  const prop=containers.length?'accent_color':'color';
+  const original=job.original || {prop,values:targets.map(target=>target[prop]??null)};
+  if(original.prop!==prop || original.values.length!==targets.length) throw Error('changed');
+  let changed=false;
+  for (const [i,target] of targets.entries()) {
+    const next=job.desired?parseInt(job.desired.slice(1),16):original.values[i];
+    if ((target[prop]??null)===next) continue;
+    if(next===null) delete target[prop];else target[prop]=next;
+    changed=true;
+  }
+  return {original,edit:changed?{...(containers.length?{components}:{embeds}),allowedMentions:{parse:[],repliedUser:false}}:null};
+}
+async function runOne(client) {
+  const token=randomUUID();
+  const job=(await core.query(`WITH claimed AS (
+    SELECT guild_id,channel_id,message_id FROM nexa6_panel_jobs
+      WHERE state='pending' OR (state='working' AND lease_until<now())
+      ORDER BY updated_at LIMIT 1 FOR UPDATE SKIP LOCKED
+  ) UPDATE nexa6_panel_jobs j SET state='working',lease=$1,lease_until=now()+interval '2 minutes'
+    FROM claimed c WHERE (j.guild_id,j.channel_id,j.message_id)=(c.guild_id,c.channel_id,c.message_id)
+    RETURNING j.*, (SELECT p.kind FROM nexa6_panel_sources p WHERE p.guild_id=j.guild_id
+      AND p.channel_id=j.channel_id AND p.message_id=j.message_id) AS kind`,[token])).rows[0];
+  if (!job) return false;
+  let failure=null;
+  try {
+    await require('./ticket-operations').withTicketLease('public-panel:'+job.guild_id+':'+job.channel_id,async()=>{
+      if(!job.kind || (!job.desired && !job.original)) return;
+      const guild=client.guilds.cache.get(job.guild_id);
+      const channel=await guild?.channels.fetch(job.channel_id);
+      if (channel?.guild?.id!==job.guild_id || !channel.isTextBased?.()) throw Error('channel');
+      const message=await channel.messages.fetch({message:job.message_id,force:true});
+      if(message?.id!==job.message_id || message.author?.id!==client.user.id || message.webhookId) throw Error('author');
+      const {original,edit}=payloadFor(message,job);
+      // Capture the original color before the API call, including after a lost response.
+      const current=await core.query(`UPDATE nexa6_panel_jobs j SET original=$2
+        WHERE lease=$1 AND EXISTS (SELECT 1 FROM nexa6_panel_sources p
+          WHERE p.guild_id=j.guild_id AND p.channel_id=j.channel_id AND p.message_id=j.message_id)
+        RETURNING message_id`,[token,JSON.stringify(original)]);
+      if (current.rows.length && edit) await message.edit(edit);
+    });
+  } catch(error) {
+    // The shared ticket lock can outlive a restarted worker's own job lease.
+    // Wait for that lock instead of requiring a manual retry after a restart.
+    if(error.status===409){
+      await core.query(`UPDATE nexa6_panel_jobs SET lease_until=now()+interval '20 seconds',updated_at=now()
+        WHERE lease=$1`,[token]);
+      return true;
+    }
+    failure=[10003,10008,50001,50013].includes(Number(error.code)) ? 'discord_'+Number(error.code)
+      : ['channel','author','not_panel','changed','format'].includes(error.message)?error.message:'unavailable';
+  }
+  if (!job.desired && ['discord_10003','discord_10008'].includes(failure)) failure=null;
+  await core.query(`UPDATE nexa6_panel_jobs SET state=$2,last_error=$3,lease=NULL,lease_until=NULL,updated_at=now(),
+    original=CASE WHEN desired IS NULL AND $2='done' THEN NULL ELSE original END
+    WHERE lease=$1`,[token,failure?'failed':'done',failure]);
+  return true;
+}
+async function sync(client,settings) {
+  await reconcile(settings);
+  for(let n=0;n<3 && await runOne(client);n++) { /* bounded, serial Discord requests */ }
+}
+module.exports={sync,reconcile,runOne,payloadFor,kindOf,track,forget};
+
+},
+"src/evolution-web.js": function(module, exports, require) {
+'use strict';
+const fs=require('node:fs');
+const {resolve}=require('node:path');
+const core=require('./platform-core');
+const config=require('./config');
+const theme=require('./evolution-theme');
+const {themeActions,guildHiddenFromUser,ownerCanSeeGuild}=require('./access-policy');
+const esc=value=>String(value??'').replace(/[<>"'&]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const translate=lang=>(en,hu)=>lang==='hu'?hu:en;
+const asset=name=>fs.readFileSync(resolve('assets/nexa-evolution.'+name),'utf8');
+const enabled=theme.enabled;
+let styles;
+const paths={
+  n:'M3 20V4l18 16V4M3 4l18 16',
+  arrow:'M4 12h16m-6-6 6 6-6 6', external:'M6 18 18 6M6 6h12v12',
+  star:'m12 2 3 6.5 7 .9-5 5 1.2 7-6.2-3.3L5.8 21.4l1.2-7-5-5 7-.9Z',
+  search:'M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0Zm-2 6 6 6',
+  servers:'M3 4h18v6H3zM3 14h18v6H3zM6 7h1m-1 10h1',
+  people:'M15 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM3 21a8 7 0 0 1 16 0M18 4q6 4 0 8m1 3q3 2 3 6',
+  signal:'M2 12h5l3-9 4 18 3-9h5', power:'M12 2v10m-5-7a9 9 0 1 0 10 0',
+  ticket:'M3 5h18v5a2 2 0 0 0 0 4v5H3v-5a2 2 0 0 0 0-4zm12 2v1m0 3v2m0 3v1',
+  shield:'M12 2 3 6v5q0 7 9 11 9-4 9-11V6zm-4 9 3 3 5-6',
+  play:'M6 3l15 9-15 9Z'
+};
+const icon=id=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[id]}"/></svg>`;
+const mark=`<svg viewBox="0 0 36 36" aria-hidden="true"><path fill="currentColor" d="M3 32V4h7l16 17V4h7v28h-7L10 15v17Z"/><path fill="#fff" opacity=".8" d="M3 4h7l16 17 7 11h-7L10 15Z"/></svg>`;
+function stats(client) {
+  const online=client.isReady?.()===true,settings=config.getOwnerSettings();
+  const guilds=[...client.guilds.cache.values()].filter(g=>!guildHiddenFromUser(settings,g.id,null,g.ownerId));
+  return {online,servers:online?guilds.length:null,
+    members:online && guilds.every(g=>g.available!==false && Number.isInteger(g.memberCount))
+      ?guilds.reduce((n,g)=>n+g.memberCount,0):null,
+    latency:online && Number.isFinite(client.ws?.ping) && client.ws.ping>=0?Math.round(client.ws.ping):null};
+}
+function bridge(guildId='') {
+  if(!enabled()) return '';
+  return `<script defer src="/assets/nexa-evolution.js" data-legacy="1" data-guild="${esc(guildId)}"></script>`;
+}
+function page(lang,path,session,title,body) {
+  const t=translate(lang), other=lang==='hu'?'en':'hu', active=theme.current()||theme.presets[0];
+  const home=path==='/',picker=path==='/dashboard',login=path==='/login';
+  const owner=session && config.isOwnerUser(session.user.id);
+  const dashboard=session?'/dashboard':'/login';
+  styles??=asset('css');
+  return `<!doctype html><html lang="${lang}" style="--ink:${esc(active.background)};--mint:${esc(active.accent)}"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} · NEXA</title>
+<style>${styles}</style><script src="/assets/nexa-evolution.js" defer></script></head>
+<body class="n6" data-mode="off"><a href="#main" class="skip">${t('Skip to content','Ugrás a tartalomra')}</a>
+<div class="progress"></div><header class="shell mast"><a class="brand" href="/">${mark}NEXA</a>
+<nav>${home?`<a href="#demo">${t('Try it','Kipróbálás')}</a><a href="#updates">${t('Updates','Frissítések')}</a>`:''}
+${owner?'<a href="/owner">Owner Center</a>':''}
+${owner && themeActions(session.user.id).length && path!=='/owner/themes'?'<a href="/owner/themes">Theme Center</a>':''}
+<a href="/commands">${t('Commands','Parancsok')}</a><a href="${esc(require('./support-hub').invite())}">Support ${icon('external')}</a></nav>
+<div class="flex header-end">
+<a href="/language?lang=${other}&amp;return=${encodeURIComponent(path)}" lang="${other}" aria-label="${other==='hu'?'Magyar':'English'}">${other.toUpperCase()}</a>
+${login?'':`<a class="button small" href="${picker?'/profile':dashboard}">${picker?esc(session.user.global_name||session.user.username):session?t('Dashboard','Kezelőfelület'):t('Sign in','Belépés')} ${icon('arrow')}</a>`}</div></header>
+<main id="main" class="shell">${body}</main>
+<footer class="shell"><a class="brand" href="/">${mark}NEXA</a>
+<a href="/privacy">${t('Privacy','Adatvédelem')}</a><a href="/terms">${t('Terms','Feltételek')}</a>
+<a href="/tudaskozpont">${t('Help','Tudásközpont')}</a>${session?`<a href="/logout">${t('Sign out','Kilépés')}</a>`:''}
+<label>${t('Effects','Effektek')} <select id="motion">
+<option value="auto">${t('Automatic','Automatikus')}</option>
+<option value="eco">${t('Power saver','Energiatakarékos')}</option>
+<option value="off">${t('Off','Ki')}</option></select></label></footer></body></html>`;
+}
+function logo() {
+  return `<div class="art" aria-hidden="true"><img src="/assets/nexa-start-mark.webp" alt="" width="1140" height="760"><div class="shine"></div><div class="effects"></div></div>`;
+}
+async function home(client,session,lang,promoted) {
+  const t=translate(lang), data=stats(client);
+  const num=n=>n==null?t('Unavailable','Nem elérhető'):n.toLocaleString(lang);
+  const releases=await require('./next-releases').catalog().catch(()=>[]);
+  const invite=config.inviteUrl();
+  const promo=promoted.length?`<section class="block"><p class="label">${t('Featured servers','Kiemelt szerverek')}</p><div class="flex wrap">
+    ${promoted.map(s=>`<a class="button" rel="noopener noreferrer" href="${esc(s.invite)}">${esc(s.name)} ${icon('external')}</a>`).join('')}</div></section>`:'';
+  return page(lang,'/',session,t('Discord communities','Discord-közösségek'),`
+    <section class="hero"><div><div class="label"><i class="dot" data-status data-online="${data.online}"></i><span id="status">${data.online?t('Online','Elérhető'):t('Offline','Nem elérhető')}</span> &nbsp; / &nbsp; DISCORD</div>
+    <h1>${t('Your server, <br><em>in sync.</em>','A szervered,<br><em>összhangban.</em>')}</h1>
+    <p>${t('Handle support tickets, moderate conversations and reward active members from one Discord dashboard.',
+    'Kezeld a ticketeket, moderáld a beszélgetéseket és jutalmazd az aktív tagokat egyetlen felületen.')}</p>
+    <div class="flex wrap">${process.env.CLIENT_ID?`<a class="button primary" href="${esc(invite)}">${t('Add to Discord','Bot meghívása')} ${icon('external')}</a>`:''}
+    <a class="button" href="${session?'/dashboard':'/login'}">${t('Open dashboard','Kezelőfelület')} ${icon('arrow')}</a></div></div>${logo()}</section>
+    <section class="metrics" aria-label="${t('Live statistics','Élő statisztikák')}">
+    ${[['servers','servers',t('Servers','Szerverek')],['people','members',t('Server memberships','Szervertagságok')],['signal','latency',t('Gateway latency','Válaszidő')]].map(([glyph,key,label])=>
+      `<div>${icon(glyph)}<div><span>${label}</span><strong id="${key}">${num(data[key])}${key==='latency' && data.latency!=null?' ms':''}</strong></div>${key==='latency'?'<svg id="trend" viewBox="0 0 160 42" aria-hidden="true"><polyline fill="none" stroke="currentColor" stroke-width="2"/></svg>':''}</div>`).join('')}</section>
+    <section class="block split" id="demo"><div><p class="label">${t('Interactive demo','Interaktív bemutató')}</p>
+    <h2>${t('Try a ticket.','Próbálj ki egy ticketet.')}</h2><p>${t('Sample data only. Try the steps a member and a moderator take to resolve a request.',
+    'Mintaadatokkal követheted végig, hogyan kér segítséget egy tag, és hogyan válaszol a moderátor.')}</p>
+    <a class="text-link" href="/commands">${t('Explore commands','Parancsok megtekintése')} ${icon('arrow')}</a></div>
+    <div class="demo"><div class="flex"><b># <span id="demo-channel">support</span></b><small>${t('Sample data','Mintaadatok')}</small></div><div class="mock">
+    ${mark}<div><b>NEXA <small>APP</small></b><p id="demo-message" aria-live="polite">${t('How can we help?','Miben segíthetünk?')}</p>
+    <button id="demo-go">${icon('ticket')} ${t('Open a ticket','Ticket nyitása')}</button></div></div></div></section>
+    <section id="updates" class="block split"><div><p class="label">${t('Release log','Kiadási napló')}</p><h2>${t('Latest updates','Frissítések')}</h2>
+      <a class="text-link" href="/changelog">${t('View all','Összes frissítés')} ${icon('arrow')}</a></div>
+    <div>${releases.slice(0,3).map(item=>`<div class="release"><small>v${esc(item.version)}</small><b>${esc(lang==='en' && item.notes_en?.[0] || item.title)}</b></div>`).join('')||t('No public updates available.','Nincs elérhető nyilvános frissítés.')}</div></section>${promo}
+    <section class="block flex wrap"><h2>${t('Free access','Ingyenes hozzáférés')}</h2><a class="button" href="/discover">${t('Explore servers','Szerverek felfedezése')} ${icon('arrow')}</a></section>`);
+}
+function login(lang) {
+  const t=translate(lang);
+  return page(lang,'/login',null,t('Sign in','Belépés'),`<section class="hero login"><div><p class="label">NEXA / DISCORD</p>
+  <h1>${t('Choose your <em>server.</em>','Válassz <em>szervert.</em>')}</h1>
+  <p>${t('Sign in on Discord to see which servers you can manage. NEXA requests your profile and server list.',
+    'Jelentkezz be a Discordon. A NEXA a profilod és a szerverlistád alapján megmutatja, melyik szervert kezelheted.')}</p>
+  <a class="button primary" href="/login?authorize=1">${t('Continue with Discord','Belépés Discorddal')} ${icon('external')}</a></div>${logo()}</section>`);
+}
+async function opened(userId,guildId) {
+  return core.query(`INSERT INTO nexa6_server_preferences(user_id,guild_id,last_opened) VALUES($1,$2,now())
+    ON CONFLICT(user_id,guild_id) DO UPDATE SET last_opened=excluded.last_opened`,[userId,guildId]);
+}
+async function preferences(userId) {
+  return (await core.query('SELECT guild_id,favorite,last_opened FROM nexa6_server_preferences WHERE user_id=$1',[userId])).rows;
+}
+async function picker(client,session,guilds,search='') {
+  const lang=session.language,t=translate(lang);
+  const prefs=await preferences(session.user.id).catch(()=>null);
+  const map=new Map((prefs||[]).map(row=>[row.guild_id,row]));
+  const rows=guilds.map(({botGuild:g})=>{
+    const row=map.get(g.id),img=g.iconURL?.({size:64}),name=esc(g.name);
+    const online=client.isReady?.() && g.available!==false;
+    return `<li data-server="${esc(g.id)}" data-time="${Number(row?.last_opened||0)}">
+      <a href="/dashboard/guild/${esc(g.id)}/control">${img?`<img loading="lazy" src="${esc(img)}" alt="">`:`<span class="avatar">${esc(g.name.slice(0,1))}</span>`}
+      <span class="grow"><b>${name}</b><small>${esc(g.id)}</small></span><span class="badge"><i class="dot" data-online="${!!online}"></i><span>${online?t('Online','Elérhető'):t('Unavailable','Nem elérhető')}</span></span>${icon('arrow')}</a>
+      ${prefs?`<button data-star aria-pressed="${!!row?.favorite}" aria-label="${t('Favorite','Kedvenc')} · ${name}">${icon('star')}</button>`:''}</li>`;
+  }).join('');
+  return page(lang,'/dashboard',session,t('Servers','Szerverek'),`<section class="workspace" id="picker" data-csrf="${esc(session.csrf)}">
+    <p class="label">${t('Dashboard','Kezelőfelület')} / DISCORD</p><h1>${t('Your servers','Szervereim')}</h1>
+    <div class="toolbar"><div class="flex wrap"><button data-sort="all" aria-pressed="true">${t('All','Összes')}</button>
+      ${prefs?`<button data-sort="favorite" aria-pressed="false">${t('Favorites','Kedvencek')}</button>
+      <button data-sort="recent" aria-pressed="false">${t('Recent','Legutóbbiak')}</button>`:''}</div>
+    <label class="search">${icon('search')}<input type="search" maxlength="100" aria-label="${t('Name or ID','Név vagy azonosító')}" placeholder="${t('Name or ID','Név vagy azonosító')}" value="${esc(String(search||'').slice(0,100))}"></label></div>
+    <div id="notice" role="status">${prefs?'':t('Favorites unavailable.','A kedvencek nem érhetők el.')}</div>
+    <ul class="servers">${rows}</ul><p id="empty" ${rows?'hidden':''}>${t('No matching servers.','Nincs találat.')}</p>
+    </section>`);
+}
+
+function editor(session) {
+  const lang=session.language,t=translate(lang),actor=session.user.id;
+  const can=themeActions(actor),edit=can.includes('edit'),test=can.includes('test'),publish=can.includes('publish');
+  const button=(action,en,hu,cls='')=>`<button type="button" class="${cls}" data-action="${action}">${t(en,hu)}</button>`;
+  const field=(id,label,type='text',extra='')=>`<label>${label}<input type="${type}" name="${id}" ${extra}></label>`;
+  return page(lang,'/owner/themes',session,'Theme Center',`<section class="workspace" id="studio" data-csrf="${esc(session.csrf)}">
+    <p class="label"><a href="/owner">Owner Center</a> / NEXA</p>
+    <div class="toolbar"><h1>Theme Center</h1><div class="badge"><i class="dot"></i><b id="active"></b></div></div>
+    <div id="notice" role="status" aria-live="polite"></div>
+    <div class="studio"><form id="edit" autocomplete="off"><fieldset id="ready" disabled>
+    <div class="toolbar"><label class="grow">${t('Theme','Téma')}<select name="theme"></select></label>
+    <small id="rev"></small></div>
+    <fieldset ${edit?'':'disabled'}><div class="pair">${field('accent',t('Accent','Kiemelés'),'color')}${field('background',t('Background','Háttér'),'color')}</div>
+    <label>${t('Effect','Effekt')}<select name="effect"></select></label>
+    <label>${t('Intensity','Intenzitás')} <output></output><input type="range" min="0" max="100" name="intensity"></label>
+    ${field('activity',t('Bot activity','Bot aktivitása'),'text','maxlength="100"')}
+    ${edit?`<details class="artwork"><summary>${t('Brand assets','Arculati elemek')}</summary>
+    <p class="hint">${t('PNG images or a WOFF2 font, up to 2 MB per file. Uploads are stored immediately. Avatar and banner are previews only.',
+      'PNG-képek vagy WOFF2 betűtípus, fájlonként legfeljebb 2 MB. A feltöltést azonnal tároljuk. Az avatar és a banner csak az előnézetben látszik.')}</p>
+    ${[['logo','Logo','Logó'],['background','Background','Háttér'],['avatar','Avatar','Avatar'],['banner','Banner','Banner'],['font','Font','Betűtípus']].map(([key,en,hu])=>
+      `<div class="art-row"><label>${t(en,hu)}<input type="file" data-upload="${key}" accept="${key==='font'?'.woff2':'image/png'}"></label>
+       <button class="small" type="button" data-clear="${key}" hidden>${t('Remove','Eltávolítás')}</button></div>`).join('')}</details>`:''}</fieldset>
+    ${edit?`<div class="flex wrap">${button('save','Save draft','Piszkozat mentése','primary')}${button('copy','Copy to Custom','Másolás a Custom témába')}${button('reset','Reset draft','Piszkozat visszaállítása')}</div>`:''}
+    </fieldset></form>
+    <div><div class="toolbar"><span class="label">${t('Preview','Előnézet')}</span><div class="flex wrap">
+    ${[['desktop','Web','Web'],['mobile','Mobile','Mobil'],['profile','Profile','Profil'],['ticket','Ticket','Ticket'],['stream','Stream','Stream']].map(([key,en,hu])=>
+      `<button type="button" class="small" data-view="${key}" aria-pressed="${key==='desktop'}">${t(en,hu)}</button>`).join('')}</div></div>
+    <div class="stage"><div id="preview" data-view="desktop"><div class="effects"></div>
+    <div class="mock"><div class="symbol">${mark}</div><div><b>NEXA</b><p id="preview-text"></p><span id="preview-label"></span></div></div></div></div>
+    <p class="hint">${t('Sample preview. Activation changes NEXA colors, web effects and bot activity. Server names and roles stay intact.',
+      'Mintaelőnézet. Az aktiválás a NEXA színeit, a webes effekteket és a bot aktivitását módosítja. A szerverek nevei és rangjai megmaradnak.')}</p>
+    </div></div>
+    <form id="manage"><fieldset disabled id="controls">
+    ${test?`<section class="block split"><div><h2>${t('Server trial','Szerverpróba')}</h2><p>${t('Apply the saved colors only to NEXA cards and registered panels on this server.',
+    'A mentett színek csak a kiválasztott szerver NEXA-kártyáin és regisztrált paneljein jelennek meg.')}</p></div><div>
+    <label>${t('Test server','Tesztszerver')}<select name="guild"></select></label><div class="flex wrap">${button('test','Apply trial','Próba indítása')}${button('untest','End trial','Próba befejezése')}</div></div></section>`:''}
+    ${publish?`<section class="block split"><div><h2>${t('Global theme','Globális téma')}</h2>
+      <p>${t('Scheduled themes replace the base temporarily. A manual override stays on until you resume the calendar.',
+        'Az időzített témák átmenetileg felváltják az alaptémát. A kézi felülbírálás a naptár folytatásáig érvényes.')}</p>
+      <small id="base"></small></div><div class="flex wrap">
+      ${button('publish','Set global base','Globális alaptéma beállítása','primary')}
+      ${button('manual','Override calendar','Naptár felülbírálása')+button('resume','Resume calendar','Naptár folytatása')}</div></section>
+    <section class="block split"><div><h2>${t('Calendar','Naptár')}</h2><p>${t('All events share one local time zone. The end minute belongs to the next interval.','Az események közös helyi időzónát használnak. A záró perc már a következő időszaké.')}</p>
+      <div id="slots"></div></div>
+    <div>${field('start',t('Starts','Kezdés'),'datetime-local')}${field('end',t('Ends','Befejezés'),'datetime-local')}
+    ${field('zone',t('Time zone','Időzóna'),'text','value="Europe/Budapest" maxlength="64"')}
+    <label class="flex"><input type="checkbox" name="annual" value="1">${t('Repeat annually','Éves ismétlés')}</label>
+    ${button('schedule','Schedule saved theme','Mentett téma időzítése')}</div></section>
+    <section class="block split"><div><h2>${t('Panel sync','Panelszinkron')}</h2><p id="jobs"></p><div id="failures"></div>${button('retry','Retry failed edits','Hibás frissítések újrapróbálása')}</div>
+      <div><h3>${t('Change history','Módosítások')}</h3><div id="history"></div>
+      ${config.isBotOwner(actor)?button('restore','Restore original colors and clear trials and calendar','Eredeti színek visszaállítása, próbák és időzítések törlése'):''}</div></section>`:''}
+    </fieldset></form>
+    <dialog><form method="dialog"><h3 id="prompt"></h3><div class="flex"><button value="cancel">${t('Cancel','Mégse')}</button><button class="primary" value="ok">${t('Confirm','Megerősítés')}</button></div></form></dialog>
+    </section>`);
+}
+
+async function route(client,request,response,url,session,h) {
+  if (!enabled()) return false;
+  const path=url.pathname;
+  if (path.startsWith('/owner/themes/assets/') || path.startsWith('/evolution/assets/')) {
+    try {return await require('./evolution-art').serve(request,response,url,session,h);}
+    catch(error) {h.sendJson(response,error.status||503,{error:error.reason||'unavailable'});return true;}
+  }
+  if (!['/owner/themes','/owner/themes/state','/dashboard/favorites','/evolution/public'].includes(path)) return false;
+  const actor=session?.user.id;
+  try {
+    if (path==='/evolution/public' && request.method==='GET') {
+      h.sendJson(response,200,{stats:stats(client),theme:theme.current()});
+      return true;
+    }
+    if (!actor) throw {status:401,reason:'session'};
+    if (path==='/owner/themes' && request.method==='GET') {
+      if(!themeActions(actor).length) throw {status:403,reason:'forbidden'};
+      h.sendHtml(response,200,editor(session));return true;
+    }
+    if (request.method==='GET' && path==='/owner/themes/state') {
+      h.sendJson(response,200,{...await theme.read(client,actor),primary:config.isBotOwner(actor)});return true;
+    }
+    if (path==='/dashboard/favorites' && request.method==='GET') {
+      const byId=new Map((await preferences(actor)).map(p=>[p.guild_id,p]));
+      const allowed=session.evolutionPicker||[],settings=config.getOwnerSettings();
+      const ownerView=session.evolutionOwner || config.isOwnerUser(actor);
+      h.sendJson(response,200,allowed.flatMap(id=>{
+        const guild=client.guilds.cache.get(id);
+        if (!guild || guildHiddenFromUser(settings,id,actor,guild.ownerId)) return [];
+        if (ownerView && !ownerCanSeeGuild(actor,id,settings,guild.ownerId)) return [];
+        const pref=byId.get(id);
+        return [{id,favorite:!!pref?.favorite,time:Number(pref?.last_opened||0),online:client.isReady() && guild.available!==false}];
+      }));
+      return true;
+    }
+    if (request.method!=='POST' || !['/dashboard/favorites','/owner/themes'].includes(path)) throw {status:405};
+    const form=await h.readBody(request);
+    if (!session.csrf || form.get('csrf')!==session.csrf) throw {status:403,reason:'session'};
+    if (path==='/dashboard/favorites') {
+      const id=form.get('guild'),guild=client.guilds.cache.get(id),value=form.get('favorite');
+      if(!guild || !['1','0'].includes(value) || !await h.userCanManageGuild(session,session.guilds.find(g=>g.id===id),guild))
+        throw {status:403,reason:'forbidden'};
+      await core.query(`INSERT INTO nexa6_server_preferences(user_id,guild_id,favorite) VALUES($1,$2,$3)
+        ON CONFLICT(user_id,guild_id) DO UPDATE SET favorite=excluded.favorite`,[actor,id,value==='1']);
+      h.sendJson(response,200,{favorite:value==='1'});
+    } else {
+      h.sendJson(response,200,{...await theme.change(client,actor,Object.fromEntries(form)),primary:config.isBotOwner(actor)});
+    }
+  } catch(error) {
+    h.sendJson(response,error.status||503,{error:error.reason||'unavailable',field:error.field||''});
+  }
+  return true;
+}
+module.exports={enabled,bridge,route,login,home,picker,opened,stats,editor};
+
+},
 "src/ai.js": function(module, exports, require) {
 const {
   ChannelType,
@@ -4154,8 +4886,12 @@ async function installApplicationPanel(guild, template, botUser) {
   const existing = messages?.find((message) => message.author.id === botUser.id && message.embeds[0]?.footer?.text?.startsWith(marker));
   const payload = applicationPanel(template);
   const nextFooter = payload.embeds[0]?.footer?.text;
-  if (existing && existing.embeds[0]?.footer?.text !== nextFooter) await existing.edit(payload);
-  else if (!existing) await channel.send(payload);
+  const changed=existing && existing.embeds[0]?.footer?.text!==nextFooter;
+  const message=!existing?await channel.send(payload):changed?await existing.edit(payload):existing;
+  if (process.env.NEXA_EVOLUTION_ENABLED==='1') {
+    await require('./evolution-panels').track(message,botUser.id,Boolean(changed))
+      .catch(()=>console.warn('Evolution TGF panel registration unavailable'));
+  }
   return channel;
 }
 
@@ -7258,6 +7994,11 @@ function sanitizeOwnerSettings(input = {}) {
       if(id&&ownerUsers.includes(id))ownerGuildAccess[id]=ids(guildIds,5000);
     }
   }
+  const themeGrants={};
+  for (const ownerId of ownerUsers) {
+    const requested=input.themeGrants?.[ownerId];
+    if (Array.isArray(requested)) themeGrants[ownerId]=require('./access-policy').actions.filter(key=>requested.includes(key));
+  }
   const ownerSelfVisibility={};
   if(input.ownerSelfVisibility&&typeof input.ownerSelfVisibility==='object'&&!Array.isArray(input.ownerSelfVisibility)){
     for(const [ownerId,enabled] of Object.entries(input.ownerSelfVisibility).slice(0,25)){
@@ -7280,6 +8021,7 @@ function sanitizeOwnerSettings(input = {}) {
     ownerAclEnabled,
     ownerUsers,
     ownerGuildAccess,
+    themeGrants,
     ownerSelfVisibility,
     ownerSelfGuildAccess,
     ownerPinnedGuilds,
@@ -10871,6 +11613,8 @@ module.exports = { SCHEMA, provisionRpServer, runConfiguredRpProvision };
 const {syncBelvGuildCommand,buildBelvRosterCommand}=require('./belv-roster');
 const { buildTicketCommand }=require('./ticket-operations');
 const { diagnosticsPage }=require('./owner-diagnostics');
+const { guildHiddenFromUser, ownerCanSeeGuild, themeActions } = require('./access-policy');
+const evolution = require('./evolution-web');
 const { ownerAccessPanel } = require('./owner-access');
 const membership = require('./network-owner');
 const crypto = require('node:crypto');
@@ -10997,11 +11741,12 @@ function rateAllowed(request) {
   const address = String(request.headers['x-forwarded-for'] || request.socket?.remoteAddress || 'unknown').split(',')[0].trim();
   const now = Date.now();
   const current = requestWindows.get(address);
-  const window = !current || now - current.startedAt > 60_000 ? { startedAt: now, count: 0 } : current;
+  const window = !current || now - current.startedAt > 60_000 ? { startedAt: now, count: 0, posts: 0 } : current;
+  // Status polling counts against the overall limit, never the write quota.
   window.count += 1;
+  if (request.method === 'POST') window.posts += 1;
   requestWindows.set(address, window);
-  const limit = request.method === 'POST' ? 40 : 180;
-  return window.count <= limit;
+  return window.count <= 180 && (request.method !== 'POST' || window.posts <= 40);
 }
 
 function escapeHtml(value) {
@@ -12129,7 +12874,7 @@ html body.nexa-v153 .home-feature:nth-child(3n+1){border-top:2px solid #6382e6}
 html body.nexa-v153 .home-feature:nth-child(3n+2){border-top:2px solid #9c79e4}
 html body.nexa-v153 .home-feature:nth-child(3n){border-top:2px solid #54aecf}
 @media(min-width:1050px){html body.nexa-v153 .home-features .home-feature:first-child{grid-column:span 2}}
-</style></head><body ${customBranding ? `style="--primary:${brandPrimary}!important;--accent:${brandAccent}!important;--nexa-brand-primary:${brandPrimary};--nexa-brand-accent:${brandAccent}" data-custom-branding="true"` : ''} data-session-user="${escapeHtml(user?.id||'')}" class="nexa-v153 ${publicPath ? 'public-site' : ''} ${ownerView ? 'owner-mode' : ''}${isGuildSettingsPage ? ' nexa-settings-page' : ''}${redesignShell ? ' app-redesign-v26' : ''}${activePage ? ` page-${escapeHtml(activePage)}` : ''}"><header class="topbar${redesignShell ? ' v2-topbar' : ''}"><div class="topbar-inner">${redesignShell ? `<button class="sidebar-toggle" type="button" data-sidebar-toggle aria-controls="workspace-navigation" aria-expanded="false" aria-label="${pageLanguage === 'en' ? 'Menu' : 'Menü'}">☰</button>` : ``}<a class="brand" href="${homeUrl}" aria-label="NexaBot"><span class="brand-mark" aria-hidden="true">${brandLogo ? `<img class="custom-brand-logo" src="${escapeHtml(brandLogo)}" alt="" referrerpolicy="no-referrer">` : 'N'}</span><span class="brand-text">${customBranding ? escapeHtml(productName) : 'Nexa<span>Bot</span>'}</span></a>${redesignShell ? `<div class="v2-top-context"><span>${ownerView ? 'Owner Center' : activeGuildId ? (pageLanguage === 'en' ? 'Server settings' : 'Szerverbeállítások') : (pageLanguage === 'en' ? 'Workspace' : 'Munkaterület')}</span><strong>${escapeHtml(currentGuild?.name || (ownerView ? 'Owner Center' : title))}</strong></div>` : ''}<a class="live-pill" href="/health">NEXA · SYSTEM STATUS</a><nav class="navlinks" aria-label="${pageLanguage === 'en' ? 'Main navigation' : 'Fő navigáció'}"><a${navClass('platform')} href="${platformUrl}">${platformLabel}</a><a${navClass('discover')} href="/discover?lang=${pageLanguage}">NEXA Discover</a><a${navClass('network-events')} href="/network/events?lang=${pageLanguage}">${pageLanguage === 'en' ? 'Events' : 'Események'}</a><a${navClass('commands')} href="${commandsUrl}">${commandsLabel}</a><a${navClass('guide')} href="${guideUrl}">${guideLabel}</a><a${navClass('privacy')} href="${privacyUrl}">${privacyLabel}</a></nav><div class="spacer"></div>${redesignShell ? `<div class="top-workspace-tools"><a href="/notifications" aria-label="${pageLanguage === 'en' ? 'Notifications' : 'Értesítések'}" title="${pageLanguage === 'en' ? 'Notifications' : 'Értesítések'}">◉</a><a href="${guideUrl}" aria-label="${guideLabel}" title="${guideLabel}">?</a></div>` : ''}${localeSwitcher}${userMenu}</div></header>${redesignShell ? `<div class="v2-app"><aside class="sidebar v2-sidebar" id="workspace-navigation"><div class="v2-sidebar-head"><span class="v2-sidebar-mark">N</span><div><strong>${ownerView ? 'Owner Operations' : currentGuild?.name || (pageLanguage === 'en' ? 'Workspace' : 'Munkaterület')}</strong><small>${ownerView ? 'SYSTEM CONTROL' : activeGuildId || 'NEXA COMMAND DECK'}</small></div></div><div class="v2-sidebar-nav">${sidebarNavigation}</div><div class="v2-sidebar-foot"><span class="v2-online-indicator"></span><span>${pageLanguage === 'en' ? 'NEXA services operational' : 'NEXA szolgáltatások működnek'}</span></div></aside><main class="workspace-main">${activePage === 'server-picker' || activePage === 'owner-workspace' || isGuildSettingsPage ? '' : `<header class="workspace-heading"><div><div class="workspace-overline">${ownerView ? 'OWNER CENTER' : activeGuildId ? 'SERVER WORKSPACE' : 'NEXA DASHBOARD'}</div><h1>${escapeHtml(title)}</h1><p>${ownerView ? (pageLanguage === 'en' ? 'System overview, service health and administration.' : 'Rendszeráttekintés, szolgáltatásállapot és adminisztráció.') : activeGuildId ? (pageLanguage === 'en' ? 'Manage this Discord server from one workspace.' : 'A Discord-szerver kezelése egyetlen munkafelületről.') : (pageLanguage === 'en' ? 'Your servers, account and NEXA tools.' : 'Szervereid, fiókod és NEXA eszközeid.')}</p></div><a class="workspace-status" href="/health"><i></i>${pageLanguage === 'en' ? 'Systems online' : 'Rendszerek online'} <span>></span></a></header>`}<div class="workspace-content">${content}</div></main></div>` : `<main class="public-main">${content}</main>${publicPath ? `<footer class="public-site-foot">
+</style>${evolution.bridge(activeGuildId)}</head><body ${customBranding ? `style="--primary:${brandPrimary}!important;--accent:${brandAccent}!important;--nexa-brand-primary:${brandPrimary};--nexa-brand-accent:${brandAccent}" data-custom-branding="true"` : ''} data-session-user="${escapeHtml(user?.id||'')}" class="nexa-v153 ${publicPath ? 'public-site' : ''} ${ownerView ? 'owner-mode' : ''}${isGuildSettingsPage ? ' nexa-settings-page' : ''}${redesignShell ? ' app-redesign-v26' : ''}${activePage ? ` page-${escapeHtml(activePage)}` : ''}"><header class="topbar${redesignShell ? ' v2-topbar' : ''}"><div class="topbar-inner">${redesignShell ? `<button class="sidebar-toggle" type="button" data-sidebar-toggle aria-controls="workspace-navigation" aria-expanded="false" aria-label="${pageLanguage === 'en' ? 'Menu' : 'Menü'}">☰</button>` : ``}<a class="brand" href="${homeUrl}" aria-label="NexaBot"><span class="brand-mark" aria-hidden="true">${brandLogo ? `<img class="custom-brand-logo" src="${escapeHtml(brandLogo)}" alt="" referrerpolicy="no-referrer">` : 'N'}</span><span class="brand-text">${customBranding ? escapeHtml(productName) : 'Nexa<span>Bot</span>'}</span></a>${redesignShell ? `<div class="v2-top-context"><span>${ownerView ? 'Owner Center' : activeGuildId ? (pageLanguage === 'en' ? 'Server settings' : 'Szerverbeállítások') : (pageLanguage === 'en' ? 'Workspace' : 'Munkaterület')}</span><strong>${escapeHtml(currentGuild?.name || (ownerView ? 'Owner Center' : title))}</strong></div>` : ''}<a class="live-pill" href="/health">NEXA · SYSTEM STATUS</a><nav class="navlinks" aria-label="${pageLanguage === 'en' ? 'Main navigation' : 'Fő navigáció'}"><a${navClass('platform')} href="${platformUrl}">${platformLabel}</a><a${navClass('discover')} href="/discover?lang=${pageLanguage}">NEXA Discover</a><a${navClass('network-events')} href="/network/events?lang=${pageLanguage}">${pageLanguage === 'en' ? 'Events' : 'Események'}</a><a${navClass('commands')} href="${commandsUrl}">${commandsLabel}</a><a${navClass('guide')} href="${guideUrl}">${guideLabel}</a><a${navClass('privacy')} href="${privacyUrl}">${privacyLabel}</a></nav><div class="spacer"></div>${redesignShell ? `<div class="top-workspace-tools"><a href="/notifications" aria-label="${pageLanguage === 'en' ? 'Notifications' : 'Értesítések'}" title="${pageLanguage === 'en' ? 'Notifications' : 'Értesítések'}">◉</a><a href="${guideUrl}" aria-label="${guideLabel}" title="${guideLabel}">?</a></div>` : ''}${localeSwitcher}${userMenu}</div></header>${redesignShell ? `<div class="v2-app"><aside class="sidebar v2-sidebar" id="workspace-navigation"><div class="v2-sidebar-head"><span class="v2-sidebar-mark">N</span><div><strong>${ownerView ? 'Owner Operations' : currentGuild?.name || (pageLanguage === 'en' ? 'Workspace' : 'Munkaterület')}</strong><small>${ownerView ? 'SYSTEM CONTROL' : activeGuildId || 'NEXA COMMAND DECK'}</small></div></div><div class="v2-sidebar-nav">${sidebarNavigation}</div><div class="v2-sidebar-foot"><span class="v2-online-indicator"></span><span>${pageLanguage === 'en' ? 'NEXA services operational' : 'NEXA szolgáltatások működnek'}</span></div></aside><main class="workspace-main">${activePage === 'server-picker' || activePage === 'owner-workspace' || isGuildSettingsPage ? '' : `<header class="workspace-heading"><div><div class="workspace-overline">${ownerView ? 'OWNER CENTER' : activeGuildId ? 'SERVER WORKSPACE' : 'NEXA DASHBOARD'}</div><h1>${escapeHtml(title)}</h1><p>${ownerView ? (pageLanguage === 'en' ? 'System overview, service health and administration.' : 'Rendszeráttekintés, szolgáltatásállapot és adminisztráció.') : activeGuildId ? (pageLanguage === 'en' ? 'Manage this Discord server from one workspace.' : 'A Discord-szerver kezelése egyetlen munkafelületről.') : (pageLanguage === 'en' ? 'Your servers, account and NEXA tools.' : 'Szervereid, fiókod és NEXA eszközeid.')}</p></div><a class="workspace-status" href="/health"><i></i>${pageLanguage === 'en' ? 'Systems online' : 'Rendszerek online'} <span>></span></a></header>`}<div class="workspace-content">${content}</div></main></div>` : `<main class="public-main">${content}</main>${publicPath ? `<footer class="public-site-foot">
 <span>NEXA Bot</span>
 <nav aria-label="${pageLanguage === 'en' ? 'Footer navigation' : 'Lábléc navigáció'}">
 <a href="/discover?lang=${pageLanguage}">NEXA Discover</a>
@@ -13283,12 +14028,6 @@ function guildIcon(guild) {
     : `<div class="server-icon">${escapeHtml(guild.name.slice(0, 2).toUpperCase())}</div>`;
 }
 
-function guildHiddenFromUser(settings, guildId, userId, guildOwnerId = null) {
-  const hidden=(settings?.hiddenGuilds||[]).includes(String(guildId||''));
-  if(!hidden)return false;
-  return !isBotOwner(userId)&&(!userId||String(userId)!==String(guildOwnerId||''));
-}
-
 async function userCanManageGuild(session, oauthGuild, botGuild) {
   if(!botGuild||!session?.user?.id)return false;
   if(guildHiddenFromUser(getOwnerSettings(),botGuild.id,session.user.id,botGuild.ownerId))return false;
@@ -13297,17 +14036,6 @@ async function userCanManageGuild(session, oauthGuild, botGuild) {
   if(!member)return false;
   const roleId=getGuildConfig(botGuild.id).roles.dashboard;
   return member.id===botGuild.ownerId||Boolean(member.permissions?.has(PermissionFlagsBits.ManageGuild))||Boolean(roleId&&member.roles.cache.has(roleId));
-}
-
-function ownerCanSeeGuild(userId, guildId, settings = getOwnerSettings(), guildOwnerId = null) {
-  const id=String(userId||''), serverId=String(guildId||'');
-  if(isBotOwner(id))return true;
-  if(guildHiddenFromUser(settings,serverId,id,guildOwnerId))return false;
-  if(!settings.ownerUsers?.includes(id))return false;
-  const allowed=settings.ownerGuildAccess?.[id];
-  if(Array.isArray(allowed)&&!allowed.includes(serverId))return false;
-  if(settings.ownerSelfVisibility?.[id]===true&&Array.isArray(settings.ownerSelfGuildAccess?.[id]))return settings.ownerSelfGuildAccess[id].includes(serverId);
-  return true;
 }
 
 async function manageableGuilds(client, session) {
@@ -13904,7 +14632,7 @@ function ownerWorkspace(session, saved, view, panel) {
   ] : [
     ['overview', 'Áttekintés'], ['servers', 'Szervereim'], ['activity', 'NEXA-aktivitás']
   ];
-  const nav = `<nav class="owner-workspace-nav" aria-label="Owner Center">${navItems.map(([key, label]) => `<a${view === key ? ' class="active" aria-current="page"' : ''} href="/owner?view=${key}">${label}</a>`).join('')}${primaryOwner ? '<a href="/owner/home-servers">Szerverhirdetések</a>' : ''}</nav>`;
+  const nav = `<nav class="owner-workspace-nav" aria-label="Owner Center">${navItems.map(([key, label]) => `<a${view === key ? ' class="active" aria-current="page"' : ''} href="/owner?view=${key}">${label}</a>`).join('')}${evolution.enabled() && themeActions(session.user.id).length?'<a href="/owner/themes">Theme Center</a>':''}${primaryOwner ? '<a href="/owner/home-servers">Szerverhirdetések</a>' : ''}</nav>`;
   const notice = saved ? '<div class="notice">A tulajdonosi beállítás mentve.</div>' : '';
   const heading = view === 'overview' && (session.user.global_name || session.user.username)
     ? 'Üdvözlünk, ' + escapeHtml(session.user.global_name || session.user.username)
@@ -14937,7 +15665,13 @@ function settingsPage(guild, config, session, saved = false, options = {}) {
     ? `<img class="guild-console-banner" src="https://cdn.discordapp.com/banners/${guildId}/${escapeHtml(guild.banner)}.webp?size=1024" alt="" decoding="async">`
     : '';
   const content = `<div class="guild-settings view-${view} guild-console" data-dashboard-view="${view}">
+${evolution.enabled()?`<nav aria-label="${en?'Breadcrumb':'Navigációs útvonal'}" class="evolution-path">
+  <a href="/dashboard">${en?'Servers':'Szerverek'}</a><span aria-hidden="true">/</span>
+  <b>${escapeHtml(guild.name)}</b><span aria-hidden="true">/</span>
+  <span aria-current="page">${settingsTitle}</span></nav>`:''}
 <style>
+.evolution-path{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;margin:0 0 14px;color:#b9c9de;overflow-wrap:anywhere}
+.evolution-path a{color:var(--accent,#50e8d1);text-decoration:underline;text-underline-offset:3px}
 .guild-console{--console-edge:#293a5f;--console-muted:#adbbd7;--console-blue:#88b9ff}
 .guild-console-intro{display:grid;grid-template-columns:minmax(0,1.9fr) minmax(222px,1fr);gap:10px;margin-bottom:12px}
 .guild-console-hero{position:relative;isolation:isolate;overflow:hidden;min-width:0;min-height:122px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;padding:17px 19px;border:1px solid #3a4c76;border-radius:12px;background:linear-gradient(112deg,#121b34,#1e2d54 84%)}
@@ -15072,7 +15806,7 @@ body.nexa-settings-page .guild-console .settings>section .switch>input:disabled{
 <nav class="guild-console-jump" aria-label="${en ? 'Settings sections' : 'Beállítási szakaszok'}">
   ${sectionLinks.map(([id, label]) => `<a href="#${id}">${label}</a>`).join('')}
 </nav>
-${saved ? '<div class="notice">✓ A NEXA beállításai mentve. A panelek szinkronizálása lefutott.</div>' : ''}${ticketSyncError ? '<div class="notice error">A beállítások mentve, de egy vagy több panel frissítése nem sikerült. Ellenőrizd a bot csatornajogosultságait.</div>' : ''}${validationError ? `<div class="notice error"><strong>⚠️ The settings were not saved.</strong><br>${escapeHtml(validationError)}${validationField ? `<br><span class="muted">The page kept your changes and highlighted the field that needs attention.</span>` : ''}</div>` : ''}${!isPersistentStore() ? '<div class="notice warn">⚠️ Az adatbázis még nincs beállítva, ezért az AI-memória, XP, emlékeztetők és szolgálati statisztika újraindításkor elveszhet.</div>' : ''}${rpEnabled ? '<div class="notice">🎭 <strong>Owner RP aktív ezen a szerveren.</strong> Discordon a /telepites paranccsal a teljes alap RP-rendszer, a /dokumentum-panelek paranccsal pedig kizárólag a meglévő csatornák dokumentumpaneljei telepíthetők.</div>' : ''}
+${saved ? '<div class="notice">✓ A NEXA beállításai mentve. A panelek szinkronizálása lefutott.</div>' : ''}${ticketSyncError ? '<div class="notice error">A beállítások mentve, de egy vagy több panel frissítése nem sikerült. Ellenőrizd a bot csatornajogosultságait.</div>' : ''}${validationError ? `<div class="notice error"><strong>⚠️ The settings were not saved.</strong><br><span id="settings-validation-message">${escapeHtml(validationError)}</span>${validationField ? `<br><span class="muted">The page kept your changes and highlighted the field that needs attention.</span>` : ''}</div>` : ''}${!isPersistentStore() ? '<div class="notice warn">⚠️ Az adatbázis még nincs beállítva, ezért az AI-memória, XP, emlékeztetők és szolgálati statisztika újraindításkor elveszhet.</div>' : ''}${rpEnabled ? '<div class="notice">🎭 <strong>Owner RP aktív ezen a szerveren.</strong> Discordon a /telepites paranccsal a teljes alap RP-rendszer, a /dokumentum-panelek paranccsal pedig kizárólag a meglévő csatornák dokumentumpaneljei telepíthetők.</div>' : ''}
 <form method="post" action="/dashboard/guild/${escapeHtml(guild.id)}" data-smart-settings data-persist-draft data-focus-field="${escapeHtml(validationField)}"><input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}"><input type="hidden" name="dashboard_view" value="${escapeHtml(view)}"><div class="settings">
 <section id="modules" class="card section"><div class="section-kicker">Alaprendszer</div><h2 class="section-title">${en ? 'Modules' : 'Modulok'}</h2><div class="field-grid"><div><label for="language">Bot nyelve ezen a szerveren</label><select id="language" name="language">${option('en','English (default)',config.language)}${option('hu','Magyar',config.language)}</select><div class="help">A panelek és a Discord-válaszok a kiválasztott nyelven jelennek meg.</div></div><div><label for="commandLanguage">/ parancsok nyelve</label><select id="commandLanguage" name="commandLanguage">${option("auto","Automatikus • a Discord nyelve alapján",config.commandLanguage)}${option("hu","Mindig magyar",config.commandLanguage)}${option("en","Always English",config.commandLanguage)}</select><div class="help">Mentés után az adott szerveren frissülnek a slash parancsnevek.</div></div></div><div class="module-grid">${moduleCheck(guild.id,'protection','module_protection','Automod és védelem',config.modules.protection,'Spam-, link- és tartalomvédelem.')}${moduleCheck(guild.id,'moderation','module_moderation','Moderáció',config.modules.moderation,'Case ID és tagválasztós moderációs panel.')}${moduleCheck(guild.id,'logging','module_logging','Részletes naplózás',config.modules.logging)}${moduleCheck(guild.id,'welcome','module_welcome','Welcome és Auto Role',config.modules.welcome)}<a href="#community" class="guild-console-action">${en ? 'Levels & rewards' : 'Szintek és jutalmak'} ↗</a>${moduleCheck(guild.id,'reactionRoles','module_reactionRoles','Button / Reaction Role',config.modules.reactionRoles)}${moduleCheck(guild.id,'customCommands','module_customCommands','Custom Commands',config.modules.customCommands)}${moduleCheck(guild.id,'giveaways','module_giveaways','Giveaway',config.modules.giveaways)}${moduleCheck(guild.id,'suggestions','module_suggestions','Közösségi extrák',config.modules.suggestions,'Ötletek, szavazás és bejelentés.')}${moduleCheck(guild.id,'shift','module_shift','Shift Management',config.modules.shift,'Szolgálat, szünet, statisztika és napló.')}${moduleCheck(guild.id,'ai','module_ai','Nexa AI és memória',config.modules.ai,'Csak Owner által engedélyezett felhasználók használhatják.')}${moduleCheck(guild.id,'tempVoice','module_tempVoice','Ideiglenes hangcsatornák',config.modules.tempVoice)}${moduleCheck(guild.id,'verification','module_verification','Gombos tagellenőrzés',config.modules.verification,'Egy kattintással adja az ellenőrzött tag rangot.')}${moduleCheck(guild.id,'starboard','module_starboard','Starboard',config.modules.starboard,'A legtöbb csillagot kapott üzenetek automatikus kiemelése.')}${moduleCheck(guild.id,'automations','module_automations','Automatizálás / Automations',config.modules.automations)}${moduleCheck(guild.id,'reminders','module_reminders','Emlékeztetők',config.modules.reminders,'Adatbázisos személyes emlékeztetők.')}</div><div class="actions"><a class="btn secondary" href="/dashboard/guild/${escapeHtml(guild.id)}/commands">Custom Command kezelő →</a></div></section>
 
@@ -15774,6 +16508,10 @@ async function handleRequest(client, request, response, healthProvider = null, o
     response.writeHead(200, baseHeaders({ 'Content-Type': 'image/webp', 'Cache-Control': 'public, max-age=86400' }));
     return response.end(artwork);
   }
+  if (evolution.enabled() && request.method==='GET' && url.pathname==='/assets/nexa-evolution.js') {
+    const script=await require('node:fs/promises').readFile(require('node:path').resolve('assets','nexa-evolution.js'));
+    return sendJavaScript(response,200,script);
+  }
   if (request.method === 'GET' && url.pathname === '/assets/nexa-music.js') {
     const script = await require('node:fs/promises').readFile(require('node:path').resolve('assets', 'nexa-music.js'));
     return sendJavaScript(response, 200, script);
@@ -15797,12 +16535,15 @@ async function handleRequest(client, request, response, healthProvider = null, o
     return sendJson(response, current.healthy ? 200 : 503, safeHealth);
   }
   if (!rateAllowed(request)) return sendHtml(response, 429, errorPage('Túl sok kérés', 'Várj egy percet, majd próbáld újra.', session));
+  if (await evolution.route(client,request,response,url,session,{readBody,readRawBody,baseHeaders,sendJson,sendHtml,userCanManageGuild})) return;
   if (request.method === 'GET' && url.pathname === '/') {
     const promoted = await require('./home-servers').list(client).catch((error) => {
       recordError(error, { command: 'home_server_list' }).catch(() => null);
       return [];
     });
-    return sendHtml(response, 200, landing(client, session, publicLanguage(url, request), promoted), publicLanguageHeaders(url));
+    const lang=evolution.enabled() && !url.searchParams.has('lang') && session?.language || publicLanguage(url,request);
+    return sendHtml(response,200,evolution.enabled()?await evolution.home(client,session,lang,promoted)
+      :landing(client,session,lang,promoted),publicLanguageHeaders(url));
   }
   if (request.method === 'GET' && url.pathname === '/platform') return sendHtml(response, 200, publicInfoPage('platform', session, publicLanguage(url, request)), publicLanguageHeaders(url));
   if (request.method === 'GET' && url.pathname === '/commands') return sendHtml(response, 200, publicInfoPage('commands', session, publicLanguage(url, request)), publicLanguageHeaders(url));
@@ -15812,6 +16553,10 @@ async function handleRequest(client, request, response, healthProvider = null, o
   if (request.method === 'GET' && url.pathname === '/login') {
     if (!process.env.DISCORD_CLIENT_SECRET) {
       return sendHtml(response, 503, errorPage('A webes belépés még nincs bekapcsolva', 'A Renderben add hozzá a DISCORD_CLIENT_SECRET környezeti változót.'));
+    }
+    if (evolution.enabled() && !url.searchParams.has('returnTo') && url.searchParams.get('authorize')!=='1' && !power.isPaused()) {
+      if(session) return redirect(response,'/dashboard');
+      return sendHtml(response,200,evolution.login(publicLanguage(url,request)),publicLanguageHeaders(url));
     }
     const state = randomToken(24);
     for(const[key,value]of oauthStates)if((typeof value==='object'?value.expiresAt:value)<Date.now())oauthStates.delete(key);
@@ -15847,7 +16592,7 @@ async function handleRequest(client, request, response, healthProvider = null, o
       const sid = randomToken();
       const storedLanguage = cookies(request).nexabot_language === 'hu' ? 'hu' : 'en';
       sessions.set(sid, { user, guilds, language: storedLanguage, csrf: randomToken(20), expiresAt: Date.now() + SESSION_AGE_MS });
-      return redirect(response, oauthState?.returnTo?oauthState.returnTo:isOwnerUser(user.id) ? '/owner' : '/dashboard', sessionCookie(sid));
+      return redirect(response, oauthState?.returnTo || (!evolution.enabled() && isOwnerUser(user.id) ? '/owner' : '/dashboard'), sessionCookie(sid));
     } catch (error) {
       return sendHtml(response, 502, errorPage('Sikertelen Discord-belépés', error.message));
     }
@@ -16613,8 +17358,12 @@ async function handleRequest(client, request, response, healthProvider = null, o
         const ownerGuildAccess={...(settings.ownerGuildAccess||{}),[ownerId]:selectedGuildIds};
         const ownerSelfVisibility={...(settings.ownerSelfVisibility||{}),[ownerId]:form.get('self_visibility_enabled')==='1'};
         if(url.pathname==='/owner/access')ownerUsers.add(ownerId);
-        await setOwnerSettings({...settings,ownerAclEnabled:true,ownerUsers:[...ownerUsers],ownerGuildAccess,ownerSelfVisibility});
-        await recordAudit(url.pathname==='/owner/access'?'owner_access_add':'owner_server_visibility_update',{actorId:session.user.id,targetId:ownerId,metadata:{guildCount:selectedGuildIds.length}});
+        const themeGrants={...settings.themeGrants};
+        if (evolution.enabled() && form.get('theme_grants_present')==='1' && url.pathname==='/owner/access/servers') {
+          themeGrants[ownerId]=require('./access-policy').actions.filter(action=>form.getAll('theme_action').includes(action));
+        }
+        await setOwnerSettings({...settings,ownerAclEnabled:true,ownerUsers:[...ownerUsers],ownerGuildAccess,ownerSelfVisibility,themeGrants});
+        await recordAudit(url.pathname==='/owner/access'?'owner_access_add':'owner_server_visibility_update',{actorId:session.user.id,targetId:ownerId,metadata:{guildCount:selectedGuildIds.length,themeActions:themeGrants[ownerId]||[]}});
       }
       return redirect(response,'/owner?view=access&saved=1');
     }
@@ -16718,6 +17467,12 @@ async function handleRequest(client, request, response, healthProvider = null, o
     }
   }
   if (request.method === 'GET' && url.pathname === '/dashboard') {
+    if(evolution.enabled()){
+      const allowed=await manageableGuilds(client,session);
+      session.evolutionOwner=isOwnerUser(session.user.id);
+      session.evolutionPicker=allowed.map(({botGuild})=>botGuild.id);
+      return sendHtml(response,200,await evolution.picker(client,session,allowed,url.searchParams.get('q')),publicLanguageHeaders(url));
+    }
     return sendHtml(response, 200, await dashboardList(client, session, url.searchParams));
   }
 
@@ -16823,6 +17578,7 @@ async function handleRequest(client, request, response, healthProvider = null, o
       if (guildMatch[2] && guildMatch[2] !== 'control') {
         return redirect(response, `/dashboard/guild/${guild.id}/control`);
       }
+      if(evolution.enabled()) await evolution.opened(session.user.id,guild.id).catch(()=>null);
       return sendHtml(response, 200, settingsPage(guild, getGuildConfig(guild.id), session, url.searchParams.get('saved') === '1', { view: 'control', ticketSyncError: url.searchParams.get('ticketSyncError') === '1', showBtk: await require('./btk-web').canShow(guild, session) }));
     }
     if (request.method === 'POST') {
@@ -18930,6 +19686,12 @@ function registerEvents(client) {
   listen(Events.VoiceStateUpdate, (oldState, newState) => require('./voice-rooms').handleVoiceState(oldState, newState));
   listen(Events.ChannelDelete, (channel) => require('./voice-rooms').handleChannelDelete(channel));
 
+  if (process.env.NEXA_EVOLUTION_ENABLED==='1') {
+    const panels=require('./evolution-panels');
+    listen(Events.MessageCreate,message=>panels.track(message,client.user?.id));
+    listen(Events.MessageDelete,message=>panels.forget(message));
+    listen(Events.MessageBulkDelete,messages=>Promise.all([...messages.values()].filter(m=>m.author?.id===client.user?.id).map(m=>panels.forget(m))));
+  }
   listen(Events.MessageDelete,message=>require('./platform-panels').deleted(message));
   listen(Events.MessageDelete,message=>require('./platform-tickets').messageDeleted(message));
   listen(Events.MessageUpdate,(_,message)=>require('./platform-tickets').edited(message));
@@ -24437,6 +25199,8 @@ async function registerCommands(readyClient) {
 }
 
 client.once(Events.ClientReady, async (readyClient) => {
+  const evolution=require('./evolution-theme');
+  evolution.start(readyClient);
   require('./server-learning').start(readyClient);
   voiceXp = require('./voice-xp').startVoiceXp(readyClient);
   networkReminders = require('./network-events').startReminders(readyClient);
@@ -24458,7 +25222,7 @@ client.once(Events.ClientReady, async (readyClient) => {
       '/help • nexabot'
     ];
     const index = Math.floor(Date.now() / 30_000) % entries.length;
-    readyClient.user.setPresence({ activities: [{ name: entries[index], type: ActivityType.Watching }], status: 'online' });
+    readyClient.user.setPresence({ activities: [{ name: evolution.current()?.activity || entries[index], type: ActivityType.Watching }], status: 'online' });
   };
   updatePresence();
   setInterval(updatePresence, 30_000).unref();
@@ -24662,6 +25426,10 @@ async function start() {
     return;
   }
   runtimeSupervisor.start();
+  if (require('./evolution-theme').enabled()) {
+    require('./next-design').setThemeReader(require('./evolution-theme').current);
+    await require('./evolution-theme').refresh().catch(()=>console.warn('Evolution settings unavailable. Keeping existing branding.'));
+  }
   await require('./next-design').prime().catch(error=>recordError(error,{command:'appearance_cache'}));
   const cleanupTelemetry = () => pruneTelemetry({
     usageDays: process.env.TELEMETRY_RETENTION_DAYS,
@@ -37151,6 +37919,11 @@ function ownerAccessPanel({ session, settings, guilds, delegates, aiUsers, canSe
         <label class="nx-choice"><input type="checkbox" name="self_visibility_enabled" value="1"${settings.ownerSelfVisibility[user.id] ? ' checked' : ''}>
           <span>A kezelő a kijelölt szervereken belül szűkítheti saját listáját.</span></label>
         <p>Mentés után csak a kijelölt szerverekre szól az engedély. A globálisan rejtett szerverekre külön szabály vonatkozik.</p>
+        ${process.env.NEXA_EVOLUTION_ENABLED==='1' ? `<fieldset><legend>Theme Center</legend>
+          <input type="hidden" name="theme_grants_present" value="1">
+          ${[['edit','Piszkozatok szerkesztése'],['test','Próba az engedélyezett szervereken'],['publish','Globális aktiválás, időzítés és újrapróbálás']].map(([key,title])=>
+            `<label class="nx-choice"><input type="checkbox" name="theme_action" value="${key}"${settings.themeGrants?.[user.id]?.includes(key)?' checked':''}>${title}</label>`).join('')}
+        </fieldset>` : ''}
         ${choices(selected, user.id)}
         <button class="btn primary" type="submit">Kijelölt szerverek mentése</button>
       </form>
@@ -37282,7 +38055,14 @@ const id=value=>{const s=String(value||'');if(!/^[1-9]\d{15,21}$/.test(s))fail(4
 async function query(sql,values=[]){const r=await config.dbQuery(sql,values);if(!r)fail(503,'Database unavailable. Nothing was saved / Az adatbázis nem elérhető, mentés nem történt.');return r;}
 async function member(guild,userId){id(guild?.id);id(userId);let m;try{m=await guild.members.fetch({user:userId,force:true});}catch{fail(403,'Your current server membership cannot be verified / A jelenlegi szervertagság nem ellenőrizhető.');}if(!m||m.user?.bot)fail(403,'Human server membership required / Szervertagság szükséges.');return m;}
 async function manager(guild,userId,permission=PermissionFlagsBits.ManageGuild){const m=await member(guild,userId);if(userId!==guild.ownerId&&!m.permissions?.has(permission))fail(403,'Missing server permission / Hiányzó szerverjogosultság.');return m;}
-async function viewer(guild,userId){if(config.isOwnerUser(userId))return null;const m=await member(guild,userId),role=config.getGuildConfig(guild.id).roles.dashboard;if(userId!==guild.ownerId&&!m.permissions?.has(PermissionFlagsBits.ManageGuild)&&!(role&&m.roles.cache.has(role)))fail(403,'Dashboard access denied / Nincs kezelői hozzáférés.');return m;}
+async function viewer(guild,userId){
+  const access=require('./access-policy'), settings=config.getOwnerSettings();
+  if(access.guildHiddenFromUser(settings,guild.id,userId,guild.ownerId))fail(404,'Server unavailable / A szerver nem elérhető.');
+  if(config.isOwnerUser(userId)){
+    if(!access.ownerCanSeeGuild(userId,guild.id,settings,guild.ownerId))fail(404,'Server unavailable / A szerver nem elérhető.');
+    return null;
+  }
+  const m=await member(guild,userId),role=config.getGuildConfig(guild.id).roles.dashboard;if(userId!==guild.ownerId&&!m.permissions?.has(PermissionFlagsBits.ManageGuild)&&!(role&&m.roles.cache.has(role)))fail(403,'Dashboard access denied / Nincs kezelői hozzáférés.');return m;}
 async function prefs(guildId){return(await query('SELECT config,revision FROM nexabot_platform_preferences WHERE guild_id=$1',[id(guildId)])).rows[0]||{config:{},revision:0};}
 async function savePrefs(guildId,revision,next){const r=await query(`INSERT INTO nexabot_platform_preferences(guild_id,config,revision) SELECT $1,$2,1 WHERE $3::int=0 ON CONFLICT DO NOTHING RETURNING *`,[id(guildId),next,revision]);if(r.rowCount)return r.rows[0];const updated=await query('UPDATE nexabot_platform_preferences SET config=$1,revision=revision+1 WHERE guild_id=$2 AND revision=$3 RETURNING *',[next,guildId,revision]);if(!updated.rowCount)fail(409,'Settings changed; reload before saving / A beállítások megváltoztak, frissítsd az oldalt.');return updated.rows[0];}
 async function reserve(guildId,actorId,key,kind,payload){if(!/^[a-zA-Z0-9:_-]{1,100}$/.test(String(key||'')))fail(400,'Missing request ID / Hiányzó kérésazonosító.','request_key');const hash=crypto.createHash('sha256').update(JSON.stringify(payload)).digest('hex');const r=await query('INSERT INTO nexabot_platform_requests(guild_id,actor_id,request_key,kind,payload_hash) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING RETURNING *',[guildId,actorId,key,kind,hash]);if(r.rowCount)return{fresh:true,row:r.rows[0]};const row=(await query('SELECT * FROM nexabot_platform_requests WHERE guild_id=$1 AND request_key=$2',[guildId,key])).rows[0];if(!row||row.actor_id!==actorId||row.kind!==kind||row.payload_hash!==hash)fail(409,'This request ID belongs to a different operation / Más művelethez tartozó kérésazonosító.');if(row.status!=='done')fail(409,'The previous attempt needs review. Check its result before repeating / Az előző művelet eredményét előbb ellenőrizni kell.');return{fresh:false,row};}
@@ -41873,8 +42653,14 @@ module.exports={createEvent,events,rsvp,syncEvent,releaseFutureSeats,eventMember
 "src/next-design.js": function(module, exports, require) {
 const d=require('discord.js'),core=require('./platform-core');
 const loaded=new Map(),cache=new Map(),DEFAULT={accent:'#7d70ff',ticketColor:'#7d70ff',moderationColor:'#f0aa53',welcomeColor:'#75d6eb',header:'NEXA',icon:'',footer:'NEXA · Connected community',language:'en',componentsV2:true,claim:'',close:'',transfer:'',participant:''};
-const get=id=>cache.get(id)||(id?{...DEFAULT,language:require('./config').getGuildConfig(id).language}:DEFAULT);
-async function load(id){if(!id)return DEFAULT;if(Date.now()-(loaded.get(id)||0)<30000&&cache.has(id))return cache.get(id);try{const p=await core.prefs(id),style={...DEFAULT,language:require('./config').getGuildConfig(id).language,...p.config.discordAppearance};cache.set(id,style);loaded.set(id,Date.now());return style;}catch{return get(id);}}
+let activeTheme=()=>null;
+function setThemeReader(reader) { activeTheme=reader; }
+function get(id) {
+  const local=cache.get(id)||(id?{...DEFAULT,language:require('./config').getGuildConfig(id).language}:DEFAULT);
+  const theme=activeTheme(id);
+  return theme?{...local,accent:theme.accent,ticketColor:theme.accent,welcomeColor:theme.accent,moderationColor:theme.accent}:local;
+}
+async function load(id){if(!id)return DEFAULT;if(Date.now()-(loaded.get(id)||0)<30000&&cache.has(id))return get(id);try{const p=await core.prefs(id),style={...DEFAULT,language:require('./config').getGuildConfig(id).language,...p.config.discordAppearance};cache.set(id,style);loaded.set(id,Date.now());return get(id);}catch{return get(id);}}
 async function save(guild,actor,input,revision){await core.manager(guild,actor);const p=await core.prefs(guild.id),next={};for(const k of ['accent','ticketColor','moderationColor','welcomeColor']){if(!/^#[0-9a-f]{6}$/i.test(String(input[k])))core.fail(400,'Invalid color / Hibás szín.',k);next[k]=input[k];}for(const [k,max]of [['header',80],['icon',12],['footer',160],['claim',40],['close',40],['transfer',40],['participant',40]]){next[k]=String(input[k]||'').trim();if(next[k].length>max)core.fail(400,'Label too long / Túl hosszú felirat.',k);}if(!['en','hu'].includes(input.language))core.fail(400,'Invalid language.');next.language=input.language;next.componentsV2=input.componentsV2===true;const r=await core.savePrefs(guild.id,Number(revision),{...p.config,discordAppearance:next});cache.set(guild.id,{...DEFAULT,...next});loaded.set(guild.id,Date.now());await core.audit('discord_appearance_saved',{guildId:guild.id,actorId:actor});return r;}
 const clean=(v,max)=>String(v??'').replace(/^[\p{Extended_Pictographic}\uFE0F\u200D\s]+/u,'').trim().slice(0,max)||'—';
 function embed(title,description,color=0x7d70ff,guildId=null){const s=get(guildId);return new d.EmbedBuilder().setColor(color||s.accent).setAuthor({name:(s.icon?s.icon+' ':'')+(s.header||'NEXA')}).setTitle(clean(title,256)).setDescription(String(description||'—').slice(0,4000)).setFooter({text:s.footer||DEFAULT.footer}).setTimestamp();}
@@ -41978,7 +42764,7 @@ function ticket(ticket,guild,rows=[],requester=null){
  return{embeds:[e],components:rows,allowedMentions:{parse:[]}};
 }function announcement(kind,title,notes,guildId=null){const kinds={release:'PUBLIC PRODUCT UPDATE',feature:'NEW FEATURE',fix:'SERVICE FIX',maintenance:'MAINTENANCE',security:'SECURITY NOTICE',event:'COMMUNITY EVENT',support:'SUPPORT NOTICE'};if(!kinds[kind])core.fail(400,'Unknown announcement template.');if(kind==='release'){const rows=(Array.isArray(notes)?notes:[]).slice(0,6),hu=rows.map(n=>typeof n==='string'?n:n?.hu).filter(Boolean),en=rows.map(n=>typeof n==='string'?n:n?.en).filter(Boolean),container=new d.ContainerBuilder().setAccentColor(0x58b77c);container.addTextDisplayComponents(new d.TextDisplayBuilder().setContent('NEXA · RELEASE NOTES\n## '+clean(title,160)));container.addSeparatorComponents(new d.SeparatorBuilder().setDivider(true));container.addTextDisplayComponents(new d.TextDisplayBuilder().setContent('### MAGYAR\n'+(hu.length?hu.map(n=>'• '+String(n).slice(0,250)).join('\n'):'A NEXA felülete frissült.')));container.addSeparatorComponents(new d.SeparatorBuilder().setDivider(true));container.addTextDisplayComponents(new d.TextDisplayBuilder().setContent('### ENGLISH\n'+(en.length?en.map(n=>'• '+String(n).slice(0,250)).join('\n'):'The NEXA interface has been updated.')));container.addSeparatorComponents(new d.SeparatorBuilder().setDivider(true));container.addTextDisplayComponents(new d.TextDisplayBuilder().setContent('-# NEXA · PUBLIC UPDATE · '+new Date().toISOString().slice(0,10)));return{flags:d.MessageFlags.IsComponentsV2,components:[container],allowedMentions:{parse:[]}};}const colors={security:0xe56a7b,maintenance:0xf0aa53,fix:0x45c9a4};let text;if(notes.some(n=>n&&typeof n==='object')){const hu=notes.map(n=>n?.hu).filter(Boolean),en=notes.map(n=>n?.en).filter(Boolean);text=['🇭🇺 **Magyar**',...hu.map(n=>'• '+String(n).slice(0,250)),'','🇬🇧 **English**',...en.map(n=>'• '+String(n).slice(0,250))].join('\n');}else text=notes.map(n=>'• '+String(n).slice(0,250)).slice(0,12).join('\n');return card(title,text,[],{guildId,color:colors[kind],footer:'NEXA · '+kinds[kind]});}
 async function prime(){const rows=(await core.query('SELECT guild_id,config FROM nexabot_platform_preferences LIMIT 3000')).rows;for(const r of rows){cache.set(r.guild_id,{...DEFAULT,language:require('./config').getGuildConfig(r.guild_id).language,...r.config.discordAppearance});loaded.set(r.guild_id,Date.now());}}
-module.exports={prime,announcement,DEFAULT,get,load,save,embed,card,legacyV2,prepareEdit,feedback,install,moderation,ticket,ticketRequester,ticketOpeningText,clean};
+module.exports={setThemeReader,prime,announcement,DEFAULT,get,load,save,embed,card,legacyV2,prepareEdit,feedback,install,moderation,ticket,ticketRequester,ticketOpeningText,clean};
 
 },
 "src/next-discord.js": function(module, exports, require) {

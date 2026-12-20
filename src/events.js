@@ -202,6 +202,12 @@ function registerEvents(client) {
   listen(Events.VoiceStateUpdate, (oldState, newState) => require('./voice-rooms').handleVoiceState(oldState, newState));
   listen(Events.ChannelDelete, (channel) => require('./voice-rooms').handleChannelDelete(channel));
 
+  if (process.env.NEXA_EVOLUTION_ENABLED==='1') {
+    const panels=require('./evolution-panels');
+    listen(Events.MessageCreate,message=>panels.track(message,client.user?.id));
+    listen(Events.MessageDelete,message=>panels.forget(message));
+    listen(Events.MessageBulkDelete,messages=>Promise.all([...messages.values()].filter(m=>m.author?.id===client.user?.id).map(m=>panels.forget(m))));
+  }
   listen(Events.MessageDelete,message=>require('./platform-panels').deleted(message));
   listen(Events.MessageDelete,message=>require('./platform-tickets').messageDeleted(message));
   listen(Events.MessageUpdate,(_,message)=>require('./platform-tickets').edited(message));

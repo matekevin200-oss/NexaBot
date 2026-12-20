@@ -86,8 +86,12 @@ async function installApplicationPanel(guild, template, botUser) {
   const existing = messages?.find((message) => message.author.id === botUser.id && message.embeds[0]?.footer?.text?.startsWith(marker));
   const payload = applicationPanel(template);
   const nextFooter = payload.embeds[0]?.footer?.text;
-  if (existing && existing.embeds[0]?.footer?.text !== nextFooter) await existing.edit(payload);
-  else if (!existing) await channel.send(payload);
+  const changed=existing && existing.embeds[0]?.footer?.text!==nextFooter;
+  const message=!existing?await channel.send(payload):changed?await existing.edit(payload):existing;
+  if (process.env.NEXA_EVOLUTION_ENABLED==='1') {
+    await require('./evolution-panels').track(message,botUser.id,Boolean(changed))
+      .catch(()=>console.warn('Evolution TGF panel registration unavailable'));
+  }
   return channel;
 }
 
