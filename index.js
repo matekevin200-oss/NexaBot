@@ -31338,9 +31338,28 @@ function musicPanel(guild, language = 'hu', state = {}) {
   return { embeds, components: [playback, preferences, audio], allowedMentions: { parse: [] } };
 }
 
+function panelChannel(channel) {
+  if (channel.type!==ChannelType.GuildText || channel.nsfw || channel.parent?.nsfw ||
+      /^nexabot-(?:ticket|web-support)/i.test(channel.topic||'')) return false;
+  const name=require('./ticket-rules').normalized(channel.name).replaceAll(' ','');
+  return /^(?:(?:nexa|bot)?(?:zene|zenek|music)(?:parancs(?:ok)?|keres(?:ek)?|vezerlo|lejatszo|szoba|bot|room|controls?|commands?|requests?|player|panel)?|zenelo|zenebotparancsok|musicbotcommands)$/.test(name);
+}
+
 function isPanelMessage(message, botId) {
-  return message?.author?.id === botId && Array.isArray(message.embeds) && message.embeds.some(embed =>
-    embed.title === MARKER || embed.title === '🎵 NEXA zenevezérlő' || embed.title === '🎵 NEXA Music Control');
+  if (!botId || message?.author?.id!==botId) return false;
+  if (message.embeds?.some(embed=>[MARKER,'🎵 NEXA zenevezérlő','🎵 NEXA Music Control'].includes(embed.title))) return true;
+  const controls=[];
+  const read=items=>{ for(const item of items||[]) {
+    const id=item.customId || item.custom_id;
+    if (typeof id==='string' && id.startsWith(PREFIX)) controls.push(id.split(':')[1]);
+    if (item.components) read(item.components);
+  }};
+  read(message.components);
+  return controls.includes('v2_search') && controls.includes('v2_queue');
+}
+
+function editPanel(message,payload) {
+  return message.edit(require('./next-design').prepareEdit(message,payload,message.guildId));
 }
 
 function panelFingerprint(payload) {
@@ -31369,7 +31388,7 @@ function updatePanel(guildId, snapshot) {
       const signature = panelFingerprint(payload);
       if (signature !== panel.signature) {
         panel.editedAt = Date.now();
-        await panel.message.edit(payload);
+        await editPanel(panel.message,payload);
         panel.signature = signature;
       }
     } catch (error) {
@@ -31399,9 +31418,58 @@ async function configuredMessage(guild, settings) {
   }
 }
 
+// The former Gaming Community music channel was deleted. This migration
+// has authority for just its old binding. Never provision a channel or use
+// a general chat. A later manual relocation permanently supersedes this job.
+const migratedGuild='1461695326409719966';
+const retiredRoom='1582819715628142592';
+async function recoverGamingPanel(guild,settings) {
+  const channels=await guild.channels.fetch();
+  if (channels.has(retiredRoom)) return;
+  const matches=[...channels.values()].filter(ch=>ch?.guildId===guild.id && panelChannel(ch));
+  if (matches.length!==1) {
+    console.log('NEXA MUSIC recovery · matching text rooms='+matches.length);
+    return;
+  }
+  const [ch]=matches;
+  const access=ch.permissionsFor(guild.members.me);
+  if (!access?.has([PermissionFlagsBits.ViewChannel,PermissionFlagsBits.ReadMessageHistory,
+    PermissionFlagsBits.SendMessages,PermissionFlagsBits.EmbedLinks])) {
+    console.log('NEXA MUSIC recovery · missing panel permission');
+    return;
+  }
+  if (panelPublications.has(guild.id) || panelBindings.has(guild.id)) return;
+  panelPublications.add(guild.id);
+  try {
+    const current=await music.getSettings(guild.id);
+    if (current.panelChannelId!==retiredRoom || current.panelMessageId!==settings.panelMessageId) return;
+    const recent=await ch.messages.fetch({limit:100,cache:false});
+    let message=recent.find(item=>isPanelMessage(item,guild.client.user.id));
+    const payload=musicPanel(guild,'hu',music.snapshot(guild.id));
+    const core=require('./platform-core');
+    const key='recover-music:'+retiredRoom;
+    if (!message) {
+      const job=await core.reserve(guild.id,guild.client.user.id,key,'music_recovery',{channel:ch.id});
+      if (!job.fresh) return;
+      message=await ch.send({...payload,nonce:'nm'+retiredRoom,enforceNonce:true});
+    } else await editPanel(message,payload);
+    if (message.channelId!==ch.id || message.author?.id!==guild.client.user.id) throw new Error('Unconfirmed music panel.');
+    const saved=await core.query(`UPDATE nexabot_music_settings
+      SET config=config || jsonb_build_object('panelChannelId',$2::text,'panelMessageId',$3::text),updated_at=NOW()
+      WHERE guild_id=$1 AND config->>'panelChannelId'=$4 AND config->>'panelMessageId'=$5 RETURNING guild_id`,
+      [guild.id,ch.id,message.id,retiredRoom,settings.panelMessageId]);
+    if (!saved.rowCount) return;
+    bindPanel(guild,message,'hu',payload);
+    await core.finish(guild.id,key,'done',{channel:ch.id,message:message.id});
+    console.log('NEXA MUSIC recovery · saved');
+  } finally { panelPublications.delete(guild.id); }
+}
+
 async function restoreGuildPanel(guild, clicked) {
   if (panelBindings.has(guild.id) || panelPublications.has(guild.id)) return;
   const settings = await music.getSettings(guild.id);
+  if (!clicked && guild.id===migratedGuild && settings.panelChannelId===retiredRoom && !guild.channels.cache.has(retiredRoom))
+    return recoverGamingPanel(guild,settings);
   const saved = clicked && settings.panelChannelId === clicked.channelId && settings.panelMessageId === clicked.id;
   let message = saved ? clicked : await configuredMessage(guild, settings);
   if (!message) {
@@ -31419,7 +31487,7 @@ async function restoreGuildPanel(guild, clicked) {
   if (!message || panelBindings.has(guild.id) || panelPublications.has(guild.id)) return;
   const language = localeFor(guild.id);
   const payload = musicPanel(guild, language, music.snapshot(guild.id));
-  await message.edit(payload);
+  await editPanel(message,payload);
   // A concurrent /musicpanel publication always wins over recovery.
   if (!panelBindings.has(guild.id) && !panelPublications.has(guild.id)) bindPanel(guild, message, language, payload);
 }
@@ -31498,7 +31566,7 @@ async function publishGuildPanel(interaction, channelId, t, language) {
   if (!message && adopted?.channelId === channelId && isPanelMessage(adopted, guild.client.user.id)) message = adopted;
   const created = !message;
   if (created) message = await target.send(payload);
-  else await message.edit(payload);
+  else await editPanel(message,payload);
   let state;
   try {
     state = await music.act(guild, user.id, 'settings', { panelChannelId: channelId, panelMessageId: message.id });
@@ -39279,8 +39347,9 @@ module.exports={capture,forget,forgetChannel,publicSource,matching,stillVisible,
 
 // Normalize decorative Discord fonts and Hungarian suffixes without translating
 // a policy into a blanket allow/deny decision. Only the server can supply that.
+const smallCaps=Object.fromEntries([...'ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘꞯʀꜱᴛᴜᴠᴡxʏᴢ'].map((char,index)=>[char,'abcdefghijklmnopqrstuvwxyz'[index]]));
 function normalized(value) {
-  return String(value||'').normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+  return String(value||'').normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/[ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘꞯʀꜱᴛᴜᴠᴡʏᴢ]/gu,c=>smallCaps[c]).replace(/[^\p{L}\p{N}]+/gu,' ').trim();
 }
 
 const topics=[
@@ -39506,7 +39575,14 @@ const {SUPPORT_GUILD_ID}=require('./constants');
 // become a saved instruction. The raw sample never leaves this process.
 const topics=[
   ['FiveM','fivem|five m|gta v rp|gta rp'],
-  ['GTA','gta|grand theft auto'],
+  ['GTA','gta|grand theft auto|gta5|gtaonline|gta v'],
+  ['Rendvédelem','rendorseg|rendorsegi|rendorok|rendor\\w*kapitanysag|sheriff|police|lspd|orfk|brfk|terrorelharitas'],
+  ['Mentőszolgálat','mentoszolgalat|mentoallomas|ambulance|omsz'],
+  ['Tűzoltóság','tuzoltosag|katasztrofavedelem|fire department'],
+  ['Szimulátor','szimulator|simulator|euro truck|ets2|sim racing|farm simulator'],
+  ['Közösségi szerver','community|barati tarsasag|kozosseg|hangout|tarsalgo|kozossegi szerver'],
+  ['Csapat és klán','klan|clan|guild|esports team|e sport csapat'],
+  ['Discord-bot','discord bot|discordbot|nexabot|bot fejlesztes'],
   ['Minecraft','minecraft|mc szerver|skyblock|bedwars|survival szerver'],
   ['Roblox','roblox|erlc|emergency hamburg'],
   ['Fortnite','fortnite|battle royale'],
@@ -39530,7 +39606,7 @@ function publicRoom(guild,ch) {
 }
 function infer(guild) {
   if (guild.id===SUPPORT_GUILD_ID) return ['NEXA Bot · ügyfélszolgálat'];
-  const header=normalized([guild.name,guild.description].join(' '));
+  const header=normalized([guild.name,guild.description,/🎮/.test(guild.name)?'gaming':''].join(' '));
   const rooms=[...guild.channels.cache.values()].filter(ch=>publicRoom(guild,ch))
     .map(ch=>normalized(ch.name+' '+(ch.topic||'').slice(0,320)));
   return topics.map(([label,pattern])=>({label,score:(pattern.test(header)?6:0)+

@@ -2,8 +2,9 @@
 
 // Normalize decorative Discord fonts and Hungarian suffixes without translating
 // a policy into a blanket allow/deny decision. Only the server can supply that.
+const smallCaps=Object.fromEntries([...'ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘꞯʀꜱᴛᴜᴠᴡxʏᴢ'].map((char,index)=>[char,'abcdefghijklmnopqrstuvwxyz'[index]]));
 function normalized(value) {
-  return String(value||'').normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+  return String(value||'').normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/[ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘꞯʀꜱᴛᴜᴠᴡʏᴢ]/gu,c=>smallCaps[c]).replace(/[^\p{L}\p{N}]+/gu,' ').trim();
 }
 
 const topics=[

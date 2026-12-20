@@ -248,3 +248,43 @@ test('Restricted voice room metadata stays off public panels and alternatives re
   assert.match(reply.content,/Audius/);
   assert.equal(reply.components.length,1);
 });
+
+test('Deleted Gaming panel recovers once in an unambiguous existing music text channel only, preserving settings',async t=>{
+  const id='1461695326409719966',old='1582819715628142592';
+  const client={user:{id:'151000000000000003'},guilds:{cache:new Map()}};
+  const cache=new Map(),posts=[];
+  const guild={id,client,channels:{cache,fetch:async()=>cache},members:{me:client.user}};
+  client.guilds.cache.set(id,guild);
+  const channel=(channelId,name,extra={})=>({id:channelId,name,guildId:id,type:0,permissionsFor:()=>({has:()=>true}),
+    messages:{fetch:async()=>[]},send:async payload=>{
+      posts.push({channelId,payload});
+      return {id:'151000000000000008',author:client.user,channelId};
+    },...extra});
+  for (const [k,ch] of Object.entries({
+    chat:channel('151000000000000001','general'),
+    voice:channel('151000000000000002','🎵 Music Room',{type:2}),
+    ticket:channel('151000000000000004','ᴢᴇɴᴇ',{topic:'nexabot-ticket|test'})
+  })) cache.set(k,ch);
+  const cfg={panelChannelId:old,panelMessageId:'151000000000000005'};
+  const core=require('../src/platform-core');
+  t.mock.method(player,'getSettings',async()=>cfg);
+  t.mock.method(player,'onChange',()=>{});
+  const claim=t.mock.method(core,'reserve',async()=>({fresh:true}));
+  t.mock.method(core,'finish',async()=>{});
+  const stored=t.mock.method(core,'query',async()=>({rowCount:1}));
+  await music.ensureMusicPanel(client);
+  assert.equal(posts.length,0);
+  cache.set('music',channel('151000000000000006','│・🕹️・・ᴢᴇɴᴇ'));
+  cache.set('extra',channel('151000000000000007','Music-commands'));
+  await music.ensureMusicPanel(client);
+  assert.equal(posts.length,0);
+  cache.delete('extra');
+  await music.ensureMusicPanel(client);
+  await music.ensureMusicPanel(client);
+  assert.equal(posts.length,1);
+  assert.equal(posts[0].channelId,'151000000000000006');
+  assert.equal(posts[0].payload.enforceNonce,true);
+  assert.deepEqual(posts[0].payload.allowedMentions,{parse:[]});
+  assert.equal(claim.mock.callCount(),1);
+  assert.deepEqual(stored.mock.calls[0].arguments[1],[id,'151000000000000006','151000000000000008',old,cfg.panelMessageId]);
+});

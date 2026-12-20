@@ -9,7 +9,14 @@ const {SUPPORT_GUILD_ID}=require('./constants');
 // become a saved instruction. The raw sample never leaves this process.
 const topics=[
   ['FiveM','fivem|five m|gta v rp|gta rp'],
-  ['GTA','gta|grand theft auto'],
+  ['GTA','gta|grand theft auto|gta5|gtaonline|gta v'],
+  ['Rendvédelem','rendorseg|rendorsegi|rendorok|rendor\\w*kapitanysag|sheriff|police|lspd|orfk|brfk|terrorelharitas'],
+  ['Mentőszolgálat','mentoszolgalat|mentoallomas|ambulance|omsz'],
+  ['Tűzoltóság','tuzoltosag|katasztrofavedelem|fire department'],
+  ['Szimulátor','szimulator|simulator|euro truck|ets2|sim racing|farm simulator'],
+  ['Közösségi szerver','community|barati tarsasag|kozosseg|hangout|tarsalgo|kozossegi szerver'],
+  ['Csapat és klán','klan|clan|guild|esports team|e sport csapat'],
+  ['Discord-bot','discord bot|discordbot|nexabot|bot fejlesztes'],
   ['Minecraft','minecraft|mc szerver|skyblock|bedwars|survival szerver'],
   ['Roblox','roblox|erlc|emergency hamburg'],
   ['Fortnite','fortnite|battle royale'],
@@ -33,7 +40,7 @@ function publicRoom(guild,ch) {
 }
 function infer(guild) {
   if (guild.id===SUPPORT_GUILD_ID) return ['NEXA Bot · ügyfélszolgálat'];
-  const header=normalized([guild.name,guild.description].join(' '));
+  const header=normalized([guild.name,guild.description,/🎮/.test(guild.name)?'gaming':''].join(' '));
   const rooms=[...guild.channels.cache.values()].filter(ch=>publicRoom(guild,ch))
     .map(ch=>normalized(ch.name+' '+(ch.topic||'').slice(0,320)));
   return topics.map(([label,pattern])=>({label,score:(pattern.test(header)?6:0)+
