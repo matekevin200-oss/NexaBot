@@ -31418,66 +31418,22 @@ async function configuredMessage(guild, settings) {
   }
 }
 
-// The former Gaming Community music channel was deleted. This migration
-// has authority for just its old binding. Never provision a channel or use
-// a general chat. A later manual relocation permanently supersedes this job.
-const migratedGuild='1461695326409719966';
-const retiredRoom='1582819715628142592';
-async function recoverGamingPanel(guild,settings) {
-  const channels=await guild.channels.fetch();
-  if (channels.has(retiredRoom)) return;
-  const matches=[...channels.values()].filter(ch=>ch?.guildId===guild.id && panelChannel(ch));
-  if (matches.length!==1) {
-    console.log('NEXA MUSIC recovery · matching text rooms='+matches.length);
-    return;
-  }
-  const [ch]=matches;
-  const access=ch.permissionsFor(guild.members.me);
-  if (!access?.has([PermissionFlagsBits.ViewChannel,PermissionFlagsBits.ReadMessageHistory,
-    PermissionFlagsBits.SendMessages,PermissionFlagsBits.EmbedLinks])) {
-    console.log('NEXA MUSIC recovery · missing panel permission');
-    return;
-  }
-  if (panelPublications.has(guild.id) || panelBindings.has(guild.id)) return;
-  panelPublications.add(guild.id);
-  try {
-    const current=await music.getSettings(guild.id);
-    if (current.panelChannelId!==retiredRoom || current.panelMessageId!==settings.panelMessageId) return;
-    const recent=await ch.messages.fetch({limit:100,cache:false});
-    let message=recent.find(item=>isPanelMessage(item,guild.client.user.id));
-    const payload=musicPanel(guild,'hu',music.snapshot(guild.id));
-    const core=require('./platform-core');
-    const key='recover-music:'+retiredRoom;
-    if (!message) {
-      const job=await core.reserve(guild.id,guild.client.user.id,key,'music_recovery',{channel:ch.id});
-      if (!job.fresh) return;
-      message=await ch.send({...payload,nonce:'nm'+retiredRoom,enforceNonce:true});
-    } else await editPanel(message,payload);
-    if (message.channelId!==ch.id || message.author?.id!==guild.client.user.id) throw new Error('Unconfirmed music panel.');
-    const saved=await core.query(`UPDATE nexabot_music_settings
-      SET config=config || jsonb_build_object('panelChannelId',$2::text,'panelMessageId',$3::text),updated_at=NOW()
-      WHERE guild_id=$1 AND config->>'panelChannelId'=$4 AND config->>'panelMessageId'=$5 RETURNING guild_id`,
-      [guild.id,ch.id,message.id,retiredRoom,settings.panelMessageId]);
-    if (!saved.rowCount) return;
-    bindPanel(guild,message,'hu',payload);
-    await core.finish(guild.id,key,'done',{channel:ch.id,message:message.id});
-    console.log('NEXA MUSIC recovery · saved');
-  } finally { panelPublications.delete(guild.id); }
-}
-
+// Startup may only bind an existing bot-authored panel. Creating a new
+// message is reserved for an authorized /musicpanel or /zene panel request.
 async function restoreGuildPanel(guild, clicked) {
   if (panelBindings.has(guild.id) || panelPublications.has(guild.id)) return;
   const settings = await music.getSettings(guild.id);
-  if (!clicked && guild.id===migratedGuild && settings.panelChannelId===retiredRoom && !guild.channels.cache.has(retiredRoom))
-    return recoverGamingPanel(guild,settings);
   const saved = clicked && settings.panelChannelId === clicked.channelId && settings.panelMessageId === clicked.id;
-  let message = saved ? clicked : await configuredMessage(guild, settings);
+  const removed = settings.panelChannelId && !guild.channels.cache.has(settings.panelChannelId) && !clicked;
+  let message = saved ? clicked : removed ? null : await configuredMessage(guild, settings);
   if (!message) {
     const candidates = [...guild.channels.cache.values()].filter(channel =>
       channel.type === ChannelType.GuildText &&
-      (settings.panelChannelId ? channel.id === settings.panelChannelId : channel.name === 'zene-parancs'));
+      (removed ? channel.guildId===guild.id && panelChannel(channel) :
+        settings.panelChannelId ? channel.id === settings.panelChannelId : channel.name === 'zene-parancs'));
     if (candidates.length !== 1) return;
     const [channel] = candidates;
+    if (removed && !channel.permissionsFor(guild.members.me)?.has([PermissionFlagsBits.ViewChannel,PermissionFlagsBits.ReadMessageHistory])) return;
     const recent = await channel.messages.fetch({ limit: 100 });
     message = recent.find(item => isPanelMessage(item, guild.client.user.id));
     if (!message && clicked?.channelId === channel.id && isPanelMessage(clicked, guild.client.user.id)) {

@@ -249,7 +249,7 @@ test('Restricted voice room metadata stays off public panels and alternatives re
   assert.equal(reply.components.length,1);
 });
 
-test('Deleted Gaming panel recovers once in an unambiguous existing music text channel only, preserving settings',async t=>{
+test('Startup never creates a channel or publishes a new panel after its saved room disappeared',async t=>{
   const id='1461695326409719966',old='1582819715628142592';
   const client={user:{id:'151000000000000003'},guilds:{cache:new Map()}};
   const cache=new Map(),posts=[];
@@ -266,12 +266,8 @@ test('Deleted Gaming panel recovers once in an unambiguous existing music text c
     ticket:channel('151000000000000004','ᴢᴇɴᴇ',{topic:'nexabot-ticket|test'})
   })) cache.set(k,ch);
   const cfg={panelChannelId:old,panelMessageId:'151000000000000005'};
-  const core=require('../src/platform-core');
   t.mock.method(player,'getSettings',async()=>cfg);
   t.mock.method(player,'onChange',()=>{});
-  const claim=t.mock.method(core,'reserve',async()=>({fresh:true}));
-  t.mock.method(core,'finish',async()=>{});
-  const stored=t.mock.method(core,'query',async()=>({rowCount:1}));
   await music.ensureMusicPanel(client);
   assert.equal(posts.length,0);
   cache.set('music',channel('151000000000000006','│・🕹️・・ᴢᴇɴᴇ'));
@@ -281,10 +277,11 @@ test('Deleted Gaming panel recovers once in an unambiguous existing music text c
   cache.delete('extra');
   await music.ensureMusicPanel(client);
   await music.ensureMusicPanel(client);
-  assert.equal(posts.length,1);
-  assert.equal(posts[0].channelId,'151000000000000006');
-  assert.equal(posts[0].payload.enforceNonce,true);
-  assert.deepEqual(posts[0].payload.allowedMentions,{parse:[]});
-  assert.equal(claim.mock.callCount(),1);
-  assert.deepEqual(stored.mock.calls[0].arguments[1],[id,'151000000000000006','151000000000000008',old,cfg.panelMessageId]);
+  assert.equal(posts.length,0);
+  const channelId=cache.get('music').id;
+  const edit=t.mock.fn(async()=>{});
+  cache.get('music').messages.fetch=async()=>[{id:'151000000000000008',channelId,guildId:id,author:client.user,embeds:[{title:'NEXA MUSIC'}],edit}];
+  await music.ensureMusicPanel(client);
+  assert.equal(edit.mock.callCount(),1);
+  assert.equal(posts.length,0);
 });
