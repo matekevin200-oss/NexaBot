@@ -53,6 +53,8 @@ test('ticket announcement memory indexes official text, verifies visibility and 
     "CREATE TABLE nexabot_public_releases(version TEXT PRIMARY KEY); CREATE TABLE nexabot_tickets(id BIGSERIAL PRIMARY KEY);");
   await db.exec(require('../src/next-schema'));
   process.env.OPENAI_API_KEY='fixture';
+  process.env.NEXA_TICKET_AI_PROVIDER='openai';
+  t.after(()=>delete process.env.NEXA_TICKET_AI_PROVIDER);
   t.after(()=>delete process.env.OPENAI_API_KEY);
 
   const first=server('423456789012345671'),other=server('423456789012345672');

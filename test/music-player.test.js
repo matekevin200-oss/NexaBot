@@ -123,7 +123,7 @@ function fixture() {
   sourceModule._compile(readFileSync(filename, 'utf8'), filename);
   const player = sourceModule.exports;
   player.onChange((guildId, snapshot) => events.push({ guildId, snapshot }));
-  return { player, blocked, values, connections, resources, decoders, events, secondGuilds };
+  return { player, blocked, values, connections, resources, decoders, events, secondGuilds, audio:mocks['./music-sources'] };
 }
 
 function guildFixture() {
@@ -317,4 +317,22 @@ test('search selections belong to one user and original voice room, with fresh p
   owner.voice.channelId = id();
   await assert.rejects(player.act(guild, owner.id, 'play', selection), { status: 403 });
   assert.equal(connections.length, 0);
+});
+
+test('A transient catalog outage retries once, volume taps accumulate, private queue access is checked again',async t=>{
+  const {player,audio}=fixture();
+  t.after(()=>player.shutdown());
+  const {guild,owner,guest,room}=guildFixture();
+  let attempts=0;
+  audio.open=async()=>{
+    if (++attempts===1) throw Object.assign(new Error('unavailable'),{status:502});
+    return Readable.from([Buffer.alloc(64)]);
+  };
+  await player.act(guild,owner.id,'play',{input:'Northern Lights'});
+  assert.equal(attempts,2);
+  await Promise.all([1,2].map(()=>player.act(guild,owner.id,'volume',{delta:-10})));
+  assert.equal(player.snapshot(guild.id).volume,80);
+  room.permissionsFor=member=>({has:()=>member!==guest});
+  await assert.rejects(player.act(guild,guest.id,'queue'),{status:403});
+  assert.equal((await player.act(guild,owner.id,'nowplaying')).current.title,'Northern Lights');
 });

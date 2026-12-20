@@ -208,3 +208,43 @@ test('a panel outside the history window recovers on click after its saved messa
   assert.equal(message.edit.mock.callCount(), 1);
   assert.equal(interaction.editReply.mock.calls[0].arguments[0].embeds[0].toJSON().title, 'NEXA MUSIC · Várólista');
 });
+
+test('Explicit title lookup coalesces only within the server and ranks the original over covers or partial matches',async t=>{
+  const fetch=gemini(t,()=>{throw new Error('an exact lookup should not contact Gemini');});
+  const api=t.mock.method(sources,'searchAudius',async()=>[
+    {source:'audius',title:'Northern Lights (cover)',artist:'Mira'},
+    {source:'audius',title:'Miracle Lights',artist:'Another artist'},
+    {source:'audius',title:'Northern Lights',artist:'Mira'},
+    {source:'audius',title:'Northern lights',artist:'Míra'}
+  ]);
+  const [a,b]=await Promise.all(['one','two'].map(user=>catalog.find('room-a',user,'Mira Northern Lights')));
+  assert.equal(fetch.mock.callCount(),0);
+  assert.equal(api.mock.callCount(),1);
+  assert.deepEqual(a.map(m=>m.title),['Northern Lights','Northern Lights (cover)']);
+  a[0].durationMs=14;
+  assert.equal(b[0].durationMs,undefined);
+  await catalog.find('room-b','one','Mira Northern Lights');
+  assert.equal(api.mock.callCount(),2);
+  assert.equal(await catalog.find('room-b','one','password: test-private',true),null);
+  assert.equal(fetch.mock.callCount(),0);
+  assert.equal(api.mock.callCount(),2);
+});
+
+test('Restricted voice room metadata stays off public panels and alternatives require an explicit pick',async t=>{
+  const guildId='157000000000000000',voiceId='157000000000000001';
+  const guild={id:guildId,roles:{everyone:{id:guildId}},channels:{cache:new Map([[voiceId,{
+    id:voiceId,guildId,permissionsFor:()=>({has:()=>false})
+  }]])}};
+  t.mock.method(player,'activeRooms',()=>[{current:{title:'Private song'},queue:[{title:'Secret title'}],channelId:voiceId,connected:true}]);
+  const panel=music.musicPanel(guild,'hu');
+  assert.doesNotMatch(JSON.stringify(panel),/Private song|Secret title|157000000000000001/);
+  const act=t.mock.method(player,'act',async()=>{throw Object.assign(new Error('metadata only'),{
+    status:422,metadata:{title:'Northern Lights (Official Video)',artist:'Mira - Topic'}});});
+  const search=t.mock.method(player,'search',async()=>[{id:'abc',title:'Northern Lights',artist:'Mira',durationMs:160000}]);
+  const reply=await music.handleMusicCommand({user:{id:'157000000000000002'},guild,guildId,commandName:'zene',deferred:true,
+    options:{getSubcommand:()=> 'lejatszas',getString:()=> 'https://youtu.be/12345678901',getChannel:()=>null},editReply:async payload=>payload});
+  assert.equal(act.mock.callCount(),1);
+  assert.equal(search.mock.calls[0].arguments[2],'Mira Northern Lights');
+  assert.match(reply.content,/Audius/);
+  assert.equal(reply.components.length,1);
+});

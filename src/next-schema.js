@@ -81,6 +81,18 @@ CREATE TABLE IF NOT EXISTS nexabot_genesis_plans (
 CREATE INDEX IF NOT EXISTS nexabot_genesis_plans_owner ON nexabot_genesis_plans(guild_id,actor_id,id DESC);
 CREATE INDEX IF NOT EXISTS nexabot_genesis_plans_retention ON nexabot_genesis_plans(created_at);
 INSERT INTO nexabot_schema_migrations(version,name) VALUES(30,'nexa_genesis_plans') ON CONFLICT DO NOTHING;
+CREATE TABLE IF NOT EXISTS nexabot_learning_reviews(
+  id TEXT PRIMARY KEY,guild_id TEXT NOT NULL,owner_id TEXT NOT NULL,category TEXT NOT NULL,
+  title TEXT NOT NULL,answer TEXT NOT NULL,source_kind TEXT NOT NULL,source_id BIGINT NOT NULL,source_revision INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',message_id TEXT,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  expires_at TIMESTAMPTZ NOT NULL DEFAULT NOW()+INTERVAL '7 days',
+  UNIQUE(guild_id,category,title),UNIQUE(guild_id,source_kind,source_id)
+);
+CREATE INDEX IF NOT EXISTS nexabot_learning_expires ON nexabot_learning_reviews(expires_at);
+CREATE TABLE IF NOT EXISTS nexabot_server_topics(
+  guild_id TEXT PRIMARY KEY, detected JSONB NOT NULL DEFAULT '[]', override_topic VARCHAR(140),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 CREATE TABLE IF NOT EXISTS nexabot_autopilot_knowledge(
   id BIGSERIAL PRIMARY KEY,guild_id TEXT NOT NULL,actor_id TEXT NOT NULL,title TEXT NOT NULL,
   answer TEXT NOT NULL,category TEXT NOT NULL,request_key TEXT NOT NULL,retired_at TIMESTAMPTZ,

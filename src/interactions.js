@@ -548,6 +548,7 @@ async function handleCommand(interaction) {
   }
   if (interaction.commandName === 'nexa') {
     if (interaction.options.getSubcommand() === 'panel') return require('./btk').openPanel(interaction);
+    if (['tema','tanit'].includes(interaction.options.getSubcommand())) return require('./server-learning').handle(interaction);
     if (['diagnozis', 'program', 'esemeny'].includes(interaction.options.getSubcommand())) return require('./ai-tools').handle(interaction);
     return handleAiCommand(interaction);
   }
@@ -1136,8 +1137,8 @@ async function handleControlCenterModal(interaction) {
   if (id === 'center_ai_submit') {
     await interaction.deferReply({ flags: EPHEMERAL });
     try {
-      const answer = await answerGuildAi(interaction.guild, interaction.user, getText(interaction, 'center_ai_question'));
-      return interaction.editReply(`✨ **Nexa AI**\n${answer.slice(0, 1900)}`);
+      const answer = await answerGuildAi(interaction.guild, interaction.user, getText(interaction, 'center_ai_question'),{ privateReply:true });
+      return interaction.editReply({content:`✨ **Nexa AI**\n${answer.slice(0, 1900)}`,allowedMentions:{parse:[]}});
     } catch (error) {
       return interaction.editReply(`❌ ${error.message}`);
     }
@@ -1244,6 +1245,8 @@ async function handleInteraction(interaction) {
     if (owner.maintenance && !isOwnerUser(interaction.user.id)) {
       return ephemeralError(interaction, owner.maintenanceMessage);
     }
+    if (String(interaction.customId||'').startsWith('nxlearn:') && interaction.isButton())
+      return await require('./ticket-learning').handle(interaction);
     if (/^support_(?:lang|guide|pref):/.test(interaction.customId||'')) return await require('./support-languages').handle(interaction);
     if (String(interaction.customId || '').startsWith('voice_room:')) return await require('./voice-rooms').handleComponent(interaction);
     require('./next-design').load(interaction.guildId).catch(()=>null);require('./next-design').install(interaction);
@@ -1284,7 +1287,7 @@ async function handleInteraction(interaction) {
     if (interaction.isChatInputCommand()) {
       // Acknowledge before the permission query. The 3s Discord deadline also applies on cold database connections.
       if (require('./music').isMusicCommand(interaction.commandName) ||
-          (interaction.commandName === 'nexa' && ['diagnozis','program','esemeny'].includes(interaction.options.getSubcommand()))) {
+          (interaction.commandName === 'nexa' && ['diagnozis','program','esemeny','kerdes','dokumentum','tema','tanit'].includes(interaction.options.getSubcommand()))) {
         await interaction.deferReply({ flags: EPHEMERAL });
       }
       await require('./platform-moderation').commandAccess(interaction);

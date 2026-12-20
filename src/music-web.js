@@ -21,6 +21,8 @@ const STYLE = `<style>
 .nexa-music .music-hero h1{font-size:clamp(26px,4vw,36px);line-height:1.16}
 .nexa-music .music-titlebar,.nexa-music .music-actions,.nexa-music .music-inline{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
 .nexa-music .music-titlebar{justify-content:space-between}
+.nexa-music .music-timeline:not([hidden]){display:flex;align-items:center;gap:12px;margin:6px 0 12px;color:#d9e3ff;font-size:.86rem;font-variant-numeric:tabular-nums}
+.nexa-music .music-timeline progress{display:block;width:100%;min-width:0;height:7px;accent-color:#7fdafa}
 .nexa-music .music-now{display:grid;grid-template-columns:clamp(68px,13vw,118px) minmax(0,1fr);align-items:center;gap:14px}
 .nexa-music .music-now h2{color:#f7f8ff;font-size:clamp(19px,4vw,30px);line-height:1.2}
 .nexa-music .music-art{aspect-ratio:1;border:1px solid #5366a0;background:linear-gradient(145deg,#293656,#534997);border-radius:13px;overflow:hidden;display:grid;place-items:center;font-size:clamp(29px,6vw,48px);font-weight:600;color:#d9deff}
@@ -37,7 +39,20 @@ const STYLE = `<style>
 .nexa-music .music-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}
 .nexa-music :is(button,input,select,textarea):not([type=checkbox]){min-height:40px}
 .nexa-music :is(input,textarea,select){max-width:100%;min-width:0}
-.nexa-music button.btn{flex:0 1 auto;padding:7px 12px;font-size:.86rem}
+.nexa-music button.btn{flex:0 1 auto;padding:8px 13px;font-size:.86rem;line-height:1.3;border-radius:10px;font-weight:650;cursor:pointer;background:#a5ecfa;border:1px solid #a5ecfa;color:#0b223d}
+.nexa-music button.btn.secondary{background:#213155;color:#e3eaff;border-color:#485b88}
+.nexa-music button.btn[value=stop]{background:#41243b;color:#ffcfda;border-color:#814861}
+.nexa-music button.btn:hover:not(:disabled){filter:brightness(1.13)}
+.nexa-music button.btn:disabled{opacity:.55;cursor:progress}
+.nexa-music :is(input[type=search],select,textarea){background:#0d162d;padding:10px 12px;border:1px solid #485b88;border-radius:10px;color:#eff3ff;font-size:.95rem}
+.nexa-music input[type=search]::placeholder{color:#9eafce}
+.nexa-music input[type=range]{accent-color:#86dff6;margin:0}
+.nexa-music .music-timeline progress{appearance:none;overflow:hidden;border:none;border-radius:8px;background:#334366}
+.nexa-music progress::-webkit-progress-bar{background:#334366}
+.nexa-music progress::-webkit-progress-value{background:linear-gradient(to right,#a99aff,#7be8f9);border-radius:8px}
+.nexa-music .music-hero .music-actions{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px}
+.nexa-music .music-hero .music-actions button{padding:9px 5px}
+@media(max-width:720px){.nexa-music .music-hero .music-actions{grid-template-columns:repeat(6,minmax(0,1fr))}.nexa-music .music-hero .music-actions button{grid-column:span 2}.nexa-music .music-hero .music-actions button:nth-child(n+4){grid-column:span 3}}
 .nexa-music button:focus-visible,.nexa-music :is(input,select,textarea,summary):focus-visible{outline:2px solid #91d6f5;outline-offset:3px}
 .nexa-music .music-list{padding:0 0 0 24px;display:grid;gap:4px;max-height:300px;overflow:auto}
 .nexa-music .music-list li{padding:6px;border-bottom:1px solid #2b3a5b}
@@ -108,6 +123,7 @@ function browserPlayer(guild, member, snapshot) {
   return {
     status: hidden ? 'private' : STATES.has(view.status) ? view.status : 'idle',
     current: hidden ? null : trackForBrowser(view.current),
+    elapsedMs: hidden || !view.current ? 0 : Math.max(0,Number(view.elapsedMs)||0),
     queue: hidden || !Array.isArray(view.queue) ? [] : view.queue.slice(0, 50).map(trackForBrowser).filter(Boolean),
     queueLength: hidden || !Array.isArray(view.queue) ? 0 : view.queue.length,
     volume: Number.isFinite(view.volume) ? Math.min(200, Math.max(0, view.volume)) : 100,
@@ -162,7 +178,14 @@ async function mutate(guild, actorId, form) {
     })
   };
   if (action === 'settings') await player.canManage(guild, actorId);
-  await player.act(guild, actorId, action, { channelId, ...input[action]?.() });
+  try { await player.act(guild, actorId, action, { channelId, ...input[action]?.() }); }
+  catch (error) {
+    const query=action==='play' && player.alternativeQuery(error);
+    if (!query) throw error;
+    const results=await player.search(guild,actorId,query,{channelId}).catch(()=>null);
+    if (!results?.length) throw error;
+    return {...await state(guild,actorId,channelId),results};
+  }
   return state(guild, actorId, channelId);
 }
 
@@ -205,6 +228,7 @@ async function render(guild, session, { readOnly = false } = {}) {
   const labels = {
     states, empty: t('Nincs aktív zeneszám', 'Nothing playing'), emptyQueue: t('A várólista üres.', 'The queue is empty.'),
     results: t('Audius · Válassz számot a lejátszáshoz', 'Audius · Pick a track to play'),
+    alternatives: t('A linkhez nincs beállított hang. Válassz az Audius találatai közül.', 'No audio is configured for this link. Choose an Audius result.'),
     searching: t('Zeneszámok keresése…', 'Searching for tracks…'), play: t('Lejátszás', 'Play'),
     added: t('A számot hozzáadtam a lejátszáshoz.', 'Track added to playback.'),
     saved: t('Művelet végrehajtva.', 'Action completed.'), failure: t('A művelet nem sikerült.', 'The action failed.'),
@@ -273,7 +297,12 @@ async function render(guild, session, { readOnly = false } = {}) {
         <p class="music-muted" data-music-artist>${esc(view.current?.artist || '')}</p>
         <dl class="music-facts"><div><dt>${t('Időtartam', 'Duration')}</dt><dd data-music-duration>${lengthText(view.current?.durationMs)}</dd></div>
         <div><dt>${t('Hangcsatorna', 'Voice channel')}</dt><dd data-music-channel>${esc(view.channel || '—')}</dd></div></dl>
-      </div></div>${playToolbar}
+      </div></div>
+      <div class="music-timeline" data-music-timeline ${view.current?.durationMs?'':'hidden'}>
+        <span data-music-elapsed>${view.elapsedMs>=1000?lengthText(view.elapsedMs):'0:00'}</span>
+        <progress data-music-progress aria-label="${t('Lejátszási idő','Playback progress')}" max="${view.current?.durationMs||1}" value="${view.elapsedMs}"></progress>
+        <span data-music-total>${lengthText(view.current?.durationMs)}</span>
+      </div>${playToolbar}
       <p class="music-muted" data-music-feedback role="status" aria-live="polite"></p>
       <p class="music-muted" data-music-sync role="status" aria-live="polite"></p>
     </section>

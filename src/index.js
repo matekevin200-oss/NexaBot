@@ -226,6 +226,7 @@ async function registerCommands(readyClient) {
 }
 
 client.once(Events.ClientReady, async (readyClient) => {
+  require('./server-learning').start(readyClient);
   voiceXp = require('./voice-xp').startVoiceXp(readyClient);
   networkReminders = require('./network-events').startReminders(readyClient);
   hamburgReports = require('./emergency-hamburg-reports').startReports(readyClient);

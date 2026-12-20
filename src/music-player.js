@@ -522,7 +522,13 @@ async function startTrack(state, track) {
     else stream?.destroy();
   };
   try {
-    stream = await sources.open(track, state.settings);
+    const opened=Date.now();
+    try { stream = await sources.open(track,state.settings); }
+    catch (error) {
+      // Retry the same trusted catalog entry once, only before playback starts.
+      if (shuttingDown || track.source!=='audius' || ![502,504].includes(error.status) || Date.now()-opened>4000) throw error;
+      stream=await sources.open(track,state.settings);
+    }
     if (shuttingDown) throw connectionError();
     decoder = openDecoder(stream, () => event(state, () => {
       if (resource && state.resource === resource) return trackFailed(state);
@@ -796,6 +802,8 @@ async function runControl(state, action, input, config) {
       } catch (error) {
         state.history.push(last);
         state.error = error;
+        if (state.queue.length) await playQueued(state).catch(()=>null);
+        if (!state.current) scheduleIdle(state);
         throw error;
       }
       break;
@@ -807,7 +815,8 @@ async function runControl(state, action, input, config) {
       scheduleIdle(state);
       break;
     case 'volume': {
-      const volume = validateVolume(input.value);
+      const volume = validateVolume([10,-10].includes(input.delta)
+        ? Math.max(0,Math.min(200,state.settings.volume+input.delta)) : input.value);
       await saveSettings(guild.id, { ...config, [state.secondary ? 'secondaryVolume' : 'volume']: volume });
       state.resource?.volume.setVolume(volume / 100);
       break;
@@ -916,6 +925,14 @@ async function search(guild, actorId, query, { channelId, plainMessage = false }
   return tracks && catalog.offer(guild.id, actorId, target, tracks);
 }
 
+function alternativeQuery(error) {
+  if (error?.status!==422 || !error.metadata?.title || /^(YouTube|Spotify) · /.test(error.metadata.title)) return null;
+  const title=error.metadata.title.replace(/[\[(](?:official\s+)?(?:(?:music|lyric|lyrics)\s+)?(?:video|audio|lyrics|visualizer|klip)[\])]/giu,' ').replace(/\s+/g,' ').trim();
+  const artist=error.metadata.artist?.replace(/\s*-\s*Topic$/i,'').trim();
+  const term=artist && !title.toLowerCase().includes(artist.toLowerCase()) && !title.includes(' - ') ? artist+' '+title : title;
+  return title.length>=2 && term.length<=200 && !catalog.isLink(term) ? term : null;
+}
+
 async function act(guild, actorId, action, input = {}) {
   if (!guild || !discordId(guild.id)) {
     throw failure(403, 'Use music on a Discord server you belong to.', 'A zenét olyan Discord-szerveren használhatod, amelynek a tagja vagy.');
@@ -932,6 +949,18 @@ async function act(guild, actorId, action, input = {}) {
     const channelId = selection?.channelId || input.channelId;
     const state = chooseSession(guild, member, settings, action, channelId);
     try {
+      const currentRoom=sessionChannel(state);
+      if (currentRoom && !['play','join','settings','247'].includes(action)) {
+        const channel=guild.channels.cache.get(currentRoom);
+        if (!channel || channel.guildId!==guild.id || !channel.permissionsFor(member)?.has([PermissionFlagsBits.ViewChannel,PermissionFlagsBits.Connect])) {
+          throw failure(403,'This voice channel is not available to you.','Ehhez a hangcsatornához nincs hozzáférésed.');
+        }
+      }
+      if (action==='previous' || action==='toggle') {
+        const paused=[voice.AudioPlayerStatus.Paused,voice.AudioPlayerStatus.AutoPaused].includes(state.player.state.status);
+        await require('./platform-moderation').commandAccess({guild,guildId:guild.id,user:member.user,
+          commandName:action==='previous'?'skip':paused?'resume':'pause'});
+      }
       if (action === 'settings') await editSettings(state, member, input);
       else if (action === '247') await configureAlwaysOn(state, member, input);
       else if (action === 'play') await addTrack(state, member, { channelId, track: selection?.track, input: input.input });
@@ -1035,4 +1064,4 @@ async function shutdown() {
   await companion.stop();
 }
 
-module.exports = { SCHEMA, inspectPlayer, snapshot, activeRooms, getSettings, search, act, restore, shutdown, onChange, canManage, handleVoiceState };
+module.exports = { SCHEMA, alternativeQuery, inspectPlayer, snapshot, activeRooms, getSettings, search, act, restore, shutdown, onChange, canManage, handleVoiceState };
