@@ -407,6 +407,9 @@ server = startDashboardServer(client, port, {
   healthProvider() {
     const status = runtimeSupervisor.snapshot();
     if (power.isPaused()) return {...status,status:'paused',healthy:true};
+    if (process.env.NEXA_EVOLUTION_ENABLED==='1' && !power.state().loaded) {
+      return {...status,status:'starting',healthy:false};
+    }
     if (!power.state().loaded) return {...status,status:status.healthy?'starting':'power_unavailable'};
     return status;
   }

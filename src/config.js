@@ -1325,6 +1325,9 @@ async function initializeConfigStore() {
     await pool.query(require('./game-voice').SCHEMA);
     await pool.query(require('./music-player').SCHEMA);
     await pool.query(require('./rp-server-provision').SCHEMA);
+    if(process.env.NEXA_EVOLUTION_ENABLED==='1' && await require('./evolution-install').install(nextPool)) {
+      console.log('NEXA Evolution settings snapshot verified and migration committed.');
+    }
 
     const result = await pool.query('SELECT guild_id, config FROM nexabot_guild_configs');
     for (const row of result.rows) cache.set(row.guild_id, mergeStoredConfig(row.guild_id, row.config));

@@ -11,6 +11,7 @@ src/aegis.js
 src/conversation-filter.js
 src/access-policy.js
 src/evolution-art.js
+src/evolution-install.js
 src/evolution-theme.js
 src/evolution-panels.js
 src/evolution-web.js

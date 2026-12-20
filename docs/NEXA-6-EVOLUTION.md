@@ -1,6 +1,6 @@
 # NEXA 6.0 Evolution · első fejlesztési szakasz
 
-**Állapot** – Tesztelhető fejlesztői változat a `51a5a0f` alapverzióhoz. Alapból kikapcsolt webes és témakezelési funkciókkal. A fejlesztés során az éles Render-szolgáltatás, az éles adatbázis, a Discord-üzenetek és a globális arculat változatlanok maradtak. A termékterv 6.0-s elnevezése mellett a projekt belső csomagverziója egyelőre megmaradt.
+**Állapot** – Tesztelhető fejlesztői változat a `51a5a0f` alapverzióhoz. Alapból kikapcsolt webes és témakezelési funkciókkal. A kiadás és a globális témaváltás egymástól független. A termékterv 6.0-s elnevezése mellett a projekt belső csomagverziója egyelőre megmaradt.
 
 ## Mi működik
 
@@ -29,7 +29,7 @@ A Discord-szerver tulajdonosi, adminisztrátori és kezelői rangja önmagában 
 - `src/access-policy.js`, `src/config.js`, `src/owner-access.js`, `src/platform-core.js` – hozzáférések és szerverhatárok.
 - `src/evolution-web.js`, `assets/nexa-evolution.js`, `assets/nexa-evolution.css`, `src/dashboard.js` – web, előnézet és HTTP-végpontok.
 - `src/evolution-theme.js`, `src/evolution-art.js`, `src/evolution-panels.js` – verziók, időzítés, feltöltés és feladatsor. A bekötések a `src/index.js`, `src/events.js`, `src/applications.js` és `src/next-design.js` fájlokban vannak.
-- `migrations/006_evolution.up.sql` és `migrations/006_evolution.down.sql` – hat új tábla, egy nézet és egy részleges index. A `nexabot_owner_settings` JSON-beállításába a `themeGrants` kulcs kerül, a globális módosításokat a meglévő auditnapló is rögzíti. A panelmunkákban üzenetszöveg vagy privát ticketbeszélgetés nincs.
+- `migrations/006_evolution.up.sql` és `migrations/006_evolution.down.sql` – hat új tábla, egy nézet és egy részleges index. Az első automatikus telepítéskor a `src/evolution-install.js` egy további táblában megőrzi a korábbi beállításokat. A `nexabot_owner_settings` JSON-beállításába a `themeGrants` kulcs kerül, a globális módosításokat a meglévő auditnapló is rögzíti. A panelmunkákban üzenetszöveg vagy privát ticketbeszélgetés nincs.
 - `module-order.txt` a forráslista. Az `index.js` generált fájl. Újraépítéshez használd a `node scripts/build-bundle.cjs` parancsot.
 
 ## Környezeti változók
@@ -47,7 +47,15 @@ A Discord-szerver tulajdonosi, adminisztrátori és kezelői rangja önmagában 
 
 A többi meglévő környezeti változó maradjon meg. További AI- vagy fizetési kulcs erre a szakaszra nem kell. Titok és mentési fájl ne kerüljön a tárolóba.
 
-## Telepítés Renderre külön jóváhagyás után
+## Telepítés Renderre
+
+A `nexabot` szolgáltatáson az új kapcsoló külön Render-beállítás. Az automatikus telepítési útvonalhoz a kiadás előtt mentsd el az `NEXA_EVOLUTION_ENABLED=1` változót a többi változó megőrzésével, külön újraindítás nélkül. A `main` frissítése telepíti az új kódot. A beállítás a többi szerver arculatát nem módosítja.
+
+Az első engedélyezett induláskor a bot a meglévő adatbázis-kapcsolattal, kizárólag hiányzó Evolution-séma esetén telepíti a bővítést. Azonos zárolást használ a kézi migrációval. Az eredeti tulajdonosi és szerverbeállításokról az adatbázison belül `nexa6_install_snapshot` néven ellenőrzött másolatot készít. A mentés és a séma létrehozása egy tranzakció. A másolat sértetlen marad az újraindításoknál. Hiányos séma vagy sikertelen ellenőrzés esetén a tranzakció visszagördül, az új példány nem válik üzemkésszé. A szerver a készenléti ellenőrzést csak az adatbázis inicializálása után teljesítheti.
+
+Ez a másolat a beállításokat védi, a teljes adatbázis időpont szerinti visszaállítását a fizetős Render Postgres szolgáltatás biztosítja. A külön teljes exportot igénylő környezetekhez alább szerepel a kézi útvonal. Ha már megtörtént a kézi migráció, az indulás csak ellenőrzi a sémát.
+
+## Kézi migráció külön teljes mentéssel
 
 1. Először elkülönített PostgreSQL-adatbázist, külön Discord-botot és tesztszervert használj. A meglévő NEXA alapsémának már rendelkezésre kell állnia. A fejlesztői ágon futtasd az `npm ci`, `npm test` és `node --check index.js` parancsokat. Legalább Node 22 szükséges.
 2. A mentést és a migrációt tartós, védett helyről futtasd. A `pg_dump` és `pg_restore` legyen kompatibilis a cél PostgreSQL-verziójával. A célhoz tartozó `DATABASE_URL` biztonságos környezeti változóként legyen elérhető. Legyen külön, saját tulajdonú, `0700` jogosultságú mappa a tárolón kívül. A lenti példa útvonalát cseréld a tényleges elérési útra.
@@ -59,7 +67,7 @@ node scripts/evolution-db.cjs status
 ```
 
 3. Az első ellenőrzésnél `ready: true` szükséges. A futtató zárolja a migrációt, teljes egyedi formátumú mentést készít, kiolvassa a mentés tárgylistáját, majd tranzakcióban alkalmazza az SQL-fájlt. Sikertelen mentés vagy ellenőrzés leállítja a műveletet. A végén az `installed` értéke `true` legyen. A tárgylista ellenőrzését egészítsd ki külön üres adatbázisba végzett visszatöltési próbával.
-4. A Renderen a `nexabot` egy Node webszolgáltatás Frankfurtban, egy példánnyal. A `main` ág frissítése automatikus telepítést indít. Csak az élesítés jóváhagyása után egyesítsd az ágat. A build `npm ci`, az indítás `npm start`, az állapotellenőrzés `/health`. Induláskor nincs automatikus Evolution-migráció.
+4. A Renderen a `nexabot` egy Node webszolgáltatás Frankfurtban, egy példánnyal. A `main` ág frissítése automatikus telepítést indít. Csak az élesítés jóváhagyása után egyesítsd az ágat. A build `npm ci`, az indítás `npm start`, az állapotellenőrzés `/health`. A kézi migrációval előkészített sémát a szolgáltatás felismeri.
 5. Ellenőrizd a korábbi funkciókat kikapcsolt kapcsolóval. A bekapcsoláshoz a migrált környezetben állítsd be a `NEXA_EVOLUTION_ENABLED=1` értéket, indítsd újra a szolgáltatást, majd ellenőrizd a `/health`, `/`, `/login`, `/dashboard` és `/owner/themes` útvonalakat. Friss adatbázisban nincs aktív témaváltás. Meglévő állapotnál az időzítések és próbák folytatódnak.
 6. A tesztkörnyezetben ments egy Christmas-piszkozatot, próbáld ki egy szerveren, ellenőrizd a gombokat, majd állítsd le a próbát. Másik szerveren az eredeti színeknek kell megmaradniuk. Az éles globális aktiváláshoz és ütemezéshez külön jóváhagyás szükséges.
 
@@ -67,7 +75,7 @@ node scripts/evolution-db.cjs status
 
 1. Egy hibás váltás visszavonásához a főtulajdonos a Theme Center előzményeiben az adott módosítás előtti állapotot választhatja. A teljes kivezetéshez az eredeti színek visszaállítását válaszd. Ezzel az alaptéma, a kézi felülbírálás, a próbák és a naptár is kiürülnek. Várd meg a panelmunkák befejezését. A hibákat javítsd, majd próbáld újra.
 2. Kapcsold ki a `NEXA_EVOLUTION_ENABLED` kapcsolót, majd indítsd újra a szolgáltatást. Szükség esetén a Renderen állj vissza az előző működő verzióra. A kapcsoló önmagában megállítja a szinkront, a már átszínezett Discord-üzeneteket nem írja át.
-3. Az adatbázist a kód visszaállításakor meg lehet tartani. A `down` törli az Evolution fájljait, piszkozatait, kedvenceit, tématörténetét és jogosultságait. Csak szándékos kivezetéskor, leállított írófolyamatok mellett, mentés után futtasd. A futtató új mentést készít, a migráció aktív témák vagy befejezetlen munkák esetén megáll.
+3. Az adatbázist a kód visszaállításakor meg lehet tartani. A `down` a teljes mentés után eltávolítja a telepítési beállításmásolatot, az Evolution fájljait, piszkozatait, kedvenceit, tématörténetét és jogosultságait. Csak szándékos kivezetéskor, leállított írófolyamatok mellett, mentés után futtasd. A futtató új mentést készít, a migráció aktív témák vagy befejezetlen munkák esetén megáll.
 
 ```sh
 node scripts/evolution-db.cjs down /secure/backups
@@ -78,10 +86,10 @@ node scripts/evolution-db.cjs status
 
 ## Ellenőrzések
 
-- Az `npm test` 48 + 45 korábbi és 9 új tesztje sikeres. A JátékosVC-, PNG-banner- és csomagellenőrzés is átment. Az új tesztek külön futtathatók a `node --test test/evolution.test.js` paranccsal.
+- Az `npm test` 48 + 45 korábbi és 10 új tesztje sikeres. A JátékosVC-, PNG-banner- és csomagellenőrzés is átment. Az új tesztek külön futtathatók a `node --test test/evolution.test.js` paranccsal.
 - A `test/evolution.test.js` helyi HTTP-szervert, Chromiumot, PGlite-ot és a projekt Discord-panelépítőit használja. A Discord API, a belépés külső válaszai és az üzenetszerkesztések szimuláltak. Ellenőrzött nézetek 390 és 1280 képponton, magyar és angol felülettel, kikapcsolt és csökkentett mozgással.
 - A tesztek ellenőrzik a jogosulatlan módosításokat, a CSRF-védelmet, a szerverhatárokat, a kedvencek elkülönítését, a privát feltöltéseket, a karácsonyi időzítés határait, az adatbázis újraolvasását, az ütközéseket, a zárolásokat, a gombok megőrzését és a visszaállítást.
-- Külön helyi PostgreSQL 17 próbán sikerült a mentés, a fel- és visszamigrálás, az ismételt futtatás és a mentés visszatöltése egy másik adatbázisba. A visszatöltött mintában egy korábbi tulajdonosi rekord és két témaverzió volt. Éles adatot a teszt nem használt.
+- Külön helyi PostgreSQL 17 próbán sikerült a mentés, a fel- és visszamigrálás, az ismételt futtatás és a mentés visszatöltése egy másik adatbázisba. A visszatöltött mintában egy korábbi tulajdonosi rekord és két témaverzió volt. A külön indítási próba ellenőrizte a párhuzamos telepítést, a beállításmentést és az üres panelsort is. Éles adatot a teszt nem használt.
 
 ## Még hiányzik
 

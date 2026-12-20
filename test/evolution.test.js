@@ -30,6 +30,8 @@ before(async()=>{
   await db.exec(`CREATE TABLE nexabot_audit_logs(action text,actor_id text,metadata jsonb);
     CREATE TABLE nexabot_owner_settings(settings_key text,settings jsonb);
     INSERT INTO nexabot_owner_settings VALUES ('global','{"legacy":true}');
+    CREATE TABLE nexabot_guild_configs(guild_id text primary key,config jsonb);
+    INSERT INTO nexabot_guild_configs VALUES ('test-guild','{"color":"blue"}');
     CREATE TABLE nexabot_public_panels(guild_id text,channel_id text,message_id text,state text,updated_at timestamptz DEFAULT now());
     CREATE TABLE nexabot_role_panels(guild_id text,channel_id text,message_id text,panel_type text,created_at timestamptz DEFAULT now());
     CREATE TABLE nexabot_game_voice_settings(guild_id text,panel_channel_id text,panel_message_id text,updated_at timestamptz DEFAULT now());
@@ -373,4 +375,41 @@ test('Migration down only removes Evolution data, leaves NEXA configuration and 
   assert.deepEqual((await db.query('SELECT settings FROM nexabot_owner_settings')).rows[0].settings,{legacy:true});
   assert.ok((await db.query('SELECT 1 FROM nexabot_audit_logs LIMIT 1')).rows.length);
   assert.equal((await db.query("SELECT to_regclass('nexa6_theme') AS name")).rows[0].name,null);
+});
+
+test('Render installation is opt-in, atomic and keeps the first verified configuration snapshot on restart',async()=>{
+  const {install}=require('../src/evolution-install');
+  let released=0,breakMigration=true;
+  const pool={connect:async()=>({
+    query:async(sql,values)=>{
+      if(sql===up){
+        if(breakMigration) throw Error('Injected failure');
+        return db.exec(sql);
+      }
+      return db.query(sql,values);
+    },
+    release(){released++;}
+  })};
+  delete process.env.NEXA_EVOLUTION_ENABLED;
+  assert.equal(await install(pool),false);
+  assert.equal(released,0);
+  process.env.NEXA_EVOLUTION_ENABLED='1';
+  await assert.rejects(install(pool),/Injected failure/);
+  assert.equal((await db.query("SELECT to_regclass('nexa6_install_snapshot') AS name")).rows[0].name,null);
+  breakMigration=false;
+  await db.exec('CREATE TABLE nexa6_assets(id uuid)');
+  await assert.rejects(install(pool),/Incomplete Evolution schema/);
+  await db.exec('DROP TABLE nexa6_assets');
+  assert.equal(await install(pool),true);
+  await db.exec(`UPDATE nexabot_guild_configs SET config='{"color":"gold"}'`);
+  assert.equal(await install(pool),false);
+  assert.equal(released,4);
+  const copies=(await db.query('SELECT kind,original FROM nexa6_install_snapshot ORDER BY kind')).rows;
+  assert.equal(copies.length,2);
+  assert.deepEqual(copies[0].original.config,{color:'blue'});
+  assert.deepEqual(copies[1].original.settings,{legacy:true});
+  assert.equal((await db.query('SELECT config FROM nexabot_guild_configs')).rows[0].config.color,'gold');
+  assert.deepEqual((await db.query('SELECT settings FROM nexa6_theme')).rows[0].settings,{});
+  await db.exec(down);
+  assert.equal((await db.query("SELECT to_regclass('nexa6_install_snapshot') AS name")).rows[0].name,null);
 });

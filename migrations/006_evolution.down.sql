@@ -14,3 +14,4 @@ UPDATE nexabot_owner_settings SET settings=settings-'themeGrants'
   WHERE settings_key='global' AND settings ? 'themeGrants';
 DROP VIEW nexa6_panel_sources;
 DROP TABLE nexa6_assets, nexa6_panel_refs, nexa6_panel_jobs, nexa6_server_preferences, nexa6_theme_history, nexa6_theme;
+DROP TABLE IF EXISTS nexa6_install_snapshot;
