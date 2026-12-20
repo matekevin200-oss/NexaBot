@@ -4,7 +4,7 @@
   const all=(key,root=document)=>Array.from(root.querySelectorAll(key));
   const lang=document.documentElement.lang==='hu'?'hu':'en';
   const t=(en,hu)=>lang==='hu'?hu:en;
-  const legacy=document.currentScript?.dataset.legacy;
+  const surface=document.body.classList.contains('n6-site');
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   const motion=$('#motion');
   let mode='auto',dirty=false;
@@ -22,7 +22,7 @@
   });
   reduced.addEventListener('change',applyMode);
   const ar=$('.art');
-  if (!legacy && ar && $('.hero')) {
+  if (ar && $('.hero')) {
     $('.hero').addEventListener('pointermove',e=>{
       if(document.body.dataset.mode!=='auto') return;
       const rect=ar.getBoundingClientRect();
@@ -53,7 +53,7 @@
       if(target.dataset.fontId===art.font)target.style.fontFamily=name+',Arial,sans-serif';
     }).catch(()=>{target.style.fontFamily='';});
     else target.style.fontFamily='';
-    for (const brand of all(root===main?'.brand':'.symbol',root)) {
+    for (const brand of all(root===main?'.mast .brand,footer.shell .brand':'.symbol',root)) {
       const current=$('img',brand);
       if(!logo){current?.remove();continue;}
       const image=current||document.createElement('img');
@@ -83,9 +83,9 @@
     for(const clock of clocks)clock.textContent=value;
     countdownTimer=setTimeout(countdown,1000);
   }
-  if(!legacy) document.addEventListener('visibilitychange',countdown);
+  document.addEventListener('visibilitychange',countdown);
   function paint(root,theme) {
-    if(!legacy)decorate(root,theme.artwork);
+    decorate(root,theme.artwork);
     if(root.dataset.season!==theme.key){
       root.dataset.season=theme.key||'original';
       const frame=root===main?$('.art'):root;
@@ -159,18 +159,8 @@
   const samples=[];
   async function refreshPublic() {
     const {theme,stats}=await request('/evolution/public');
-    if (legacy) {
-      if(!document.body.dataset.customBranding){
-        for(const variable of ['--primary','--accent']) {
-          if(theme) document.body.style.setProperty(variable,theme.accent,'important');
-          else if(document.body.dataset.evolutionAccent) document.body.style.removeProperty(variable);
-        }
-        document.body.dataset.evolutionAccent=theme?.accent||'';
-      }
-      return;
-    }
     paint(main,theme||{key:'original',background:'#091526',accent:'#50e8d1',effect:'lines',intensity:45});
-    if(!$('#status')) return;
+    if(!$('[data-status].dot') || !$('#trend'))return;
     $('#status').textContent=stats.online?t('Online','Elérhető'):t('Offline','Nem elérhető');
     $('[data-status]').dataset.online=String(stats.online);
     for(const field of ['servers','members','latency']) {
@@ -195,14 +185,101 @@
     document.addEventListener('visibilitychange',run);
   }
   poll(refreshPublic,()=>{
-    if(!legacy && $('#status')) {
+    if(!surface && $('#status')) {
       for(const id of ['status','members','latency','servers']) $('#'+id).textContent=t('Unavailable','Nem elérhető');
       $('[data-status]').dataset.online='false';
       $('#trend polyline').removeAttribute('points');
     }
   });
-  if(legacy) {
+  if(surface) {
+    const normalize=text=>text.normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().trim();
+    const mobileNav=$('.n6-mobile-nav');
+    if(mobileNav){
+      const nav=$('.mast nav'),compact=matchMedia('(max-width:980px)');
+      const placeMenu=()=>compact.matches?mobileNav.append(nav):$('.mast .header-end').before(nav);
+      compact.addEventListener('change',placeMenu);
+      placeMenu();
+    }
+    const lookup=$('[data-command-search]');
+    if(lookup){
+      const filter=()=>{
+        let count=0;
+        const term=normalize(lookup.value);
+        for(const group of all('.nexa-command-group')){
+          const match=normalize($('h2',group).textContent).includes(term);
+          for(const row of all('li',group)){
+            row.hidden=!match && !normalize(row.textContent).includes(term);
+            if(!row.hidden)count++;
+          }
+          group.hidden=!$('li:not([hidden])',group);
+        }
+        $('[data-command-count]').textContent=count+t(count===1?' command':' commands',' parancs');
+        $('[data-no-commands]').hidden=!!count;
+      };
+      lookup.addEventListener('input',filter);
+      filter();
+    }
+    const index=$('.nexa-reference-index');
+    if(index){
+      const reveal=()=>{
+        for(const a of all('a',index)){
+          if(a.hash===location.hash){
+            a.setAttribute('aria-current','location');
+            const target=document.getElementById(a.hash.slice(1));
+            if(target){
+              target.closest('details').open=true;
+              target.closest('details').scrollIntoView({block:'start'});
+            }
+          }else a.removeAttribute('aria-current');
+        }
+      };
+      index.addEventListener('click',e=>{if(e.target.closest('a')?.hash===location.hash)reveal();});
+      window.addEventListener('hashchange',reveal);
+      if(location.hash)reveal();
+    }
     const form=$('.guild-settings form[data-smart-settings]');
+    const finder=$('#find-setting');
+    if(form && finder){
+      // Search labels, never values, select options, credentials or user drafts.
+      // Keep every field in place for validation and submission.
+      const entries=all('.guild-console-jump a').map(link=>{
+        const target=document.getElementById(link.hash.slice(1));
+        const labels=target?all('label,h2,h3,legend',target).map(node=>{
+          const copy=node.cloneNode(true);
+          all('input,textarea,select,output,small',copy).forEach(el=>el.remove());
+          return copy.textContent;
+        }):[];
+        return {link,target,text:normalize([link.textContent,...labels].join(' '))};
+      });
+      const filter=()=>{
+        let count=0;
+        const query=normalize(finder.value);
+        const words=query.split(/\s+/);
+        for(const {link,target,text} of entries){
+          link.hidden=!target || !words.every(word=>text.includes(word));
+          if(!link.hidden)count++;
+        }
+        $('[data-setting-count]').textContent=count
+          ?count+t(count===1?' section':' sections',' szakasz'):t('No matches','Nincs találat');
+      };
+      finder.addEventListener('input',filter);
+      finder.addEventListener('keydown',event=>{
+        if(event.key==='Enter'){
+          event.preventDefault();
+          $('.guild-console-jump a:not([hidden])')?.click();
+        }
+      });
+      $('.guild-console-jump').addEventListener('click',event=>{
+        const link=event.target.closest('a');
+        if(!link)return;
+        const section=document.getElementById(link.hash.slice(1));
+        if(!section)return;
+        section.tabIndex=-1;
+        section.focus({preventScroll:true});
+      });
+      $('.n6-setting-search').hidden=false;
+      filter();
+    }
     const error=$('#settings-validation-message');
     const invalid=form && form.dataset.focusField && form.elements.namedItem(form.dataset.focusField);
     if(error && invalid?.setAttribute){
@@ -222,18 +299,7 @@
         reason.remove();
       },{once:true});
     }
-    if(form){
-      const warning=document.createElement('span');
-      warning.setAttribute('role','status');
-      warning.style.cssText='position:fixed;bottom:15px;left:15px;z-index:40;color:#ecfffd;background:#103638;padding:8px 14px;border-radius:8px;pointer-events:none';
-      warning.hidden=true;
-      document.body.append(warning);
-      form.addEventListener('input',()=>{
-        warning.hidden=false;
-        warning.textContent=t('Unsaved changes','Mentetlen módosítások');
-      });
-      form.addEventListener('submit',()=>{warning.hidden=true;});
-    }
+
     return;
   }
   if('IntersectionObserver' in window) {

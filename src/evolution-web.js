@@ -11,6 +11,13 @@ const asset=name=>fs.readFileSync(resolve('assets/nexa-evolution.'+name),'utf8')
 const enabled=theme.enabled;
 let styles;
 const paths={
+  menu:'M3 6h18M3 12h18M3 18h18',
+  list:'M4 5h16M4 12h16M4 19h12',grid:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+  music:'M9 17V5l12-2v12M9 17a3 3 0 1 1-3-3h3m12 1a3 3 0 1 1-3-3h3',
+  speaker:'M3 9h5l12-5v16L8 15H3zM6 16l2 5h3l-2-5',
+  sliders:'M3 7h3m4 0h11M3 17h11m4 0h3M10 7a2 2 0 1 1-4 0 2 2 0 0 1 4 0M18 17a2 2 0 1 1-4 0 2 2 0 0 1 4 0',
+  person:'M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0M4 21a8 7 0 0 1 16 0',
+  bell:'M5 10a7 7 0 0 1 14 0v4l2 3H3l2-3zM10 21h4',
   n:'M3 20V4l18 16V4M3 4l18 16',
   arrow:'M4 12h16m-6-6 6 6-6 6', external:'M6 18 18 6M6 6h12v12',
   star:'m12 2 3 6.5 7 .9-5 5 1.2 7-6.2-3.3L5.8 21.4l1.2-7-5-5 7-.9Z',
@@ -32,26 +39,101 @@ function stats(client) {
       ?guilds.reduce((n,g)=>n+g.memberCount,0):null,
     latency:online && Number.isFinite(client.ws?.ping) && client.ws.ping>=0?Math.round(client.ws.ping):null};
 }
-function bridge(guildId='') {
-  if(!enabled()) return '';
-  return `<script defer src="/assets/nexa-evolution.js" data-legacy="1" data-guild="${esc(guildId)}"></script>`;
+let workspaceStyles;
+function navIcon(key){
+  return icon(({control:'sliders',music:'music',announcements:'speaker',analytics:'signal',
+    dashboard:'servers',owner:'shield','owner-access':'people','owner-servers':'servers',
+    'owner-audit':'list','owner-activity':'signal','owner-diagnostics':'signal',
+    'owner-support':'ticket','owner-partner':'people','owner-membership':'servers',
+    'owner-operations':'sliders','owner-releases':'speaker','owner-system':'power'})[key]||'grid');
 }
-function page(lang,path,session,title,body) {
+function reference(lang,kind,title,description,actions){
+  const t=translate(lang);
+  const heading=title.startsWith('NEXA ')?`NEXA <em>${esc(title.slice(5))}</em>`:esc(title);
+  const label={commands:t('Command library','Parancstár'),guide:t('Help center','Súgó'),
+    platform:t('Platform','Platform')}[kind]||t('Legal','Jogi információk');
+  return `<section class="hero n6-intro"><div><div class="label"><a href="/">NEXA</a> / ${label}</div>
+    <h1>${heading}</h1><p>${esc(description)}</p>
+    <div class="flex wrap">${actions}</div></div>${logo()}</section>`;
+}
+function commandList(lang,groups){
+  const t=translate(lang),label=t('Search commands','Parancs keresése');
+  return `<section class="nexa-command-groups" aria-label="${t('Command groups','Parancscsoportok')}">
+    <div class="n6-lookup"><label class="search">${icon('search')}<input data-command-search type="search" autocomplete="off"
+      placeholder="${label}" aria-label="${label}"></label><output data-command-count aria-live="polite"></output></div>
+    ${groups}<p data-no-commands hidden>${t('No matching commands.','Nincs ilyen parancs.')}</p></section>`;
+}
+function settingSearch(lang){
+  const t=translate(lang),label=t('Find a setting','Beállítás keresése');
+  return `<div class="n6-lookup n6-setting-search" hidden>
+    <label class="search">${icon('search')}<input type="search" id="find-setting" autocomplete="off"
+      placeholder="${label}" aria-label="${label}"></label>
+    <output for="find-setting" data-setting-count aria-live="polite"></output></div>`;
+}
+function surface({title,content,session,lang,path,activePage,tools,guildName,ownerView,isGuildSettingsPage,parts,partner,brandLogo,productName,branding}){
+  const t=translate(lang),name=ownerView?'Owner Center':guildName||t('Workspace','Munkaterület');
+  const label=ownerView?'NEXA':t('Discord server','Discord-szerver');
+  const search=t('Find a page','Oldal keresése');
+  const sidebar=tools?`<aside id="workspace-navigation" class="sidebar" aria-label="${t('Workspace navigation','Munkaterület menü')}">
+    <div class="n6-context">${brandLogo?`<img src="${esc(brandLogo)}" alt="" referrerpolicy="no-referrer">`:icon(ownerView?'shield':'servers')}
+      <div><small>${label}</small><strong>${esc(name)}</strong></div>
+      <button class="n6-close-menu" type="button" aria-label="${t('Close menu','Menü bezárása')}">×</button></div>
+    ${tools}
+    <div class="side-label">${t('Account','Fiók')}</div>
+    <a class="side-link" href="/profile">${icon('person')}${t('Profile','Profil')}</a>
+    <a class="side-link" href="/notifications">${icon('bell')}${t('Notifications','Értesítések')}</a>
+    <a class="side-link" href="/helpdesk">${icon('ticket')}${t('Helpdesk','Ügyfélszolgálat')}</a>
+    ${ownerView?'':`<a class="side-link" href="/dashboard">${icon('servers')}${t('Switch server','Szerverváltás')}</a>`}
+    <div class="n6-mobile-nav"></div>
+  </aside>`:'';
+  const heading=/<h1(?:\s|>)/i.test(content)?'':`<div class="n6-title"><span class="label">${esc(name)}</span><h1>${esc(title)}</h1></div>`;
+  const brandTitle=branding && productName!=='NexaBot Control Center'?esc(productName):'';
+  const brand=brandTitle?`<div class="n6-server-label">${brandTitle}</div>`:'';
+  const body=`${sidebar}<div class="n6-content workspace-content nexa-v153 ${ownerView?'owner-mode':''} ${isGuildSettingsPage?'nexa-settings-page':''} page-${esc(activePage)}">
+    ${brand}${heading}${content}</div>`;
+  const after=`<dialog id="n5-palette" aria-label="${search}"><div class="n5-tools"><h2>${search}</h2>
+    <button type="button" aria-label="${t('Close','Bezárás')}" data-n5-search-close>×</button></div>
+    <input type="search" aria-label="${search}"><div class="n5-search-results" data-search-results></div></dialog>
+    <script src="/assets/nexa-dashboard.js?v=n6-workspace" defer></script>
+    <script src="/assets/nexa-next.js?v=n6-workspace" defer></script>`;
+  const simple=['commands','guide','terms','privacy','platform'].includes(activePage);
+  const moduleCSS=simple?'':`@scope (.n6-content) {
+    ${parts.base}
+    ${parts.profile}
+    ${require('./next-ui').style().replace(/<\/?style>/g,'')}
+    ${content.includes('os-studio')?parts.studio:''}
+  }
+  ${content.includes('data-widget-container')?parts.widgets:''}`;
+  workspaceStyles??=fs.readFileSync(resolve('assets/nexa-workspace.css'),'utf8');
+  return page(lang,path,session,title,body,{sidebar:!!sidebar,after,partner,css:workspaceStyles+moduleCSS});
+}
+function page(lang,path,session,title,body,surface=null) {
   const t=translate(lang), other=lang==='hu'?'en':'hu', active=theme.current()||theme.presets[0];
-  const home=path==='/',picker=path==='/dashboard',login=path==='/login';
+  const home=!surface && path==='/',picker=!surface && path==='/dashboard',login=!surface && path==='/login';
   const owner=session && config.isOwnerUser(session.user.id);
   const dashboard=session?'/dashboard':'/login';
   styles??=asset('css');
+  const current=link=>link===path?' aria-current="page"':'';
+  const menu=surface?.sidebar?`<button class="sidebar-toggle" type="button" data-sidebar-toggle aria-controls="workspace-navigation"
+    aria-expanded="false" aria-label="${t('Menu','Menü')}">${icon('menu')}</button>`:'';
+  const account=session?`<a class="n6-account" href="/profile" title="${esc(session.user.global_name||session.user.username)}"
+    aria-label="${t('Profile','Profil')}">${icon('person')}</a>`:'';
   return `<!doctype html><html lang="${lang}" style="--ink:${esc(active.background)};--mint:${esc(active.accent)}"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} · NEXA</title>
-<style>${styles}</style><script src="/assets/nexa-evolution.js" defer></script></head>
-<body class="n6" data-mode="off"><a href="#main" class="skip">${t('Skip to content','Ugrás a tartalomra')}</a>
-<div class="progress"></div><header class="shell mast"><a class="brand" href="/">${mark}NEXA</a>
-<nav>${home?`<a href="#demo">${t('Try it','Kipróbálás')}</a><a href="#updates">${t('Updates','Frissítések')}</a>`:''}
-${owner?'<a href="/owner">Owner Center</a>':''}
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="${esc(active.background)}"><title>${esc(title)} · NEXA</title>
+<style>${styles}${surface?.css||''}</style><script src="/assets/nexa-evolution.js?v=site2" defer></script></head>
+<body class="n6${surface?' n6-site':''}${surface?.sidebar?' n6-console':''}" data-mode="off"${session?` data-session-user="${esc(session.user.id)}"`:''}>
+<a href="#main" class="skip">${t('Skip to content','Ugrás a tartalomra')}</a>
+<div class="progress"></div><header class="shell mast"><div class="flex">${menu}<a class="brand" href="/">${mark}NEXA</a></div>
+<nav aria-label="${t('Main navigation','Fő navigáció')}">${home?`<a href="#demo">${t('Try it','Kipróbálás')}</a><a href="#updates">${t('Updates','Frissítések')}</a>`:''}
+${owner?`<a href="/owner"${path==='/owner'||path.startsWith('/owner?')?' aria-current="page"':''}>Owner Center</a>`:''}
 ${owner && themeActions(session.user.id).length && path!=='/owner/themes'?'<a href="/owner/themes">Theme Center</a>':''}
-<a href="/commands">${t('Commands','Parancsok')}</a><a href="${esc(require('./support-hub').invite())}">Support ${icon('external')}</a></nav>
+<a href="/commands"${current('/commands')}>${t('Commands','Parancsok')}</a>
+${!home?`<a href="/tudaskozpont"${current('/tudaskozpont')}>${t('Guides','Tudásközpont')}</a>`:''}
+<a href="${esc(require('./support-hub').invite())}">Support ${icon('external')}</a></nav>
 <div class="flex header-end">
+${surface && session?`<button class="n6-find" data-n5-search-open aria-label="${t('Search','Keresés')}" title="Ctrl + K">${icon('search')}</button>`:''}
+${session && !picker?account:''}
 <a href="/language?lang=${other}&amp;return=${encodeURIComponent(path)}" lang="${other}" aria-label="${other==='hu'?'Magyar':'English'}">${other.toUpperCase()}</a>
 ${login?'':`<a class="button small" href="${picker?'/profile':dashboard}">${picker?esc(session.user.global_name||session.user.username):session?t('Dashboard','Kezelőfelület'):t('Sign in','Belépés')} ${icon('arrow')}</a>`}</div></header>
 <main id="main" class="shell">${body}</main>
@@ -61,7 +143,12 @@ ${login?'':`<a class="button small" href="${picker?'/profile':dashboard}">${pick
 <label>${t('Effects','Effektek')} <select id="motion">
 <option value="auto">${t('Automatic','Automatikus')}</option>
 <option value="eco">${t('Power saver','Energiatakarékos')}</option>
-<option value="off">${t('Off','Ki')}</option></select></label></footer></body></html>`;
+<option value="off">${t('Off','Ki')}</option></select></label>
+<div class="n6-links"><a href="/platform">Platform</a><a href="/changelog">${t('Updates','Frissítések')}</a>
+<a href="/discover">NEXA Discover</a><a href="/network/events">${t('Events','Események')}</a>
+${surface?.partner?`<a href="${esc(surface.partner)}" rel="noopener noreferrer">Gaming Community ${icon('external')}</a>`:''}
+${session?`<a href="/notifications">${t('Notifications','Értesítések')}</a><a href="/helpdesk">${t('Helpdesk','Ügyfélszolgálat')}</a>`:''}
+</div></footer>${surface?.after||''}</body></html>`;
 }
 function logo() {
   return `<div class="art" aria-hidden="true"><img src="/assets/nexa-start-mark.webp" alt="" width="1140" height="760"><div class="shine"></div><div class="effects"></div></div>`;
@@ -242,4 +329,4 @@ async function route(client,request,response,url,session,h) {
   }
   return true;
 }
-module.exports={enabled,bridge,route,login,home,picker,opened,stats,editor};
+module.exports={enabled,surface,navIcon,reference,commandList,settingSearch,route,login,home,picker,opened,stats,editor};

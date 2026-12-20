@@ -19,6 +19,8 @@ const STYLE = `<style>
 .nexa-music .music-card,.nexa-music .music-hero{border:1px solid var(--music-border);border-radius:16px;padding:clamp(14px,3vw,25px);min-width:0;background:var(--music-panel);display:grid;align-content:start;gap:13px}
 .nexa-music .music-hero{background:radial-gradient(ellipse at 74% -35%,#463d81 0,transparent 71%),linear-gradient(125deg,#182847,#171b33);border-color:#495a8a}
 .nexa-music .music-hero h1{font-size:clamp(26px,4vw,36px);line-height:1.16}
+.nexa-music .btn:has(svg){display:inline-flex;align-items:center;justify-content:center;gap:7px}
+.nexa-music [data-status=paused] [data-music-toggle] path:first-child,.nexa-music [data-status]:not([data-status=paused]) .music-resume{display:none}
 .nexa-music .music-titlebar,.nexa-music .music-actions,.nexa-music .music-inline{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
 .nexa-music .music-titlebar{justify-content:space-between}
 .nexa-music .music-timeline:not([hidden]){display:flex;align-items:center;gap:12px;margin:6px 0 12px;color:#d9e3ff;font-size:.86rem;font-variant-numeric:tabular-nums}
@@ -202,15 +204,26 @@ function channelSelect(channels, selected, placeholder) {
   ).join('')}</select>`;
 }
 
+const controls = {
+  previous: 'M6 5v14M19 5 9 12l10 7Z',
+  skip: 'M18 5v14M5 5l10 7-10 7Z',
+  toggle: 'M8 5v14m8-14v14',
+  stop: 'M5 5h14v14H5Z',
+  shuffle: 'M3 6h2q3 0 7 6t7 6h2l-3-3m3 3-3 3M3 18h2q2 0 4-2m6-8q2-2 4-2h2l-3-3m3 3-3 3',
+  leave: 'M11 4H4v16h7m-1-8h11m-5-5 5 5-5 5'
+};
 function submit(label, action, secondary = true, extra = '') {
-  return `<button type="submit" class="btn${secondary ? ' secondary' : ''}"${action ? ` name="action" value="${esc(action)}"` : ''}${extra}>${esc(label)}</button>`;
+  const svg = controls[action] ? `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${controls[action]}"/>
+    ${action === 'toggle' ? '<path d="M6 4l13 8-13 8Z" class="music-resume"/>' : ''}</svg>` : '';
+  return `<button type="submit" class="btn${secondary ? ' secondary' : ''}"${action ? ` name="action" value="${esc(action)}"` : ''}${extra}>${svg}${esc(label)}</button>`;
 }
 
 async function render(guild, session, { readOnly = false } = {}) {
   const member = await memberFor(guild, session.user.id);
   const owner = member.id === guild.ownerId;
   const manager = owner || Boolean(member.permissions?.has(PermissionFlagsBits.ManageGuild));
-  const language = localeFor(guild);
+  const language = ['hu','en'].includes(session.language) ? session.language : localeFor(guild);
   const t = (hu, en) => language === 'hu' ? hu : en;
   const view = browserPlayer(guild, member, player.snapshot(guild.id, member.voice?.channelId));
   const invite = manager && !readOnly ? companion.invite(guild) : null;
@@ -237,10 +250,10 @@ async function render(guild, session, { readOnly = false } = {}) {
     pause: t('Szünet', 'Pause'), resume: t('Folytatás', 'Resume')
   };
   const playToolbar = readOnly ? '' : `${form()}<div class="music-actions">
-    ${submit(t('⏮ Előző','⏮ Previous'), 'previous')}
-    ${submit(`⏯ ${view.status === 'paused' ? labels.resume : labels.pause}`, 'toggle', false, ' data-music-toggle')}
-    ${submit(t('⏭ Következő','⏭ Next'), 'skip')}
-    ${submit(t('⏹ Leállítás','⏹ Stop'), 'stop')}
+    ${submit(t('Előző','Previous'), 'previous')}
+    ${submit(view.status === 'paused' ? labels.resume : labels.pause, 'toggle', false, ' data-music-toggle')}
+    ${submit(t('Következő','Next'), 'skip')}
+    ${submit(t('Leállítás','Stop'), 'stop')}
     ${submit(t('Kilépés','Leave voice'), 'leave')}
   </div></form>`;
   const add = readOnly ? '' : `<section class="music-card"><h2>${t('Lejátszás indítása', 'Start playback')}</h2>
@@ -261,7 +274,7 @@ async function render(guild, session, { readOnly = false } = {}) {
     </div>
   </section>`;
   const queueControls = readOnly ? '' : `${form()}<div class="music-actions">
-    ${submit(t('🔀 Keverés','🔀 Shuffle'), 'shuffle')}${submit(t('Várólista törlése','Clear queue'), 'clearqueue')}
+    ${submit(t('Keverés','Shuffle'), 'shuffle')}${submit(t('Várólista törlése','Clear queue'), 'clearqueue')}
   </div></form>`;
   const queue = `<section class="music-card"><h2>${t('Várólista', 'Queue')} <span class="music-state" data-music-count>${view.queueLength}</span></h2>
     <p class="music-muted" data-music-queue-empty${view.queue.length ? ' hidden' : ''}>${esc(labels.emptyQueue)}</p>
@@ -308,7 +321,7 @@ async function render(guild, session, { readOnly = false } = {}) {
     </section>
     <div class="music-grid">${add}${queue}</div>
     ${alwaysOn || policy ? `<div class="music-grid">${alwaysOn}${policy}</div>` : ''}
-  </section><script src="/assets/nexa-music.js" defer></script>`;
+  </section><script src="/assets/nexa-music.js?v=n6" defer></script>`;
 }
 
 module.exports = { render, state, mutate };

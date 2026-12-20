@@ -89,7 +89,7 @@ for (const root of document.querySelectorAll('[data-music-root]')) {
     drawArtwork(view.current?.artworkUrl);
     const paused = view.status === 'paused';
     const toggle = find('toggle');
-    if (toggle) toggle.textContent = `⏯ ${paused ? labels.resume : labels.pause}`;
+    if (toggle?.lastChild) toggle.lastChild.textContent = paused ? labels.resume : labels.pause;
     if (volume && (editedVolume || document.activeElement !== volume)) {
       volume.value = String(view.volume);
       setText('volume-label', `${volume.value}%`);

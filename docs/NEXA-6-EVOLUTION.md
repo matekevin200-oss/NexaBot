@@ -1,11 +1,13 @@
-# NEXA 6.0 Evolution · első fejlesztési szakasz
+# NEXA 6.0 Evolution · közös webes felület
 
-**Állapot** – Tesztelhető fejlesztői változat a `51a5a0f` alapverzióhoz. Alapból kikapcsolt webes és témakezelési funkciókkal. A kiadás és a globális témaváltás egymástól független. A termékterv 6.0-s elnevezése mellett a projekt belső csomagverziója egyelőre megmaradt.
+**Állapot** – A közös webes felület a `394c97a` kiadást bővíti. Az Evolution felületet a `NEXA_EVOLUTION_ENABLED=1` kapcsoló engedélyezi. A kiadás és a globális témaváltás egymástól független. A termékterv 6.0-s elnevezése mellett a projekt belső csomagverziója egyelőre megmaradt.
 
 ## Mi működik
 
 - **Közös hozzáférés.** A szerverválasztó, a webes kezelőoldalak és a platform megtekintési ellenőrzése ugyanazt a szerverlistát és rejtési szabályt használják a delegált kezelőknél. A főtulajdonos az `/owner?view=access` oldalon külön engedélyezheti a szerkesztést, a szerverpróbát és a globális közzétételt. A delegálás megszüntetése törli az illető témajogait is.
 - **Web.** Új kezdőlap, Discord-belépés, kereshető szerverválasztó, felhasználónkénti kedvencek és legutóbbi szerverek. Alapnyelv az angol, választható magyar. A szerver üzeneteinek nyelve külön beállítás. A vezérlőoldal navigációs útvonallal, mentetlen módosítások jelzésével és az azonosítható hibás mezők melletti magyarázattal bővült.
+- **Egységes megjelenés.** A szerverbeállítások, az Owner Center, a profil, a zene, a közösségi és a nyilvános oldalak a kezdőlap fejlécét, navigációját és témáját használják. A lejátszó a weben választott nyelvet követi. A Discordon beállított szervernyelv és a meglévő rangok változatlanok.
+- **Keresés.** A `Ctrl+K` vagy `⌘K` a kezelőoldalakon megnyitja az elérhető oldalak keresőjét. A szerverbeállításoknál a mezőfeliratokra is kereshetsz ékezet nélkül. Az Enter az első találathoz ugrik. Az alsó sávban a felfelé mutató nyíl visszavisz a keresőhöz. A `/commands` oldalon név vagy kategória alapján kereshetsz.
 - **Adatok.** A főoldal az elérhető nyilvános szerverek összesített tagságát mutatja. Ugyanaz a személy több szerveren is tag lehet. A válaszidőgrafikon a Discord átjáró méréseiből épül. A kipróbálható ticket mintaadatokkal működik. A statisztikai lekérések a teljes forgalmi keretbe számítanak bele, a mentési keret külön marad.
 - **Theme Center.** Az `/owner/themes` oldalon 11 téma, szín- és kontrasztellenőrzés, effektek, intenzitás, aktivitásszöveg, másolás a Custom témába és piszkozatok érhetők el. Van asztali és mobil webes minta, Discord-profil-, ticket- és streamkártya-előnézet. A mozgás kikapcsolható, az energiatakarékos mód a böngésző beállításait is követi.
 - **Feltöltés.** A logó, háttér, avatar és banner PNG lehet, a betűtípus WOFF2. Fájlonként legfeljebb 2 MiB engedélyezett. A képek oldalanként 2048, összesen 2 097 152 képpontig, váltottsorosság nélkül tölthetők fel. A kiszolgáló újrakódolja a PNG-ket. A feltöltés azonnal tárhelyet foglal, a témából leválasztott fájlok a visszaállításhoz megmaradnak. A tárhelykeret 64 MiB. Nyilvánosan csak az aktív webes logó, háttér és betűtípus kérhető le.
@@ -55,6 +57,10 @@ Az első engedélyezett induláskor a bot a meglévő adatbázis-kapcsolattal, k
 
 Ez a másolat a beállításokat védi, a teljes adatbázis időpont szerinti visszaállítását a fizetős Render Postgres szolgáltatás biztosítja. A külön teljes exportot igénylő környezetekhez alább szerepel a kézi útvonal. Ha már megtörtént a kézi migráció, az indulás csak ellenőrzi a sémát.
 
+## Csak a webes felület frissítése
+
+A `394c97a` verzióról frissítve nincs új környezeti változó vagy adatbázis-migráció. A Render a `main` ágról indítja a telepítést. Az indításkor a Node újraépíti az `index.js`-t. Ellenőrizd a `/health` választ, a `/commands` keresőt és bejelentkezve a szerverválasztót. Ha gond van a felülettel, a Renderen állítsd vissza a `394c97a` kiadást az adatbázis és az aktív téma módosítása nélkül. A lenti migráció az Evolution első telepítéséhez tartozik.
+
 ## Kézi migráció külön teljes mentéssel
 
 1. Először elkülönített PostgreSQL-adatbázist, külön Discord-botot és tesztszervert használj. A meglévő NEXA alapsémának már rendelkezésre kell állnia. A fejlesztői ágon futtasd az `npm ci`, `npm test` és `node --check index.js` parancsokat. Legalább Node 22 szükséges.
@@ -87,7 +93,7 @@ node scripts/evolution-db.cjs status
 ## Ellenőrzések
 
 - Az `npm test` 48 + 45 korábbi és 10 új tesztje sikeres. A JátékosVC-, PNG-banner- és csomagellenőrzés is átment. Az új tesztek külön futtathatók a `node --test test/evolution.test.js` paranccsal.
-- A `test/evolution.test.js` helyi HTTP-szervert, Chromiumot, PGlite-ot és a projekt Discord-panelépítőit használja. A Discord API, a belépés külső válaszai és az üzenetszerkesztések szimuláltak. Ellenőrzött nézetek 390 és 1280 képponton, magyar és angol felülettel, kikapcsolt és csökkentett mozgással.
+- A `test/evolution.test.js` helyi HTTP-szervert, Chromiumot, PGlite-ot és a projekt Discord-panelépítőit használja. A Discord API, a belépés külső válaszai és az üzenetszerkesztések szimuláltak. Ellenőrzött nézetek 390, 820 és 1280 képponton, magyar és angol felülettel, kikapcsolt és csökkentett mozgással.
 - A tesztek ellenőrzik a jogosulatlan módosításokat, a CSRF-védelmet, a szerverhatárokat, a kedvencek elkülönítését, a privát feltöltéseket, a karácsonyi időzítés határait, az adatbázis újraolvasását, az ütközéseket, a zárolásokat, a gombok megőrzését és a visszaállítást.
 - Külön helyi PostgreSQL 17 próbán sikerült a mentés, a fel- és visszamigrálás, az ismételt futtatás és a mentés visszatöltése egy másik adatbázisba. A visszatöltött mintában egy korábbi tulajdonosi rekord és két témaverzió volt. A külön indítási próba ellenőrizte a párhuzamos telepítést, a beállításmentést és az üres panelsort is. Éles adatot a teszt nem használt.
 
