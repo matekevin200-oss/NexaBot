@@ -179,3 +179,11 @@ test('An API key for another feature does not activate OpenAI as a ticket fallba
   t.after(()=>delete process.env.OPENAI_API_KEY);
   assert.equal(provider.selectedProvider(),null);
 });
+
+test('Decorative lettering keeps gaming and roleplay topics legible',()=>{
+  const guild=guildFixture();
+  guild.name='🎮 ɢᴀᴍɪɴɢ ᴄᴏᴍᴍᴜɴɪᴛʏ';
+  assert.ok(learning.infer(guild).includes('Játékközösség'));
+  guild.name='ᴅᴜɴᴀ ʀᴏʟᴇᴘʟᴀʏ';
+  assert.deepEqual(learning.infer(guild),['Szerepjáték (RP)']);
+});
