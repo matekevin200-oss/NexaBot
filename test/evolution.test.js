@@ -1,0 +1,415 @@
+'use strict';
+const {test,before,after}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const {once}=require('node:events');
+const {PGlite}=require('@electric-sql/pglite');
+const config=require('../src/config');
+const theme=require('../src/evolution-theme');
+const panels=require('../src/evolution-panels');
+const access=require('../src/access-policy');
+const web=require('../src/evolution-web');
+const core=require('../src/platform-core');
+const owner='111111111111111111',operator='222222222222222222',admin='333333333333333333';
+const north='400000000000000001',south='400000000000000002',bot='500000000000000000';
+const guilds=[north,south].map((id,i)=>({
+  id,ownerId:admin,available:true,memberCount:50,name:i?'South team':'Északi közösség',roles:{cache:new Map()},
+  members:{fetch:async({user})=>({id:user,user:{id:user},permissions:{has:()=>true}})},channels:{cache:new Map()}
+}));
+const client={user:{id:bot},isReady:()=>true,ws:{ping:44},guilds:{cache:new Map(guilds.map(g=>[g.id,g]))}};
+const up=fs.readFileSync('migrations/006_evolution.up.sql','utf8');
+const down=fs.readFileSync('migrations/006_evolution.down.sql','utf8');
+const db=new PGlite(),oldQuery=config.dbQuery;
+const acl={ownerAclEnabled:true,ownerUsers:[operator],ownerGuildAccess:{[operator]:[north]},
+  themeGrants:{[operator]:['edit','test','bogus'],[admin]:['publish']}};
+before(async()=>{
+  process.env.BOT_OWNER_ID=owner;
+  process.env.NEXA_EVOLUTION_ENABLED='1';
+  process.env.CLIENT_ID=bot;
+  process.env.DISCORD_CLIENT_SECRET='fixture';
+  await db.exec(`CREATE TABLE nexabot_audit_logs(action text,actor_id text,metadata jsonb);
+    CREATE TABLE nexabot_owner_settings(settings_key text,settings jsonb);
+    INSERT INTO nexabot_owner_settings VALUES ('global','{"legacy":true}');
+    CREATE TABLE nexabot_guild_configs(guild_id text primary key,config jsonb);
+    INSERT INTO nexabot_guild_configs VALUES ('test-guild','{"color":"blue"}');
+    CREATE TABLE nexabot_public_panels(guild_id text,channel_id text,message_id text,state text,updated_at timestamptz DEFAULT now());
+    CREATE TABLE nexabot_role_panels(guild_id text,channel_id text,message_id text,panel_type text,created_at timestamptz DEFAULT now());
+    CREATE TABLE nexabot_game_voice_settings(guild_id text,panel_channel_id text,panel_message_id text,updated_at timestamptz DEFAULT now());
+    CREATE TABLE nexabot_ticket_open_locks(scope_key text primary key,lease_token text,expires_at timestamptz);
+    ${up} ${up}`);
+  config.dbQuery=async(sql,args)=>{
+    const result=await db.query(sql,args);
+    return {...result,rowCount:result.rows.length||result.affectedRows};
+  };
+  await config.setOwnerSettings(acl);
+});
+after(async()=>{config.dbQuery=oldQuery;await db.close();});
+
+test('Evolution is opt-in. Server management and Owner membership alone do not grant publication',async()=>{
+  assert.deepEqual(access.themeActions(admin),[]);
+  assert.deepEqual(access.themeActions(operator),['edit','test']);
+  assert.deepEqual(access.themeActions(owner),['edit','test','publish']);
+  assert.equal((await core.viewer(guilds[0],operator)),null);
+  await assert.rejects(core.viewer(guilds[1],operator),{status:404});
+  await assert.rejects(theme.change(client,admin,{action:'publish'}),{status:403});
+  await assert.rejects(theme.change(client,operator,{action:'schedule'}),{status:403});
+  await assert.rejects(theme.read(client,admin),{status:403});
+  await config.setOwnerSettings({...acl,ownerUsers:[]});
+  await config.setOwnerSettings({...config.getOwnerSettings(),ownerUsers:[operator],ownerAclEnabled:true});
+  assert.deepEqual(access.themeActions(operator),[]);
+  await config.setOwnerSettings(acl);
+  delete process.env.NEXA_EVOLUTION_ENABLED;
+  await assert.rejects(theme.read(client,owner),{status:403});
+  process.env.NEXA_EVOLUTION_ENABLED='1';
+});
+
+test('Annual Christmas slots use local boundaries across years, reject conflicts and resume the previous theme',()=>{
+  const base=theme.presets[0],holiday=theme.presets[1];
+  const window={start:'2026-12-24T00:00',end:'2027-01-02T00:00',annual:'1',zone:'Europe/Budapest'};
+  const calendar=[theme.schedule(window,holiday,[])];
+  const at=s=>theme.resolve({calendar,base},Date.parse(s));
+  assert.equal(at('2025-12-25T00:00Z'),base);
+  assert.equal(at('2027-12-23T22:59Z'),base);
+  assert.equal(at('2027-12-23T23:00Z'),holiday);
+  assert.equal(at('2028-01-01T22:59Z'),holiday);
+  assert.equal(at('2028-01-01T23:00Z'),base);
+  assert.equal(theme.resolve({calendar,base,manual:theme.presets[2]},Date.parse('2027-12-25T12:00Z')),theme.presets[2]);
+  assert.throws(()=>theme.schedule({...window,start:'2028-01-01T10:00',end:'2028-01-01T12:00',annual:'0'},base,calendar),{reason:'conflict'});
+  assert.throws(()=>theme.schedule({...window,zone:'bad zone'},base,[]),{field:'zone'});
+  assert.throws(()=>theme.schedule({...window,start:'2026-02-31T12:00'},base,[]),{field:'start'});
+  assert.equal(theme.schedule({...window,start:'2027-01-02T00:00',end:'2027-01-03T00:00'},base,calendar).theme,base);
+});
+
+async function apply(actor,action,style='summer',more={}) {
+  const {revision}=await theme.refresh();
+  return theme.change(client,actor,{action,theme:style,revision:String(revision),...more});
+}
+test('Draft, trial and live snapshots stay isolated, conditional writes journal only the winner',async()=>{
+  const draft={...theme.presets[5],accent:'#89e6fd',activity:'NEXA community'};
+  const selection=await apply(operator,'save','summer',draft);
+  assert.deepEqual(selection.guilds.map(g=>g.id),[north]);
+  assert.equal(selection.active,null);
+  await assert.rejects(apply(operator,'test','summer',{guild:south}),{status:403});
+  await apply(operator,'test','summer',{guild:north});
+  assert.equal(theme.current(north).accent,draft.accent);
+  assert.equal(theme.current(south),null);
+  await apply(owner,'publish','summer');
+  const previous=await theme.refresh();
+  await apply(operator,'save','summer',{...draft,accent:'#b1fdae'});
+  assert.equal(theme.current().accent,draft.accent);
+  await assert.rejects(apply(operator,'save','summer',{...draft,accent:'#111111'}),{reason:'contrast'});
+  await assert.rejects(theme.change(client,owner,{action:'manual',theme:'winter',revision:String(previous.revision)}),{status:409});
+  const rev=(await theme.refresh()).revision;
+  const results=await Promise.allSettled(['winter','easter'].map(key=>theme.change(client,owner,{action:'manual',theme:key,revision:String(rev)})));
+  assert.equal(results.filter(x=>x.status==='fulfilled').length,1);
+  assert.equal(results.find(x=>x.status==='rejected').reason.status,409);
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM nexabot_audit_logs')).rows[0].n,rev+1);
+  const design=require('../src/next-design');
+  design.setThemeReader(theme.current);
+  assert.equal(design.get(north).accent,draft.accent);
+  assert.notEqual(design.get(south).accent,draft.accent);
+  const restored=await apply(owner,'rollback','original',{target:String(rev+1)});
+  assert.equal(restored.active.accent,draft.accent);
+  await apply(owner,'restore');
+  assert.equal(theme.current(north),null);
+  assert.equal(theme.current(south),null);
+});
+
+test('Scheduled snapshots survive a database reload and block an unsafe rollback',async()=>{
+  await apply(owner,'schedule','christmas',{start:'2026-12-24T00:00',end:'2027-01-02T00:00',annual:'1',zone:'Europe/Budapest'});
+  const persisted=await theme.refresh();
+  assert.equal(theme.resolve(persisted.settings,Date.parse('2029-12-31T12:00Z')).key,'christmas');
+  assert.equal(theme.resolve(persisted.settings,Date.parse('2030-01-02T00:00Z')),null);
+  await assert.rejects(db.exec(down),/Clear live themes/);
+  await apply(owner,'restore');
+});
+
+test('Panel worker resumes expired leases and edits only registered NEXA messages. Buttons, custom text and original colors survive',async()=>{
+  const components=[{type:17,accent_color:98765,components:[{type:10,content:'Custom @everyone'},
+    {type:1,components:[{type:2,custom_id:'ticket_type:support',label:'Help'}]}]}];
+  const edited=[],messages={};
+  for (const [i,guild] of guilds.entries()) {
+    const id=String(700+i);
+    messages[id]={id,author:{id:i?'other':bot},components:structuredClone(components),edit:async patch=>{
+      assert.deepEqual(patch.allowedMentions,{parse:[],repliedUser:false});
+      edited.push(patch);messages[id].components=patch.components;
+    }};
+    guild.channels.fetch=async()=>({guild,isTextBased:()=>true,messages:{fetch:async({message})=>messages[message]}});
+    await db.query("INSERT INTO nexabot_public_panels VALUES ($1,'123',$2,'synced')",[guild.id,id]);
+  }
+  const settings={base:theme.presets[1]};
+  await panels.reconcile(settings);
+  await db.exec("UPDATE nexa6_panel_jobs SET state='working',lease_until=now()-interval '1 minute'");
+  const key='public-panel:'+north+':123';
+  await db.query("INSERT INTO nexabot_ticket_open_locks VALUES ($1,'earlier',now()+interval '1 minute')",[key]);
+  await panels.sync(client,settings);
+  assert.equal(edited.length,0);
+  assert.equal((await db.query('SELECT state FROM nexa6_panel_jobs WHERE guild_id=$1',[north])).rows[0].state,'working');
+  await db.query("DELETE FROM nexabot_ticket_open_locks WHERE scope_key=$1",[key]);
+  await db.exec("UPDATE nexa6_panel_jobs SET lease_until=now()-interval '1 minute' WHERE state='working'");
+  await panels.sync(client,settings);
+  await panels.sync(client,settings);
+  assert.equal(edited.length,1);
+  assert.deepEqual(edited[0].components[0].components,components[0].components);
+  assert.equal(edited[0].components[0].accent_color,parseInt(theme.presets[1].accent.slice(1),16));
+  const {jobs,failures}=await theme.read(client,owner);
+  assert.deepEqual(failures,[{guild:'South team',channel:'123',message:'701',error:'author'}]);
+  await config.setOwnerSettings({...acl,themeGrants:{[operator]:['publish']}});
+  assert.deepEqual((await theme.read(client,operator)).failures,[]);
+  await config.setOwnerSettings(acl);
+  assert.equal(jobs.find(j=>j.state==='failed').count,1);
+  messages['701'].author.id=bot;
+  await apply(owner,'retry');
+  await panels.sync(client,settings);
+  assert.equal(edited.length,2);
+  assert.ok(JSON.stringify((await db.query('SELECT * FROM nexa6_panel_jobs')).rows).indexOf('Custom')===-1);
+  await assert.rejects(db.exec(down),/Restore panel styles/);
+  await panels.sync(client,{});
+  assert.equal(edited.length,4);
+  assert.deepEqual(messages['701'].components,components);
+  assert.deepEqual(messages['700'].components,components);
+});
+
+test('Role, voice, shift and application panel identities are checked before a color-only edit',async()=>{
+  for (const [kind,ids] of [['voice',['game_voice:choose']],['role',['community_self_roles']],
+    ['role',['community_role_toggle:'+north]],['reaction',[]],['shift',['shift_start','shift_end']],['application',['tgf_start:test']]]) {
+    const message={guildId:north,channelId:'713',id:'900'+kind,author:{id:bot,bot:true},embeds:[{color:1,description:'Unchanged'}],
+      components:ids.length?[{type:1,components:ids.map(custom_id=>({type:2,custom_id}))}]:[]};
+    const payload=panels.payloadFor(message,{kind,desired:'#abcdef'});
+    assert.deepEqual(payload.edit.embeds,[{color:0xabcdef,description:'Unchanged'}]);
+    assert.equal(payload.edit.components,undefined);
+    assert.deepEqual(payload.edit.allowedMentions.parse,[]);
+    assert.throws(()=>panels.payloadFor(message,{kind:'ticket',desired:'#abcdef'}),/not_panel/);
+    if(ids.length){
+      const v2={components:[{type:17,accent_color:10,components:message.components}]};
+      const next=panels.payloadFor(v2,{kind,desired:'#abcdef'});
+      assert.equal(next.edit.components[0].accent_color,0xabcdef);
+      assert.deepEqual(next.edit.components[0].components,message.components);
+    }
+    if(['shift','application'].includes(kind)) {
+      await panels.track(message,bot);
+      await panels.track(message,bot);
+      assert.equal((await db.query('SELECT kind FROM nexa6_panel_refs')).rows.length,1);
+      await panels.forget(message);
+    }
+  }
+});
+
+test('NEXA builders round-trip original buttons and selections through a theme edit and reset',()=>{
+  const existing=require('../src/panels');
+  const role={id:'699999999999999999',name:'Member'};
+  const guild={id:north,roles:{cache:new Map([[role.id,role]])}};
+  for (const [kind,payload] of [
+    ['ticket',existing.ticketPanel('Original text','hu',['report','support'],{},[],north)],
+    ['ticket',existing.ticketPanel('Original text','hu',['report','support'])],
+    ['voice',require('../src/game-voice-discord').panelPayload(en=>en)],
+    ['role',require('../src/community').rolePanel(guild,[role.id],'select')],
+    ['role',require('../src/community').rolePanel(guild,[role.id],'button')],
+    ['shift',require('../src/shifts').shiftPanel()],
+    ['application',existing.applicationPanel()],
+    ['application',require('../src/applications').applicationPanel({title:'Support',key:'test',questions:['One']})]
+  ]){
+    const before=JSON.parse(JSON.stringify(payload));
+    const {edit,original}=panels.payloadFor(payload,{kind,desired:'#f6c344'});
+    assert.ok(edit);
+    const changed={...before,...edit};
+    const restore=panels.payloadFor(changed,{kind,original,desired:null});
+    const result={...changed,...restore.edit};
+    assert.deepEqual(result.components,before.components);
+    assert.deepEqual(result.embeds,before.embeds);
+    assert.deepEqual(result.allowedMentions.parse,[]);
+  }
+});
+
+test('Bilingual web in Chromium uses OAuth, CSRF, live previews and user-scoped favorites without a live Discord session',async t=>{
+  const {startDashboardServer}=require('../src/dashboard');
+  const server=startDashboardServer(client,0);
+  await once(server,'listening');
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const base='http://127.0.0.1:'+server.address().port;
+  const {chromium}=require('playwright-core');
+  const {default:binary}=await import('@sparticuz/chromium');
+  const browser=await chromium.launch({executablePath:await binary.executablePath(),args:binary.args,headless:true});
+  t.after(()=>browser.close());
+  const page=await browser.newPage({viewport:{width:1280,height:880}});
+  const failures=[];
+  page.on('pageerror',err=>failures.push(err.message));
+  page.on('console',msg=>{if(msg.type()==='error')failures.push(msg.text().slice(0,200));});
+  page.setDefaultTimeout(7500);
+  const localFetch=fetch;
+  let login=owner;
+  t.mock.method(global,'fetch',async url=>{
+    if(url==='https://discord.com/api/oauth2/token')return Response.json({access_token:'fixture'});
+    if(url==='https://discord.com/api/v10/users/@me')return Response.json({id:login,username:'Test account'});
+    if(url==='https://discord.com/api/v10/users/@me/guilds')return Response.json([]);
+    throw new Error('No external network in dashboard tests');
+  });
+  async function session(id){
+    login=id;
+    const auth=await localFetch(base+'/login?authorize=1',{redirect:'manual'});
+    const state=new URL(auth.headers.get('location')).searchParams.get('state');
+    const callback=await localFetch(base+'/oauth/callback?code=fixture&state='+state,{redirect:'manual'});
+    assert.equal(callback.headers.get('location'),'/dashboard');
+    return callback.headers.get('set-cookie').split(';')[0];
+  }
+  async function size(width,name){
+    await page.setViewportSize({width,height:880});
+    await page.evaluate(()=>new Promise(done=>requestAnimationFrame(done)));
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'layout overflow '+name+width);
+    if(process.env.NEXA_TEST_ARTIFACTS){await page.evaluate(()=>window.scrollTo(0,0));await page.screenshot({animations:'disabled',path:process.env.NEXA_TEST_ARTIFACTS+'/'+name+width+'.png'});}
+  }
+  const guest=await localFetch(base+'/owner/themes/state');
+  assert.equal(guest.status,401);
+  assert.equal((await localFetch(base+'/owner/themes/state',{headers:{cookie:await session(admin)}})).status,403);
+  const op=await session(operator);
+  await localFetch(base+'/dashboard',{headers:{cookie:op}});
+  const allowed=async()=>await (await localFetch(base+'/dashboard/favorites',{headers:{cookie:op}})).json();
+  assert.deepEqual((await allowed()).map(g=>g.id),[north]);
+  await config.setOwnerSettings({...acl,ownerGuildAccess:{[operator]:[south]}});
+  assert.deepEqual(await allowed(),[]);
+  await config.setOwnerSettings(acl);
+  const opPage=await localFetch(base+'/owner/themes',{headers:{cookie:op}});
+  const html=await opPage.text();
+  assert.doesNotMatch(html,/data-action="publish"/);
+  const csrf=html.match(/data-csrf="([^"]+)"/)[1];
+  for(const [action,key] of [['publish',csrf],['save','wrong']]){
+    const res=await localFetch(base+'/owner/themes',{method:'POST',headers:{cookie:op},body:new URLSearchParams({action,csrf:key})});
+    assert.equal(res.status,403);
+  }
+  await page.goto(base+'/');
+  await page.waitForSelector('#servers');
+  assert.equal(await page.locator('html').getAttribute('lang'),'en');
+  assert.equal(await page.textContent('#members'),'100');
+  await size(1280,'home');
+  await size(390,'home');
+  await page.click('#demo-go');
+  assert.match(await page.textContent('#demo-message'),/Private ticket/);
+  await page.selectOption('#motion','off');
+  await page.goto(base+'/?lang=hu');
+  await page.waitForSelector('body[data-mode=off]');
+  assert.equal(await page.evaluate(()=>document.getAnimations().length),0);
+  assert.match(await page.textContent('#demo-go'),/Ticket nyitása/);
+  await size(390,'hu');
+  await page.goto(base+'/login');
+  await size(390,'login');
+  assert.equal(await page.locator('html').getAttribute('lang'),'hu');
+  await page.selectOption('#motion','auto');
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.waitForSelector('body[data-mode=eco]');
+  const cookie=await session(owner);
+  await page.context().addCookies([{url:base,name:'nexabot_session',value:cookie.split('=')[1]}]);
+  await page.goto(base+'/dashboard?lang=hu');
+  await size(390,'picker');
+  // A busy dashboard must still be able to save after a minute of read-only requests.
+  for(let n=0;n<41;n++)assert.equal((await localFetch(base+'/evolution/public')).status,200);
+  const ownerCsrf=await page.getAttribute('#picker','data-csrf');
+  const grant=(cookie,csrf)=>localFetch(base+'/owner/access/servers',{method:'POST',redirect:'manual',headers:{cookie},
+    body:new URLSearchParams({csrf,owner_id:operator,guild_ids:north,theme_grants_present:'1',theme_action:'publish'})});
+  assert.equal((await grant(op,csrf)).status,403);
+  assert.equal((await grant(cookie,'invalid')).status,403);
+  assert.deepEqual(access.themeActions(operator),['edit','test']);
+  assert.ok([302,303].includes((await grant(cookie,ownerCsrf)).status));
+  assert.deepEqual(access.themeActions(operator),['publish']);
+  await config.setOwnerSettings(acl);
+  assert.equal(await page.locator('[data-server]').count(),2);
+  await page.fill('input[type=search]','eszaki');
+  assert.equal(await page.locator('[data-server]:visible').count(),1);
+  await page.click('[data-star]:visible');
+  await page.waitForSelector('[data-star][aria-pressed=true]');
+  await page.fill('input[type=search]','');
+  await page.click('[data-sort=favorite]');
+  assert.equal(await page.locator('[data-server]:visible').count(),1);
+  await web.opened(owner,south);
+  await page.reload();
+  await page.click('[data-sort=recent]');
+  assert.equal(await page.locator('[data-server]:visible').getAttribute('data-server'),south);
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM nexa6_server_preferences WHERE user_id=$1',[operator])).rows[0].n,0);
+  await page.goto(base+'/owner/themes');
+  await page.waitForSelector('#ready:enabled');
+  assert.equal(await page.locator('[name=theme] option').count(),11);
+  await page.selectOption('[name=theme]','newyear');
+  assert.match(await page.textContent('#preview .year-clock'),/20[0-9]{2}/);
+  await page.selectOption('[name=theme]','christmas');
+  assert.equal(await page.locator('#preview .year-clock').count(),0);
+  await page.click('button[data-view=mobile]');
+  const snow=page.locator('#preview[data-view=mobile] [data-fx=snow]');
+  await snow.waitFor({state:'attached'});
+  assert.equal(await snow.isVisible(),false);
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  await snow.waitFor({state:'visible'});
+  await size(390,'studio');
+  await size(1280,'studio');
+  const {PNG}=require('pngjs');
+  const bytes=PNG.sync.write({width:8,height:8,data:Buffer.alloc(8*8*4,255)});
+  assert.throws(()=>require('../src/evolution-art').sanitize('logo',Buffer.from('<svg/>')),{reason:'artwork'});
+  const denied=await localFetch(base+'/owner/themes/assets/logo',{method:'POST',headers:{cookie:op},body:bytes});
+  assert.equal(denied.status,403);
+  await page.locator('[data-upload=logo]').setInputFiles({name:'logo.png',mimeType:'image/png',buffer:bytes});
+  await page.waitForSelector('#preview .symbol img');
+  const src=await page.getAttribute('#preview .symbol img','src');
+  assert.equal((await localFetch(base+src)).status,404);
+  await page.fill('[name=activity]','Community');
+  await page.click('[data-action=save]');
+  await page.waitForFunction(()=>document.querySelector('#notice').textContent.startsWith('Mentve'));
+  assert.equal(theme.current(),null);
+  await page.click('[data-action=publish]');
+  await page.click('dialog button[value=ok]');
+  await page.waitForFunction(()=>document.querySelector('#active').textContent==='Christmas');
+  assert.equal(theme.current().activity,'Community');
+  const logo=await localFetch(base+src);
+  assert.equal(logo.status,200);
+  assert.equal(logo.headers.get('content-type'),'image/png');
+  assert.equal(PNG.sync.read(Buffer.from(await logo.arrayBuffer())).width,8);
+  await page.click('[data-action=restore]');
+  await page.click('dialog button[value=ok]');
+  await page.waitForFunction(()=>document.querySelector('#active').textContent!=='Christmas');
+  assert.equal((await localFetch(base+src)).status,404);
+  assert.deepEqual(failures,[]);
+  let response;
+  for(let n=0;n<41 && response?.status!==429;n++)response=await grant(cookie,'invalid');
+  assert.equal(response.status,429);
+});
+
+test('Migration down only removes Evolution data, leaves NEXA configuration and audit history intact',async()=>{
+  await db.exec(down);
+  assert.deepEqual((await db.query('SELECT settings FROM nexabot_owner_settings')).rows[0].settings,{legacy:true});
+  assert.ok((await db.query('SELECT 1 FROM nexabot_audit_logs LIMIT 1')).rows.length);
+  assert.equal((await db.query("SELECT to_regclass('nexa6_theme') AS name")).rows[0].name,null);
+});
+
+test('Render installation is opt-in, atomic and keeps the first verified configuration snapshot on restart',async()=>{
+  const {install}=require('../src/evolution-install');
+  let released=0,breakMigration=true;
+  const pool={connect:async()=>({
+    query:async(sql,values)=>{
+      if(sql===up){
+        if(breakMigration) throw Error('Injected failure');
+        return db.exec(sql);
+      }
+      return db.query(sql,values);
+    },
+    release(){released++;}
+  })};
+  delete process.env.NEXA_EVOLUTION_ENABLED;
+  assert.equal(await install(pool),false);
+  assert.equal(released,0);
+  process.env.NEXA_EVOLUTION_ENABLED='1';
+  await assert.rejects(install(pool),/Injected failure/);
+  assert.equal((await db.query("SELECT to_regclass('nexa6_install_snapshot') AS name")).rows[0].name,null);
+  breakMigration=false;
+  await db.exec('CREATE TABLE nexa6_assets(id uuid)');
+  await assert.rejects(install(pool),/Incomplete Evolution schema/);
+  await db.exec('DROP TABLE nexa6_assets');
+  assert.equal(await install(pool),true);
+  await db.exec(`UPDATE nexabot_guild_configs SET config='{"color":"gold"}'`);
+  assert.equal(await install(pool),false);
+  assert.equal(released,4);
+  const copies=(await db.query('SELECT kind,original FROM nexa6_install_snapshot ORDER BY kind')).rows;
+  assert.equal(copies.length,2);
+  assert.deepEqual(copies[0].original.config,{color:'blue'});
+  assert.deepEqual(copies[1].original.settings,{legacy:true});
+  assert.equal((await db.query('SELECT config FROM nexabot_guild_configs')).rows[0].config.color,'gold');
+  assert.deepEqual((await db.query('SELECT settings FROM nexa6_theme')).rows[0].settings,{});
+  await db.exec(down);
+  assert.equal((await db.query("SELECT to_regclass('nexa6_install_snapshot') AS name")).rows[0].name,null);
+});

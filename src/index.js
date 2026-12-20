@@ -226,6 +226,8 @@ async function registerCommands(readyClient) {
 }
 
 client.once(Events.ClientReady, async (readyClient) => {
+  const evolution=require('./evolution-theme');
+  evolution.start(readyClient);
   require('./server-learning').start(readyClient);
   voiceXp = require('./voice-xp').startVoiceXp(readyClient);
   networkReminders = require('./network-events').startReminders(readyClient);
@@ -247,7 +249,7 @@ client.once(Events.ClientReady, async (readyClient) => {
       '/help • nexabot'
     ];
     const index = Math.floor(Date.now() / 30_000) % entries.length;
-    readyClient.user.setPresence({ activities: [{ name: entries[index], type: ActivityType.Watching }], status: 'online' });
+    readyClient.user.setPresence({ activities: [{ name: evolution.current()?.activity || entries[index], type: ActivityType.Watching }], status: 'online' });
   };
   updatePresence();
   setInterval(updatePresence, 30_000).unref();
@@ -405,6 +407,9 @@ server = startDashboardServer(client, port, {
   healthProvider() {
     const status = runtimeSupervisor.snapshot();
     if (power.isPaused()) return {...status,status:'paused',healthy:true};
+    if (process.env.NEXA_EVOLUTION_ENABLED==='1' && !power.state().loaded) {
+      return {...status,status:'starting',healthy:false};
+    }
     if (!power.state().loaded) return {...status,status:status.healthy?'starting':'power_unavailable'};
     return status;
   }
@@ -451,6 +456,10 @@ async function start() {
     return;
   }
   runtimeSupervisor.start();
+  if (require('./evolution-theme').enabled()) {
+    require('./next-design').setThemeReader(require('./evolution-theme').current);
+    await require('./evolution-theme').refresh().catch(()=>console.warn('Evolution settings unavailable. Keeping existing branding.'));
+  }
   await require('./next-design').prime().catch(error=>recordError(error,{command:'appearance_cache'}));
   const cleanupTelemetry = () => pruneTelemetry({
     usageDays: process.env.TELEMETRY_RETENTION_DAYS,
