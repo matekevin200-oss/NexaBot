@@ -226,7 +226,8 @@ async function receiveFile(guild, actorId, request, readRawBody) {
 }
 
 async function mutate(guild, actorId, form) {
-  const action = form.get('action');
+  const video = require('./music-youtube').youtubeLink(form.get('input'));
+  const action = video && form.get('action') === 'search' ? 'play' : form.get('action');
   if (!ACTIONS.has(action)) throw failure(400, 'Unknown music action.', 'Ismeretlen zenei művelet.');
   const channelId = form.get('channelId') || undefined;
   if (action === 'search') {
@@ -234,7 +235,7 @@ async function mutate(guild, actorId, form) {
     return { ...await state(guild, actorId, channelId), results };
   }
   const input = {
-    play: () => ({ input: form.get('input'), choice: form.get('choice') }),
+    play: () => ({ input: video || form.get('input'), choice: form.get('choice') }),
     volume: () => ({ value: Number(form.get('value') || NaN) }),
     loop: () => ({ value: form.get('value') }),
     '247': () => ({ enabled: form.get('enabled') === '1', channelId: form.get('channelId') || undefined, stayWhenEmpty: form.get('stayWhenEmpty') === '1' }),
@@ -310,6 +311,7 @@ async function render(guild, session, { readOnly = false } = {}) {
     uploading:t('Hangfájl küldése a lejátszónak…','Sending audio to the player…'),
     large:t('Legfeljebb 12 MB-os hangfájlt válassz.','Choose an audio file up to 12 MB.'),
     next:t('Következik','Up next'), stage:t('Színpad','Stage'), closeStage:t('Vissza a lejátszóhoz','Back to player'),
+    opening: t('Hangforrás megnyitása…','Opening audio source…'),
     searching: t('Zeneszámok keresése…', 'Searching for tracks…'), play: t('Lejátszás', 'Play'),
     added: t('A számot hozzáadtam a lejátszáshoz.', 'Track added to playback.'),
     saved: t('Beállítások mentve.', 'Settings saved.'), failure: t('A művelet nem sikerült.', 'The action failed.'),
@@ -328,8 +330,8 @@ async function render(guild, session, { readOnly = false } = {}) {
     ${form()}<label class="music-field">${t('Számcím, előadó vagy hangforrás linkje', 'Track, artist or audio URL')}<input type="search" name="input" placeholder="${t('Milyen zenét hallgatnál?', 'What would you like to hear?')}" maxlength="1000" required data-music-input></label>
     <label class="music-field">${t('Hangcsatorna', 'Voice channel')}${channelSelect(channels, '', t('Saját hangcsatorna', 'Your voice channel'))}</label>
     <div class="music-actions">${submit(t('Keresés','Search'), 'search', false)}${submit(t('Lejátszás', 'Play'), 'play')}${submit(t('Csatlakozás', 'Join voice'), 'join', true, ' formnovalidate')}</div>
-    <small>${t('YouTube-linkhez válaszd a Lejátszás gombot. Ha nincs elérhető hang, saját fájlt is hozzáadhatsz.',
-      'Choose Play for a YouTube link. If audio is unavailable, add your own file below.')}</small>
+    <small>${t('Lépj be egy hangcsatornába, majd illeszd be a YouTube-linket (Ctrl+V). A kijelölt szám azonnal indul vagy a sorba kerül. Rádiólinkből is csak ezt az egy számot kérjük.',
+      'Join voice, then paste a YouTube link (Ctrl+V) to play or queue the selected track. Radio links add only that track.')}</small>
     <div class="music-results" data-music-results aria-live="polite" hidden></div>
     </form>
     ${form('upload')}
@@ -406,7 +408,7 @@ async function render(guild, session, { readOnly = false } = {}) {
     </section>
     <div class="music-grid">${add}${queue}</div>
     ${alwaysOn || policy ? `<div class="music-grid">${alwaysOn}${policy}</div>` : ''}
-  </section><script src="/assets/nexa-music.js?v=stage2" defer></script>`;
+  </section><script src="/assets/nexa-music.js?v=paste3" defer></script>`;
 }
 
 module.exports = { render, state, mutate, receiveFile };

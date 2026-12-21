@@ -4208,6 +4208,7 @@ function settingsPage(guild, config, session, saved = false, options = {}) {
   const viewer=guild.members.cache.get(session.user.id);
   const ticketStaff=session.user.id===guild.ownerId || (viewer?.guild && panelTypes.some(type=>require('./ticket-operations').isTicketStaff(viewer,type)));
   const relatedLinks=`
+      <a class="guild-console-action" href="/dashboard/guild/${guildId}/next/journey">${en?'Server walkthrough':'Szerverpróba'}</a>
       ${ticketStaff?`<a class="guild-console-action" href="/dashboard/guild/${guildId}/operations/tickets">${en?'Ticket queue':'Ticketkezelés'}</a>`:''}
       ${options.showBtk ? `<a class="guild-console-action" href="/dashboard/guild/${guildId}/btk">BTK</a>` : ''}
       <a class="guild-console-action" href="/dashboard/guild/${guildId}/network/mirror">NEXA MIRROR</a>
@@ -5037,8 +5038,9 @@ async function handleRequest(client, request, response, healthProvider = null, o
     return sendJavaScript(response,200,script);
   }
   if (request.method === 'GET' && url.pathname === '/assets/nexa-music.js') {
-    const script = await require('node:fs/promises').readFile(require('node:path').resolve('assets', 'nexa-music.js'));
-    return sendJavaScript(response, 200, script);
+    const script = await require('node:fs/promises').readFile(require('node:path').resolve('assets', 'nexa-music.js'), 'utf8');
+    const parse = require('./music-youtube').youtubeLink;
+    return sendJavaScript(response, 200, '(function(youtubeLink){\n' + script + '\n})(' + parse.toString() + ');');
   }
   if (request.method === 'GET' && url.pathname === '/assets/nexa-dashboard.js') {
     return sendJavaScript(response, 200, dashboardClientScript());
@@ -5059,6 +5061,7 @@ async function handleRequest(client, request, response, healthProvider = null, o
     return sendJson(response, current.healthy ? 200 : 503, safeHealth);
   }
   if (!rateAllowed(request)) return sendHtml(response, 429, errorPage('Túl sok kérés', 'Várj egy percet, majd próbáld újra.', session));
+  if (!session && request.method==='GET' && url.pathname==='/owner/themes') return redirect(response,'/login?returnTo=%2Fowner%2Fthemes');
   if (await evolution.route(client,request,response,url,session,{readBody,readRawBody,baseHeaders,sendJson,sendHtml,userCanManageGuild})) return;
   if (request.method === 'GET' && url.pathname === '/') {
     const promoted = await require('./home-servers').list(client).catch((error) => {
@@ -5085,7 +5088,7 @@ async function handleRequest(client, request, response, healthProvider = null, o
     const state = randomToken(24);
     for(const[key,value]of oauthStates)if((typeof value==='object'?value.expiresAt:value)<Date.now())oauthStates.delete(key);
     const returnTo=url.searchParams.get('returnTo')||'';
-    const safeReturnTo = returnTo===power.PATH ? power.PATH : hamburgReturnTo(returnTo) || (membership.membershipPath.test(returnTo) || /^(?:\/owner\?view=access|\/(?:owner\/)?support(?:\/\d{1,19})?|\/dashboard\/guild\/\d{16,22}\/(?:control|music|level|next\/analytics)|\/helpdesk(?:\/\d{16,22}(?:\/\d{1,19})?)?|\/case\/\d{16,22}\/\d{1,19}|\/network\/events\/[a-f0-9]{16})$/.test(returnTo) ? returnTo : null);
+    const safeReturnTo = returnTo===power.PATH ? power.PATH : hamburgReturnTo(returnTo) || (membership.membershipPath.test(returnTo) || /^(?:\/owner\/themes|\/owner\?view=access|\/(?:owner\/)?support(?:\/\d{1,19})?|\/dashboard\/guild\/\d{16,22}\/(?:control|music|level|next\/(?:analytics|journey))|\/helpdesk(?:\/\d{16,22}(?:\/\d{1,19})?)?|\/case\/\d{16,22}\/\d{1,19}|\/network\/events\/[a-f0-9]{16})$/.test(returnTo) ? returnTo : null);
     oauthStates.set(state, {expiresAt:Date.now() + 10 * 60 * 1000,returnTo:safeReturnTo});
     const authorize = new URL('https://discord.com/oauth2/authorize');
     authorize.search = new URLSearchParams({
@@ -5135,7 +5138,7 @@ async function handleRequest(client, request, response, healthProvider = null, o
       return redirect(response, '/login?returnTo=' + encodeURIComponent('/owner?view=access'));
     }
     const destination = membership.membershipPath.test(url.pathname) || /^\/(?:owner\/)?support(?:\/\d{1,19})?$/.test(url.pathname)
-      || /^\/dashboard\/guild\/\d{16,22}\/(?:control|music|level|next\/analytics)$/.test(url.pathname)
+      || /^\/dashboard\/guild\/\d{16,22}\/(?:control|music|level|next\/(?:analytics|journey))$/.test(url.pathname)
       ? url.pathname : hamburgReturnTo(url.pathname + url.search);
     return redirect(response, destination ? `/login?returnTo=${encodeURIComponent(destination)}` : '/login');
   }

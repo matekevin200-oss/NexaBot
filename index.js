@@ -579,11 +579,10 @@ async function syncBelvGuildCommand(guild) {
     try { await require('./belv-activity').syncGuildCommands(guild); }
     catch (error) { await require('./telemetry').recordError(error, { module: 'belv_activity_command_sync', guildId: guild.id }).catch(() => null); }
   }
-  const commands = await guild.commands.fetch(), existing = [...commands.values()].find((command) => command.name === 'mdt');
+  const commands = await guild.commands.fetch();
   const rosterCommand = [...commands.values()].find((command) => command.name === 'allomany');
   const disciplineCommand = [...commands.values()].find((command) => command.name === 'belv-rendszer');
   const kioCommand = [...commands.values()].find((command) => command.name === 'belv-kio');
-  if (existing) await existing.delete();
   if (guild.id!==BELV_GUILD_ID) {
     if (rosterCommand) await rosterCommand.delete();
     if (disciplineCommand) await disciplineCommand.delete();
@@ -1704,11 +1703,17 @@ module.exports.containsUntrustedLink=containsUntrustedLink;
 "src/platform-update.js": function(module, exports, require) {
 const { recordError, recordAudit } = require('./telemetry');
 const {dbQuery,isPersistentStore}=require('./config');
-const RETIRED=new Set(['crown-city','crown-rp','crownrp','crown_city','ccrp']);
+// Explicitly retired slash commands only. Language overrides, guild tools
+// and Command Studio (nx-*) are not stale just because they are guild-only.
+const RETIRED = new Set(['crown-city','crown-rp','crownrp','crown_city','ccrp','mdt','btk','penz','gazdasag']);
+function isRetired(command, applicationId) {
+  return Boolean(applicationId && command.applicationId === applicationId &&
+    command.type === 1 && RETIRED.has(command.name));
+}
 
 // Retire legacy feature commands and generated templates without touching guild channels or roles.
 async function retireLegacyCommands(client) {
-  const result = { removed: [], failed: [], templatesCleaned:0, moduleConfigsCleaned:0 };
+  const result = { checked: 0, removed: [], failed: [], templatesCleaned:0, moduleConfigsCleaned:0 };
   if(isPersistentStore())try{
     const changed=await dbQuery(`UPDATE nexabot_guild_configs g SET config=jsonb_set(config,'{applications,templates}',COALESCE((SELECT jsonb_agg(entry) FROM jsonb_array_elements(g.config#>'{applications,templates}') entry WHERE COALESCE(entry->>'key','') !~* '^tgf_crown_'),'[]'::jsonb)),updated_at=NOW() WHERE jsonb_typeof(config#>'{applications,templates}')='array' AND EXISTS(SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(g.config#>'{applications,templates}')='array' THEN g.config#>'{applications,templates}' ELSE '[]'::jsonb END) entry WHERE COALESCE(entry->>'key','') ~* '^tgf_crown_')`);
     result.templatesCleaned=changed?.rowCount||0;
@@ -1720,11 +1725,19 @@ async function retireLegacyCommands(client) {
   for (const guild of scopes) {
     try {
       const commands = await guild.commands.fetch();
+      result.checked++;
       for (const command of commands.values()) {
-        if (!RETIRED.has(command.name)) continue;
-        await command.delete();
-        result.removed.push(guild.id);
-        await recordAudit('retired_command_remove', { guildId: guild.id==='global'?null:guild.id, targetId: command.id });
+        if (!isRetired(command, client.application?.id)) continue;
+        const guildId = guild.id === 'global' ? null : guild.id;
+        try {
+          await command.delete();
+          result.removed.push(guild.id);
+          await recordAudit('retired_command_remove', { guildId, targetId: command.id, metadata: { name:command.name } });
+        } catch (error) {
+          if (error.code === 10063) continue; // Already gone on another shard.
+          result.failed.push(guild.id);
+          await recordError(error, {command:'retired_command_cleanup',guildId}).catch(() => null);
+        }
       }
     } catch (error) {
       result.failed.push(guild.id);
@@ -1734,7 +1747,7 @@ async function retireLegacyCommands(client) {
   return result;
 }
 
-module.exports = { retireLegacyCommands };
+module.exports = { retireLegacyCommands, isRetired };
 
 },
 "src/aegis.js": function(module, exports, require) {
@@ -2961,7 +2974,7 @@ function page(lang,path,session,title,body,surface=null) {
   return `<!doctype html><html lang="${lang}" style="--ink:${esc(active.background)};--mint:${esc(active.accent)}"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="icon" href="/assets/nexa-prism.svg" type="image/svg+xml"><meta name="theme-color" content="${esc(active.background)}"><title>${esc(title)} · NEXA</title>
-<style>${styles}${surface?.css||''}</style><script src="/assets/nexa-evolution.js?v=site4" defer></script></head>
+<style>${styles}${surface?.css||''}</style><script src="/assets/nexa-evolution.js?v=site5" defer></script></head>
 <body class="n6${surface?' n6-site':''}${surface?.sidebar?' n6-console':''}" data-mode="off"${session?` data-session-user="${esc(session.user.id)}"`:''}>
 <a href="#main" class="skip">${t('Skip to content','Ugrás a tartalomra')}</a>
 <div class="progress"></div><header class="shell mast"><div class="flex">${menu}<a class="brand" href="/">${mark}NEXA</a></div>
@@ -16066,6 +16079,7 @@ function settingsPage(guild, config, session, saved = false, options = {}) {
   const viewer=guild.members.cache.get(session.user.id);
   const ticketStaff=session.user.id===guild.ownerId || (viewer?.guild && panelTypes.some(type=>require('./ticket-operations').isTicketStaff(viewer,type)));
   const relatedLinks=`
+      <a class="guild-console-action" href="/dashboard/guild/${guildId}/next/journey">${en?'Server walkthrough':'Szerverpróba'}</a>
       ${ticketStaff?`<a class="guild-console-action" href="/dashboard/guild/${guildId}/operations/tickets">${en?'Ticket queue':'Ticketkezelés'}</a>`:''}
       ${options.showBtk ? `<a class="guild-console-action" href="/dashboard/guild/${guildId}/btk">BTK</a>` : ''}
       <a class="guild-console-action" href="/dashboard/guild/${guildId}/network/mirror">NEXA MIRROR</a>
@@ -16895,8 +16909,9 @@ async function handleRequest(client, request, response, healthProvider = null, o
     return sendJavaScript(response,200,script);
   }
   if (request.method === 'GET' && url.pathname === '/assets/nexa-music.js') {
-    const script = await require('node:fs/promises').readFile(require('node:path').resolve('assets', 'nexa-music.js'));
-    return sendJavaScript(response, 200, script);
+    const script = await require('node:fs/promises').readFile(require('node:path').resolve('assets', 'nexa-music.js'), 'utf8');
+    const parse = require('./music-youtube').youtubeLink;
+    return sendJavaScript(response, 200, '(function(youtubeLink){\n' + script + '\n})(' + parse.toString() + ');');
   }
   if (request.method === 'GET' && url.pathname === '/assets/nexa-dashboard.js') {
     return sendJavaScript(response, 200, dashboardClientScript());
@@ -16917,6 +16932,7 @@ async function handleRequest(client, request, response, healthProvider = null, o
     return sendJson(response, current.healthy ? 200 : 503, safeHealth);
   }
   if (!rateAllowed(request)) return sendHtml(response, 429, errorPage('Túl sok kérés', 'Várj egy percet, majd próbáld újra.', session));
+  if (!session && request.method==='GET' && url.pathname==='/owner/themes') return redirect(response,'/login?returnTo=%2Fowner%2Fthemes');
   if (await evolution.route(client,request,response,url,session,{readBody,readRawBody,baseHeaders,sendJson,sendHtml,userCanManageGuild})) return;
   if (request.method === 'GET' && url.pathname === '/') {
     const promoted = await require('./home-servers').list(client).catch((error) => {
@@ -16943,7 +16959,7 @@ async function handleRequest(client, request, response, healthProvider = null, o
     const state = randomToken(24);
     for(const[key,value]of oauthStates)if((typeof value==='object'?value.expiresAt:value)<Date.now())oauthStates.delete(key);
     const returnTo=url.searchParams.get('returnTo')||'';
-    const safeReturnTo = returnTo===power.PATH ? power.PATH : hamburgReturnTo(returnTo) || (membership.membershipPath.test(returnTo) || /^(?:\/owner\?view=access|\/(?:owner\/)?support(?:\/\d{1,19})?|\/dashboard\/guild\/\d{16,22}\/(?:control|music|level|next\/analytics)|\/helpdesk(?:\/\d{16,22}(?:\/\d{1,19})?)?|\/case\/\d{16,22}\/\d{1,19}|\/network\/events\/[a-f0-9]{16})$/.test(returnTo) ? returnTo : null);
+    const safeReturnTo = returnTo===power.PATH ? power.PATH : hamburgReturnTo(returnTo) || (membership.membershipPath.test(returnTo) || /^(?:\/owner\/themes|\/owner\?view=access|\/(?:owner\/)?support(?:\/\d{1,19})?|\/dashboard\/guild\/\d{16,22}\/(?:control|music|level|next\/(?:analytics|journey))|\/helpdesk(?:\/\d{16,22}(?:\/\d{1,19})?)?|\/case\/\d{16,22}\/\d{1,19}|\/network\/events\/[a-f0-9]{16})$/.test(returnTo) ? returnTo : null);
     oauthStates.set(state, {expiresAt:Date.now() + 10 * 60 * 1000,returnTo:safeReturnTo});
     const authorize = new URL('https://discord.com/oauth2/authorize');
     authorize.search = new URLSearchParams({
@@ -16993,7 +17009,7 @@ async function handleRequest(client, request, response, healthProvider = null, o
       return redirect(response, '/login?returnTo=' + encodeURIComponent('/owner?view=access'));
     }
     const destination = membership.membershipPath.test(url.pathname) || /^\/(?:owner\/)?support(?:\/\d{1,19})?$/.test(url.pathname)
-      || /^\/dashboard\/guild\/\d{16,22}\/(?:control|music|level|next\/analytics)$/.test(url.pathname)
+      || /^\/dashboard\/guild\/\d{16,22}\/(?:control|music|level|next\/(?:analytics|journey))$/.test(url.pathname)
       ? url.pathname : hamburgReturnTo(url.pathname + url.search);
     return redirect(response, destination ? `/login?returnTo=${encodeURIComponent(destination)}` : '/login');
   }
@@ -25548,10 +25564,6 @@ async function registerCommands(readyClient) {
     try {
       const route = Routes.applicationGuildCommands(process.env.CLIENT_ID, guild.id);
       const registered = await rest.get(route);
-      const legacyBtk = Array.isArray(registered) ? registered.find((command) => command.name === 'btk') : null;
-      if (legacyBtk?.id) {
-        await rest.delete(Routes.applicationGuildCommand(process.env.CLIENT_ID, guild.id, legacyBtk.id));
-      }
       const existing = Array.isArray(registered) ? registered.find((command) => command.name === 'rangpanel') : null;
       if (existing?.id) {
         await rest.patch(Routes.applicationGuildCommand(process.env.CLIENT_ID, guild.id, existing.id), { body: rolePanelCommand });
@@ -25698,7 +25710,8 @@ client.once(Events.ClientReady, async (readyClient) => {
     console.error('A parancs regisztrálása nem sikerült:', error);
     await recordError(error, { command: 'registerCommands' });
   } finally {
-    await retireLegacyCommands(readyClient);
+    const cleanup = await retireLegacyCommands(readyClient);
+    console.log(`NEXA slash cleanup checked=${cleanup.checked} removed=${cleanup.removed.length} failed=${cleanup.failed.length}`);
     await syncBelvGuildCommands(readyClient);
     require('./belv-roster').startBelvRosterMonitor(readyClient);
     require('./belv-activity').startJobs(readyClient);
@@ -30335,6 +30348,24 @@ module.exports = {
 "src/music-youtube.js": function(module, exports, require) {
 'use strict';
 
+// Also served in the music page script. Keep this parser pure and independent
+// of Node. Never forward a playlist, tracking data or an arbitrary host.
+function youtubeLink(value) {
+  if (typeof value !== 'string' || value.length > 2048) return '';
+  const text = value.trim().replace(/^<([^<>]+)>$/, '$1');
+  if (/[\s\\<>\u0000-\u001f\u007f]/u.test(text) ||
+      !/^(?:https?:\/\/)?(?:(?:(?:www|music|m)\.)?youtube\.com|(?:www\.)?youtube-nocookie\.com|(?:www\.)?youtu\.be)\//i.test(text)) return '';
+  let url;
+  try { url = new URL(/^https?:\/\//i.test(text) ? text : 'https://' + text); } catch { return ''; }
+  const short = /^(?:www\.)?youtu\.be$/.test(url.hostname);
+  const path = url.pathname;
+  let id;
+  if (short) id = path.match(/^\/([\w-]{11})\/?$/)?.[1];
+  else if (/^\/watch\/?$/.test(path) && url.searchParams.getAll('v').length === 1) id = url.searchParams.get('v');
+  else id = path.match(/^\/(?:embed|shorts|live)\/([\w-]{11})\/?$/)?.[1];
+  return /^[\w-]{11}$/.test(id || '') ? 'https://www.youtube.com/watch?v=' + id : '';
+}
+
 // Only public, directly playable audio. Never evaluate remote player code,
 // supply credentials or save a temporary media link to the queue/database.
 async function publicAudio(id) {
@@ -30383,7 +30414,7 @@ function permitted(url) {
   return url.protocol === 'https:' && !url.port && !url.username && !url.password &&
     url.hostname.endsWith('.googlevideo.com') && url.pathname === '/videoplayback';
 }
-module.exports = { publicAudio, permitted };
+module.exports = { youtubeLink, publicAudio, permitted };
 
 },
 "src/music-sources.js": function(module, exports, require) {
@@ -30451,8 +30482,8 @@ function domain(raw) {
   return name;
 }
 
-function safeUrl(input) {
-  if (typeof input !== 'string' || input.length > MAX_URL_LENGTH || /[\u0000-\u001f\u007f\\]/u.test(input)) throw invalidUrl();
+function safeUrl(input, limit = MAX_URL_LENGTH) {
+  if (typeof input !== 'string' || input.length > limit || /[\u0000-\u001f\u007f\\]/u.test(input)) throw invalidUrl();
   let url;
   try { url = new URL(input.trim()); } catch { throw invalidUrl(); }
   if (url.protocol !== 'https:' || url.username || url.password || url.port || !domain(url.hostname)) throw invalidUrl();
@@ -30485,13 +30516,10 @@ function isPublicAddress(address) {
 function providerReference(url) {
   const host = url.hostname;
   if (YOUTUBE_HOSTS.has(host)) {
-    const parts = url.pathname.split('/').filter(Boolean);
-    let id = host === 'youtu.be' ? parts[0] : null;
-    if (parts[0] === 'watch') id = url.searchParams.get('v');
-    if (['shorts', 'embed', 'live'].includes(parts[0])) id = parts[1];
-    if (!/^[\w-]{11}$/u.test(id || '')) throw new MusicSourceError(400, 'Enter a link to a specific YouTube video.',
+    const canonical = youtube.youtubeLink(url.href);
+    if (!canonical) throw new MusicSourceError(400, 'Enter a link to a specific YouTube video.',
       'Egy adott YouTube-videó linkjét add meg.');
-    return { provider: 'youtube', id, canonical: 'https://www.youtube.com/watch?v=' + id };
+    return { provider: 'youtube', id: canonical.slice(-11), canonical };
   }
   if (SPOTIFY_HOSTS.has(host)) {
     const match = url.pathname.match(/^\/(?:intl-[a-z]{2}(?:-[a-z]{2})?\/)?(?:embed\/)?(track|album|playlist|artist|episode|show)\/([a-zA-Z0-9]{22})\/?$/u);
@@ -30519,7 +30547,7 @@ function sanitizeSourceSettings(sourceHosts = [], sourceLinks = {}) {
   const hosts = allowedDomains({ sourceHosts: normalizedHosts });
   const mappings = new Map();
   for (const [source, media] of Object.entries(sourceLinks)) {
-    const reference = providerReference(safeUrl(source));
+    const reference = providerReference(safeUrl(youtube.youtubeLink(source) || source));
     const audio = safeUrl(media);
     if (!reference || SPOTIFY_HOSTS.has(audio.hostname) || YOUTUBE_HOSTS.has(audio.hostname)) {
       throw new MusicSourceError(400, 'Map a provider link to a separate licensed audio URL.',
@@ -30588,7 +30616,7 @@ async function openResponse(initialUrl, approved, headers, maxRedirects = MAX_RE
         if (redirects === maxRedirects || typeof response.headers.location !== 'string') throw unavailable();
         let target;
         try { target = new URL(response.headers.location, url); } catch { throw invalidUrl(); }
-        url = safeUrl(target.href);
+        url = safeUrl(target.href, approved === youtube.permitted ? 8192 : MAX_URL_LENGTH);
         continue;
       }
       if (response.statusCode !== 200 || !['', 'identity'].includes(String(response.headers['content-encoding'] || '').toLowerCase())) {
@@ -30743,7 +30771,7 @@ function missingAudio(label, metadata) {
 }
 
 async function resolve(input, settings = {}, { playback = false } = {}) {
-  const target = safeUrl(input);
+  const target = safeUrl(youtube.youtubeLink(input) || input);
   const reference = providerReference(target);
   const hosts = allowedDomains(settings);
   let audio = target;
@@ -30792,7 +30820,10 @@ async function open(track, settings) {
     pendingMedia.delete(track);
     const media = cached?.until > Date.now() ? cached : await youtube.publicAudio(video);
     if (!media) throw missingAudio('YouTube', track);
-    target = safeUrl(media.url);
+    // Signed public media URLs may exceed the user input limit. Only the
+    // provider's own playback endpoint gets the larger internal allowance.
+    try { target = safeUrl(media.url, 8192); }
+    catch { throw missingAudio('YouTube', track); }
     approved = youtube.permitted;
   } else if (attachment) {
     target = attachment;
@@ -31082,6 +31113,9 @@ const { recordError } = require('./telemetry');
 const sources = require('./music-sources');
 const catalog = require('./music-search');
 const companion = require('./music-companion');
+
+// Only used to rate-limit a second source when a queued public stream expires.
+const youtubeRequesters = new WeakMap();
 
 const SCHEMA = `
   CREATE TABLE IF NOT EXISTS nexabot_music_settings (
@@ -31601,9 +31635,17 @@ async function startTrack(state, track) {
     const opened=Date.now();
     try { stream = await sources.open(track,state.settings); }
     catch (error) {
-      // Retry the same trusted catalog entry once, only before playback starts.
-      if (shuttingDown || track.source!=='audius' || ![502,504].includes(error.status) || Date.now()-opened>4000) throw error;
-      stream=await sources.open(track,state.settings);
+      if (shuttingDown) throw error;
+      if (error.status === 422 && youtubeRequesters.has(track) && alternativeQuery(error)) {
+        // The player response can succeed but its temporary audio URL can
+        // expire before the queue reaches this track. Never pick a loose match.
+        const match = await catalog.recording(state.guild.id, youtubeRequesters.get(track), track).catch(() => null);
+        if (!match || shuttingDown) throw error;
+        track = match;
+      } else if (track.source !== 'audius' || ![502,504].includes(error.status) || Date.now()-opened > 4000) {
+        throw error;
+      }
+      stream = await sources.open(track, state.settings);
     }
     if (shuttingDown) throw connectionError();
     decoder = openDecoder(stream, () => event(state, () => {
@@ -31824,6 +31866,7 @@ async function addTrack(state, member, input) {
       if (!track) throw error;
     }
   }
+  if (track.source === 'youtube' && !track.url) youtubeRequesters.set(track, member.id);
   state.manualLeave = false;
   await connect(state, room);
   if (track.source==='local') {
@@ -32033,6 +32076,10 @@ function alternativeQuery(error) {
 async function act(guild, actorId, action, input = {}) {
   if (!guild || !discordId(guild.id)) {
     throw failure(403, 'Use music on a Discord server you belong to.', 'A zenét olyan Discord-szerveren használhatod, amelynek a tagja vagy.');
+  }
+  if (action === 'play' && input.input) {
+    const video = require('./music-youtube').youtubeLink(input.input);
+    if (video) input = { ...input, input: video };
   }
   // Keep Gemini and catalog latency out of the guild lock. Recheck access
   // and the selected room before committing any change to playback.
@@ -32393,7 +32440,8 @@ async function receiveFile(guild, actorId, request, readRawBody) {
 }
 
 async function mutate(guild, actorId, form) {
-  const action = form.get('action');
+  const video = require('./music-youtube').youtubeLink(form.get('input'));
+  const action = video && form.get('action') === 'search' ? 'play' : form.get('action');
   if (!ACTIONS.has(action)) throw failure(400, 'Unknown music action.', 'Ismeretlen zenei művelet.');
   const channelId = form.get('channelId') || undefined;
   if (action === 'search') {
@@ -32401,7 +32449,7 @@ async function mutate(guild, actorId, form) {
     return { ...await state(guild, actorId, channelId), results };
   }
   const input = {
-    play: () => ({ input: form.get('input'), choice: form.get('choice') }),
+    play: () => ({ input: video || form.get('input'), choice: form.get('choice') }),
     volume: () => ({ value: Number(form.get('value') || NaN) }),
     loop: () => ({ value: form.get('value') }),
     '247': () => ({ enabled: form.get('enabled') === '1', channelId: form.get('channelId') || undefined, stayWhenEmpty: form.get('stayWhenEmpty') === '1' }),
@@ -32477,6 +32525,7 @@ async function render(guild, session, { readOnly = false } = {}) {
     uploading:t('Hangfájl küldése a lejátszónak…','Sending audio to the player…'),
     large:t('Legfeljebb 12 MB-os hangfájlt válassz.','Choose an audio file up to 12 MB.'),
     next:t('Következik','Up next'), stage:t('Színpad','Stage'), closeStage:t('Vissza a lejátszóhoz','Back to player'),
+    opening: t('Hangforrás megnyitása…','Opening audio source…'),
     searching: t('Zeneszámok keresése…', 'Searching for tracks…'), play: t('Lejátszás', 'Play'),
     added: t('A számot hozzáadtam a lejátszáshoz.', 'Track added to playback.'),
     saved: t('Beállítások mentve.', 'Settings saved.'), failure: t('A művelet nem sikerült.', 'The action failed.'),
@@ -32495,8 +32544,8 @@ async function render(guild, session, { readOnly = false } = {}) {
     ${form()}<label class="music-field">${t('Számcím, előadó vagy hangforrás linkje', 'Track, artist or audio URL')}<input type="search" name="input" placeholder="${t('Milyen zenét hallgatnál?', 'What would you like to hear?')}" maxlength="1000" required data-music-input></label>
     <label class="music-field">${t('Hangcsatorna', 'Voice channel')}${channelSelect(channels, '', t('Saját hangcsatorna', 'Your voice channel'))}</label>
     <div class="music-actions">${submit(t('Keresés','Search'), 'search', false)}${submit(t('Lejátszás', 'Play'), 'play')}${submit(t('Csatlakozás', 'Join voice'), 'join', true, ' formnovalidate')}</div>
-    <small>${t('YouTube-linkhez válaszd a Lejátszás gombot. Ha nincs elérhető hang, saját fájlt is hozzáadhatsz.',
-      'Choose Play for a YouTube link. If audio is unavailable, add your own file below.')}</small>
+    <small>${t('Lépj be egy hangcsatornába, majd illeszd be a YouTube-linket (Ctrl+V). A kijelölt szám azonnal indul vagy a sorba kerül. Rádiólinkből is csak ezt az egy számot kérjük.',
+      'Join voice, then paste a YouTube link (Ctrl+V) to play or queue the selected track. Radio links add only that track.')}</small>
     <div class="music-results" data-music-results aria-live="polite" hidden></div>
     </form>
     ${form('upload')}
@@ -32573,7 +32622,7 @@ async function render(guild, session, { readOnly = false } = {}) {
     </section>
     <div class="music-grid">${add}${queue}</div>
     ${alwaysOn || policy ? `<div class="music-grid">${alwaysOn}${policy}</div>` : ''}
-  </section><script src="/assets/nexa-music.js?v=stage2" defer></script>`;
+  </section><script src="/assets/nexa-music.js?v=paste3" defer></script>`;
 }
 
 module.exports = { render, state, mutate, receiveFile };
@@ -32589,6 +32638,7 @@ const {
 } = require('discord.js');
 const { localeFor } = require('./i18n');
 const music = require('./music-player');
+const { youtubeLink } = require('./music-youtube');
 const { explicitRequest } = require('./music-search');
 const { isAcknowledgement } = require('./conversation-filter');
 
@@ -33162,19 +33212,25 @@ async function handleMusicMessage(message) {
   const text = message.content?.trim();
   // Only an explicit video link in the bound music channel can start playback.
   // Never send links or incidental chat to the title classifier.
-  const link = text?.match(/^(?:(?:play|tedd be|rakd be|játszd le)\s+)?<?(https:\/\/(?:(?:www\.|m\.|music\.)?youtube\.com|youtu\.be)\/[^\s<>]+)>?$/iu);
-  if (link && !message.reference?.messageId && link[1].length <= 1000) {
+  const link = text?.replace(/^(?:play|tedd be|rakd be|játszd le)\s+/iu,'').replace(/^<([^<>]+)>$/,'$1');
+  const video = youtubeLink(link);
+  if (video && !message.reference?.messageId) {
     try {
-      await music.act(guild,author.id,'play',{input:link[1],channelId:member.voice.channelId});
+      await music.act(guild,author.id,'play',{input:link.startsWith('https://') ? link : video,channelId:member.voice.channelId});
     } catch (error) {
       const t=translate(panel.language);
+      if (error.status===422 && error.metadata) {
+        const response=await linkAlternatives({guild,user:author},error,panel.language,t,member.voice.channelId);
+        await message.reply({...response,allowedMentions:{parse:[],repliedUser:false}});
+        return true;
+      }
       const note=error.status===422 ? t('A link hangja nem érhető el. Próbáld a Hangfájl gombot.', 'Audio from this link is unavailable. Try Audio file.') :
         t('Ezt a linket nem tudtam elindítani. A panelen privátban láthatod a részleteket.', 'Could not play this link. Use the panel to see details privately.');
       await message.reply({content:note,allowedMentions:{parse:[],repliedUser:false}});
     }
     return true;
   }
-  if (!text || text.length < 2 || text.length > 200 || /^[!/.#?]/.test(text) || /[\r\n]|<@|@everyone|@here|https?:\/\//i.test(text)) return;
+  if (!text || text.length < 2 || text.length > 200 || /^[!/.#?]/.test(text) || /[\r\n]|<@|@everyone|@here|https?:\/\/|youtu(?:be(?:-nocookie)?\.com|\.be)\b/i.test(text)) return;
   const requested = explicitRequest(text);
   if (!requested && (message.reference?.messageId || isAcknowledgement(text))) return;
   let result;
@@ -33201,6 +33257,12 @@ async function handleMusicCommand(interaction) {
     const action = legacy ? LEGACY[language][interaction.options.getSubcommand()] : commandName;
     if (action === 'search') {
       const query = interaction.options.getString(language === 'hu' ? 'cim' : 'query', true);
+      const video = youtubeLink(query);
+      if (video) {
+        await checkPolicy(interaction, 'play');
+        const state = await music.act(interaction.guild, interaction.user.id, 'play', { input: video });
+        return interaction.editReply(actionReply('play', state, t));
+      }
       return interaction.editReply(await searchReply(interaction.guild, interaction.user.id, query, language));
     }
     if (!Object.hasOwn(COMMANDS, action)) throw userError(t, 'Ismeretlen zeneparancs.', 'Unknown music command.');
@@ -33316,7 +33378,7 @@ async function handleMusicComponent(interaction) {
     } else if (interaction.isModalSubmit() && ['submit_url','submit_search'].includes(name)) {
       const input=interaction.fields.getTextInputValue('value').trim();
       const channelId=selectedVoice(interaction);
-      if (name==='submit_search' && !/^<?https:\/\//i.test(input)) {
+      if (name==='submit_search' && !youtubeLink(input) && !/^<?https:\/\//i.test(input)) {
         output = await searchReply(interaction.guild,interaction.user.id,input,language,{channelId});
       } else {
         await checkPolicy(interaction, 'play');
@@ -40026,18 +40088,18 @@ function permissions(guild, roles, channel) {
   return net.remove(selected.map(overwrite => overwrite.deny)).add(selected.map(overwrite => overwrite.allow));
 }
 
+function select(guild, roles, ids) {
+  if (!Array.isArray(ids) || ids.length > 25) core.fail(400, 'Choose at most 25 roles / Legfeljebb 25 rangot válassz.');
+  return [...new Set(ids)].map(id => {
+    const role = roles.get(core.id(id));
+    if (!role || role.managed || role.id === guild.id) core.fail(400, 'Invalid virtual role / Érvénytelen virtuális rang.');
+    return role;
+  });
+}
+
 async function compare(guild, actor, { before, after, channelId }) {
   await core.manager(guild, actor);
   const roles = await guild.roles.fetch();
-  function select(ids) {
-    if (!Array.isArray(ids) || ids.length > 25) core.fail(400, 'Choose at most 25 roles / Legfeljebb 25 rangot válassz.');
-    return [...new Set(ids)].map(id => {
-      const role = roles.get(core.id(id));
-      if (!role || role.managed || role.id === guild.id) core.fail(400, 'Invalid virtual role / Érvénytelen virtuális rang.');
-      return role;
-    });
-  }
-
   let channel = null;
   if (channelId) {
     channel = await guild.channels.fetch(core.id(channelId)).catch(() => null);
@@ -40046,8 +40108,8 @@ async function compare(guild, actor, { before, after, channelId }) {
     }
   }
 
-  const original = permissions(guild, select(before), channel);
-  const proposed = permissions(guild, select(after), channel);
+  const original = permissions(guild, select(guild, roles, before), channel);
+  const proposed = permissions(guild, select(guild, roles, after), channel);
   const result = { granted: [], removed: [], retained: [] };
   for (const [name, flag] of Object.entries(PermissionFlagsBits)) {
     const hasBefore = original.has(flag, false);
@@ -40058,7 +40120,227 @@ async function compare(guild, actor, { before, after, channelId }) {
   return result;
 }
 
-module.exports = { compare };
+module.exports = { compare, select, permissions };
+
+},
+"src/member-journey.js": function(module, exports, require) {
+'use strict';
+
+const { ChannelType: C, PermissionFlagsBits: P, PermissionsBitField } = require('discord.js');
+const { SUPPORT_GUILD_ID, NAMES } = require('./constants');
+const { safeSelfRole } = require('./level-rewards');
+const config = require('./config');
+const core = require('./platform-core');
+const twin = require('./next-twin');
+const { esc } = require('./platform-web');
+
+const voiceTypes = new Set([C.GuildVoice, C.GuildStageVoice]);
+const channelTypes = new Set([C.GuildText, C.GuildAnnouncement, C.GuildForum, C.GuildMedia, ...voiceTypes]);
+
+// A member cannot use dependent permissions without ViewChannel, or speak
+// without Connect. A stage listener also needs approval from a moderator.
+function access(guild, roles, channel) {
+  const net = twin.permissions(guild, roles, channel);
+  const visible = net.has(P.ViewChannel);
+  const voice = voiceTypes.has(channel.type);
+  const connect = visible && voice && net.has(P.Connect);
+  const speak = connect && channel.type !== C.GuildStageVoice && net.has(P.Speak);
+  const post = visible && !voice && net.has(P.SendMessages);
+  const history = visible && !voice && net.has(P.ReadMessageHistory);
+  const state = !visible ? 'hidden' : !voice ? post ? 'write' : 'read'
+    : !connect ? 'locked' : speak ? 'talk' : 'listen';
+  const missing = !visible ? ['ViewChannel'] : voice ?
+    !connect ? ['Connect'] : !speak && channel.type !== C.GuildStageVoice ? ['Speak'] : []
+    : [...(!post ? ['SendMessages'] : []), ...(!history ? ['ReadMessageHistory'] : [])];
+  return { visible, post, history, speak, connect, state, missing };
+}
+
+function denial(guild, roles, channel, key, t) {
+  const overwrites = channel.permissionOverwrites.cache;
+  const denies = id => new PermissionsBitField(overwrites.get(id)?.deny ?? 0n).has(P[key], false);
+  const named = roles.filter(role => denies(role.id)).map(role => role.name);
+  if (named.length) return t('channel deny for ', 'csatornatiltás ennél a rangnál – ') + named.join(', ');
+  if (denies(guild.id)) return t('channel deny for @everyone', '@everyone csatornatiltás');
+  return t('missing from server roles', 'egyik rang sem biztosítja ezt a jogot');
+}
+
+function counts(rows, side) {
+  return ['visible','post','connect','speak'].map(key => rows.filter(row => row[side][key]).length);
+}
+
+function inspect(guild, viewer, channels, before, after) {
+  const rows = [];
+  for (const channel of channels.values()) {
+    if (!channel || (channel.guildId || channel.guild?.id) !== guild.id ||
+        !channelTypes.has(channel.type) || !channel.permissionOverwrites?.cache ||
+        /^nexabot-(?:ticket|web-support)/i.test(channel.topic || '') ||
+        !channel.permissionsFor?.(viewer)?.has(P.ViewChannel)) continue;
+    const a = access(guild, before, channel);
+    const b = access(guild, after, channel);
+    const changed = a.state !== b.state || a.history !== b.history;
+    rows.push({ channel, a, b, changed, voice:voiceTypes.has(channel.type) });
+  }
+  rows.sort((a,b) => Number(b.changed)-Number(a.changed) || a.channel.rawPosition-b.channel.rawPosition);
+  return { rows, before:counts(rows,'a'), after:counts(rows,'b') };
+}
+
+// Only use panel metadata for channels which the manager can inspect. Group
+// alternatives by role so a second accessible panel can satisfy the route.
+function entryPaths(rows, panels, settings, hub, t) {
+  const byChannel = new Map(rows.map(row => [row.channel.id, row]));
+  const paths = new Map();
+  function add(channelId, roleId, kind, label) {
+    const row = byChannel.get(channelId);
+    if (!row || !roleId) return;
+    if (!paths.has(roleId)) paths.set(roleId, []);
+    paths.get(roleId).push({ row, kind, label });
+  }
+  for (const panel of panels) {
+    if (!Array.isArray(panel.roles)) continue;
+    for (const role of panel.roles) {
+      add(panel.channel_id, role?.roleId || role, panel.panel_type, t('Role panel','Rangpanel'));
+    }
+  }
+  if (settings.modules.verification) {
+    add(settings.channels.verification,settings.roles.verified,'verify',t('Verification','Ellenőrzés'));
+  }
+  if (hub) for (const key of ['hungarian','english']) {
+    add(hub.channels.language?.id,hub.roles[key]?.id,'language',t('Language','Nyelv'));
+  }
+  return paths;
+}
+
+function checkPaths(paths, before, after, t) {
+  const warnings = [];
+  for (const role of after) {
+    if (before.some(r => r.id === role.id)) continue;
+    const routes = paths.get(role.id);
+    if (!routes?.length) continue;
+    if (!routes.some(({row}) => row.a.history)) {
+      const names = [...new Set(routes.map(({row}) => '#'+row.channel.name))].join(', ');
+      warnings.push(t(`A new member cannot read the selector for “${role.name}” in ${names}. Grant ViewChannel and ReadMessageHistory before assigning this role.`,
+        `A tag a „${role.name}” rang nélkül nem éri el a választót itt – ${names}. A belépő rangnak engedélyezd a csatorna és az üzenetelőzmények megtekintését.`));
+    }
+    if (role.editable === false || (!safeSelfRole(role) && routes.some(path => !['verify','language'].includes(path.kind)))) {
+      warnings.push(t(`Check the bot’s role position and the permissions of “${role.name}” before using the selector.`,
+        `Ellenőrizd a „${role.name}” jogosultságait és azt, hogy a NEXA rangja fölötte van-e.`));
+    }
+  }
+  return warnings;
+}
+
+async function render(guild, session, params) {
+  const t = (en,hu) => session.language === 'hu' ? hu : en;
+  const viewer = await core.manager(guild,session.user.id);
+  const [roles, channels, result, music] = await Promise.all([
+    guild.roles.fetch(), guild.channels.fetch(),
+    config.dbQuery('SELECT channel_id,panel_type,roles FROM nexabot_role_panels WHERE guild_id=$1',[guild.id]).catch(()=>null),
+    require('./music-player').getSettings(guild.id).catch(()=>null)
+  ]);
+  if (!guild.roles.everyone || !channels) core.fail(503,t('Discord data unavailable.','A Discord adatai nem elérhetők.'));
+  const settings = config.getGuildConfig(guild.id);
+  const hub = guild.id === SUPPORT_GUILD_ID ? require('./support-hub').current(guild) : null;
+  const available = [...roles.values()].filter(r => r.id !== guild.id && !r.managed).sort((a,b)=>b.position-a.position);
+  const eligible = new Set(available.map(r => r.id));
+  const auto = guild.id !== SUPPORT_GUILD_ID && config.moduleEnabled(guild.id,'welcome') &&
+    (config.configuredRole(guild,'human') || config.configuredRole(guild,'auto',NAMES.memberRole));
+  const defaults = eligible.has(auto?.id) && auto.editable !== false ? [auto.id] : [];
+  const manual = params.has('manual') || params.has('before') || params.has('after');
+  const before = twin.select(guild, roles, manual ? params.getAll('before') : defaults);
+  const next = hub?.roles[session.language==='hu'?'hungarian':'english']?.id ||
+    (settings.modules.verification && settings.roles.verified);
+  const after = twin.select(guild, roles, manual ? params.getAll('after') : [...defaults, ...(eligible.has(next)?[next]:[])]);
+  const report = inspect(guild,viewer,channels,before,after);
+  const { rows } = report;
+  const paths = entryPaths(rows,result?.rows || [],settings,hub,t);
+  const warnings = checkPaths(paths,before,after,t);
+  const base = '/dashboard/guild/'+guild.id;
+  const path = base+'/next/journey';
+  if (!result || !music) warnings.push(t('Some panel data is unavailable. Only the available checks are shown.','Néhány panel adatai nem elérhetők. Csak az elvégezhető vizsgálatok látszanak.'));
+  if (auto && auto.editable === false) warnings.push(t('Check the automatic role. NEXA cannot assign it.','Ellenőrizd az automatikus rangot. A NEXA nem tudja kiosztani.'));
+  if (!report.before[0]) warnings.push(t('New members cannot see any of the tested channels.','Az új tag egyetlen vizsgált csatornát sem lát.'));
+  if (rows.some(row=>!row.voice) && !report.after[1]) warnings.push(t('After the role change, there is nowhere to post in the tested channels.','A választás után a tag egyik vizsgált csatornába sem tud írni.'));
+  const welcome = rows.find(row=>row.channel.id===settings.channels.welcome);
+  if (settings.modules.welcome && welcome && !welcome.a.visible) {
+    warnings.push(t('The welcome channel is hidden on arrival. Check ViewChannel for the initial roles.','Belépéskor az üdvözlőcsatorna rejtett. Ellenőrizd a belépő rangok ViewChannel jogát.'));
+  }
+  const sensitive = new Set(['logs','securityLogs','shiftLogs','controlCenter','moderationPanel'].map(k=>settings.channels[k]).filter(Boolean));
+  const leaks = rows.filter(r=>sensitive.has(r.channel.id) && (r.a.visible || r.b.visible));
+  if (leaks.length) warnings.push(t('Check staff channel visibility for the selected roles – ','Ellenőrizd, hogy láthatja-e ezeket a belső csatornákat a kiválasztott tag – ')+leaks.map(r=>'#'+r.channel.name).join(', '));
+  const tickets = new Set([settings.channels.ticketPanel,...(settings.tickets.panelChannelIds||[])]);
+  const ticketRows = rows.filter(r=>tickets.has(r.channel.id));
+  if (settings.modules.tickets && ticketRows.length && !ticketRows.some(row=>row.b.history)) {
+    warnings.push(t('The ticket panel is unreadable after the role change. Check message history and visibility.','A választás után a ticketpanel nem olvasható. Ellenőrizd az előzményeket és a láthatóságot.'));
+  }
+  const musicPanel = rows.find(row=>row.channel.id===music?.panelChannelId);
+  if (musicPanel && !musicPanel.b.history) warnings.push(t('The music panel is unreadable after the change.','A választás után a zenepanel nem olvasható.'));
+  if (musicPanel && musicPanel.b.history && guild.members.me && !rows.some(row=>row.b.connect && row.channel.type===C.GuildVoice &&
+      row.channel.permissionsFor(guild.members.me)?.has([P.ViewChannel,P.Connect,P.Speak]))) {
+    warnings.push(t('The panel is visible but there is no tested voice room where the member can join and NEXA can play.','A panel látszik, de nincs olyan vizsgált hangszoba, ahová a tag beléphet és a NEXA zenélhet.'));
+  }
+  const rewards = new Map(settings.community.rewardRoles.map(item=>[item.roleId,item.level]));
+  const names = roles => ['@everyone', ...roles.map(role=>role.name)].join(' + ');
+  const metricNames = [t('Visible','Látható'),t('Can post','Írhat ide'),t('Can join voice','Beléphet hangra'),t('Can speak','Beszélhet')];
+  const states = {hidden:t('Hidden','Rejtett'),read:t('Read only','Csak olvasás'),write:t('Can post','Írhat'),
+    locked:t('Cannot join','Nem léphet be'),talk:t('Can speak','Beszélhet'),listen:t('Can listen','Hallgathat')};
+  function cell(row, side, chosen) {
+    const value = row[side];
+    const reason = value.missing.map(key=>key+' · '+denial(guild,chosen,row.channel,key,t)).join(' / ');
+    return `<div class="nj-state" data-state="${value.state}"><b>${states[value.state]}</b>${reason?`<small>${esc(reason)}</small>`:''}</div>`;
+  }
+  const beforeLabel=t('On arrival','Belépéskor'), afterLabel=t('After selection','Választás után');
+  const list = available.map(role=>{
+    const notes = new Set((paths.get(role.id)||[]).map(r=>r.label));
+    if (rewards.has(role.id)) notes.add(t('Level ','Szint ')+rewards.get(role.id));
+    if (defaults.includes(role.id)) notes.add(t('Automatic','Automatikus'));
+    const box = (stage,chosen,label) => `<label><input type="checkbox" name="${stage}" value="${esc(role.id)}" aria-label="${esc(label+' · '+role.name)}" ${chosen.some(r=>r.id===role.id)?'checked':''}></label>`;
+    return `<div class="nj-line" data-nj-role><div>${esc(role.name)}<small>${esc([...notes].join(' · '))}</small></div>${box('before',before,beforeLabel)}${box('after',after,afterLabel)}</div>`;
+  }).join('');
+  const headers = label => `<div class="nj-line nj-head"><span>${label}</span><span>${beforeLabel}</span><span>${afterLabel}</span></div>`;
+  const issues = [...new Set(warnings)];
+  return `<div class="nj" data-journey>
+    <section class="nj-start">
+      <div class="section-kicker">${t('Role preview','Rangok előnézete')}</div>
+      <h2>${t('What can a new member do?','Mit tehet egy új tag?')}</h2>
+      <p>${t('Compare two sets of roles across the server. Nothing changes in Discord.','Hasonlíts össze két rangbeállítást az egész szerveren. A próba semmit sem módosít a Discordon.')}</p>
+      <form method="get" action="${path}#results">
+        <input type="hidden" name="manual" value="1">
+        <details ${manual?'':'open'}><summary>${t('Choose roles','Rangok kiválasztása')}</summary>
+          <p>${t('Both sides include @everyone. Select up to 25 additional roles per side.','Az @everyone mindkét oldalon érvényes. Oszloponként legfeljebb 25 további rangot válassz.')}</p>
+          <input type="search" data-nj-find placeholder="${t('Find a role or level','Rang vagy szint keresése')}" aria-label="${t('Find roles','Rangkeresés')}">
+          <div class="nj-picker">${headers(t('Role','Rang'))}${list}</div>
+        </details>
+        <div class="nj-actions"><button type="submit" class="btn">${t('Run walkthrough','Próba indítása')} →</button>
+          <button type="button" class="btn secondary" data-nj-copy hidden>${t('Copy arrival roles to both sides','Belépési rangok mindkét oldalra')}</button>
+          <a href="${path}">${t('Reset','Alaphelyzet')}</a></div>
+      </form>
+    </section>
+    <section id="results" class="nj-results">
+      <div class="section-kicker">${t('Last walkthrough','Legutóbbi próba')}</div>
+      <div class="nj-path"><div><small>${beforeLabel}</small>${esc(names(before))}</div><span aria-hidden="true">→</span><div><small>${afterLabel}</small>${esc(names(after))}</div></div>
+      <div class="nj-metrics">${metricNames.map((name,i)=>`<div><small>${name}</small><strong>${report.before[i]} <span>→</span> ${report.after[i]}</strong></div>`).join('')}</div>
+      ${issues.length ? `<aside class="nj-alert"><h3>${t('Check these first','Ezeket nézd meg először')}</h3><ul>${issues.map(issue=>`<li>${esc(issue)}</li>`).join('')}</ul><a href="${base}/control#roles">${t('Open server settings','Szerverbeállítások megnyitása')} →</a></aside>` : ''}
+      <h2>${t('Channel access','Csatornák elérése')}</h2>
+      <p>${t('Only channels you can inspect are included. Private tickets, personal overrides, timeouts and Discord screening are excluded. Panel checks use saved settings.','Csak az általad látható csatornákat vizsgáljuk. A privát ticketek, az egyéni felülírások, az időkorlátok és a Discord belépési ellenőrzése kimaradnak. A paneleket a mentett beállítások alapján vizsgáljuk.')}</p>
+      <div class="nj-actions" data-nj-tools hidden>
+        <input type="search" data-nj-search aria-label="${t('Search channels','Csatornakeresés')}" placeholder="${t('Channel or permission','Csatorna vagy jogosultság')}">
+        <select data-nj-filter aria-label="${t('Show channels','Csatornák szűrése')}">
+          <option value="all">${t('All channels','Összes csatorna')}</option>
+          <option value="change">${t('Changed','Változott')}</option>
+          <option value="unlock">${t('Newly visible','Most vált láthatóvá')}</option>
+          <option value="lost">${t('No longer visible','Eltűnt')}</option>
+          <option value="voice">${t('Voice','Hangcsatornák')}</option>
+        </select><output aria-live="polite"></output>
+      </div>
+      ${headers(t('Channel','Csatorna'))}
+      ${rows.map(row=>{
+        const flags = [row.changed?'change':'',!row.a.visible && row.b.visible?'unlock':'',row.a.visible && !row.b.visible?'lost':'',row.voice?'voice':''].join(' ');
+        return `<div class="nj-line" data-nj-channel="${flags}"><div><b>${row.voice?'◖':'#'} ${esc(row.channel.name)}</b>${row.changed ? `<small>${t('Changed','Változott')}</small>` : ''}</div>${cell(row,'a',before)}${cell(row,'b',after)}</div>`;
+      }).join('')}
+    </section></div>`;
+}
+
+module.exports = { render, inspect, entryPaths, checkPaths };
 
 },
 "src/next-sentinel.js": function(module, exports, require) {
@@ -43534,7 +43816,7 @@ const form=(s,a)=>`<form method="post"><input type="hidden" name="csrf" value="$
 const input=(name,label,value='',type='text')=>`<label>${esc(label)}<input name="${name}" type="${type}" value="${esc(value)}" required></label>`;
 const button=label=>`<button type="submit" class="btn">${esc(label)}</button>`;
 const json=v=>`<pre class="n5-json">${esc(JSON.stringify(cfg.redact(v),null,2))}</pre>`;
-const VIEWS=[['hub','Command Center','Kezdőközpont'],['intelligence','Intelligence','Intelligence'],['genesis','GENESIS','GENESIS'],['flows','Flow Studio','Flow Studio'],['diagnostics','Diagnostics','Diagnosztika'],['history','Time Machine','Időgép'],['permissions','Permission Simulator','Jogosultságszimulátor'],['security','Threat Radar','Biztonsági radar'],['workspace','Staff Workspace','Staff-munkatér'],['events','Event Hub','Események'],['applications','Applications','Jelentkezések'],['analytics','Analytics','Statisztikák'],['commandstudio','Command Studio','Parancsstúdió'],['appearance','Discord Appearance','Discord-megjelenés'],['studio','Studio Library','Szerkesztők']];
+const VIEWS=[['hub','Command Center','Kezdőközpont'],['intelligence','Intelligence','Intelligence'],['genesis','GENESIS','GENESIS'],['flows','Flow Studio','Flow Studio'],['diagnostics','Diagnostics','Diagnosztika'],['history','Time Machine','Időgép'],['journey','Server walkthrough','Szerverpróba'],['permissions','Permission Simulator','Jogosultságszimulátor'],['security','Threat Radar','Biztonsági radar'],['workspace','Staff Workspace','Staff-munkatér'],['events','Event Hub','Események'],['applications','Applications','Jelentkezések'],['analytics','Analytics','Statisztikák'],['commandstudio','Command Studio','Parancsstúdió'],['appearance','Discord Appearance','Discord-megjelenés'],['studio','Studio Library','Szerkesztők']];
 async function search(guild,actor,q){await core.manager(guild,actor);q=String(q||'').trim().slice(0,80);if(q.length<2)return[];const base='/dashboard/guild/'+guild.id;const members=(await core.query("SELECT user_id,name FROM nexabot_member_directory WHERE guild_id=$1 AND present=TRUE AND (name ILIKE $2 OR user_id=$3) ORDER BY user_id LIMIT 5",[guild.id,'%'+q+'%',q])).rows;const tickets=await require('./platform-tickets').list(guild,actor,new URLSearchParams({q}));return[...members.map(m=>({label:'Member / Tag · '+m.name,href:base+'/operations/members?selected='+m.user_id})),...tickets.rows.slice(0,5).map(r=>({label:'Ticket #'+r.id+' · '+r.subject,href:base+'/operations/tickets/'+r.id}))];}
 function flowEditor(session,en,graph,row=null){return form(session,'save-flow')+`<input type="hidden" name="id" value="${row?.id||''}"><input type="hidden" name="revision" value="${row?.revision||''}">${input('name',t(en,'Workflow name','Folyamat neve'),row?.name||'New workflow')}<div data-flow-editor><div class="n5-tools"><label>Trigger<select name="trigger"><option value="manual" ${graph.trigger==='manual'?'selected':''}>manual</option><option value="member_join" ${graph.trigger==='member_join'?'selected':''}>member_join</option></select></label><label>Start<select name="start"></select></label><select name="nodeKind">${['message','role','wait','condition','log','end'].map(k=>`<option>${k}</option>`).join('')}</select><button type="button" class="btn secondary" data-add-node>+ ${t(en,'Node','Lépés')}</button></div><p class="help">${t(en,'Drag cards to arrange them. Connections determine execution order. Every output must connect to a node; loops are rejected. A saved edit pauses the workflow.','Húzással rendezheted a kártyákat. A kapcsolatok határozzák meg a futást. Minden kimenetet köss be; körkörös folyamat nem menthető. Szerkesztéskor a folyamat kikapcsol.')} {user} = Discord ID</p><div data-flow-board class="n5-flow-board"></div><textarea name="graph">${esc(JSON.stringify(graph))}</textarea><div class="n5-tools"><button type="button" class="btn secondary" data-flow-export>${t(en,'Export JSON','JSON export')}</button><label>${t(en,'Import template','Sablon importálása')}<input type="file" accept="application/json,.json" data-flow-import></label></div></div><div class="n5-tools">${button(t(en,'Save paused workflow','Mentés kikapcsolva'))}<button class="btn secondary" name="simulate" value="true">${t(en,'Simulate without sending','Szimuláció küldés nélkül')}</button></div></form>`;}
 const DASH_WIDGETS=['members','tickets','flows','moderation','moderation-log','case-details','ticket-queue','activity','distribution'];
@@ -43581,7 +43863,10 @@ async function page(guild,session,view,params,{message='',values=null,trace=null
  }else if(view==='intelligence'){let plans=[],error='';try{plans=await require('./next-intelligence').list(guild,actor);}catch(e){error=e.message;}body=`<section class="card section"><h2>NEXA Intelligence</h2>${error?`<div class="notice warn">${esc(error)}</div>`:''}<p>${t(en,'Ask for an analysis or a configuration proposal. Only an approved plan can change the allowlisted settings; no sanctions, role changes or deletion. Prompts and limited statistics go to the configured AI provider.','Kérj elemzést vagy beállítási javaslatot. Csak jóváhagyott terv módosíthat engedélyezett beállítást; büntetés, rangmódosítás és törlés nincs. A kérés és a korlátozott statisztikák a beállított AI-szolgáltatóhoz kerülnek.')}</p>${form(session,'ai-propose')}<label>${t(en,'Request','Kérés')}<textarea name="prompt" maxlength="3000" required>${esc(values?.get('prompt')||'')}</textarea></label><label>${t(en,'Ticket ID for a conversation summary (optional; sends up to 15 public messages)','Ticket ID beszélgetés-összefoglalóhoz (opcionális; legfeljebb 15 nyilvános ügyüzenetet továbbít)')}<input name="ticketId" inputmode="numeric"></label><label><input name="consent" type="checkbox" value="true" required> ${t(en,'I approve sending this request, limited statistics and any selected ticket messages to the AI provider.','Engedélyezem a kérés, a korlátozott statisztikák és a kiválasztott ticketüzenetek továbbítását az AI-szolgáltatónak.')}</label>${button(t(en,'Generate reviewable plan','Ellenőrizhető terv készítése'))}</form></section>${plans.map(p=>`<section class="card section"><h2>#${p.id} · ${esc(p.status)}</h2><p style="white-space:pre-wrap">${esc(p.explanation)}</p>${json(p.changes)}${p.status==='proposed'&&p.changes.length?form(session,'ai-apply')+`<input type="hidden" name="id" value="${p.id}">`+button(t(en,'Approve these changes','Ezeknek a módosításoknak a jóváhagyása'))+'</form>':''}</section>`).join('')}`;
  }else if(view==='flows'){const rows=await flow.list(guild,actor),id=values?.get('id')||params.get('id'),row=rows.find(r=>String(r.id)===id);let graph={trigger:'manual',start:'end',nodes:[{id:'end',kind:'end'}]};if(row)graph=row.graph;const versions=(await core.query('SELECT v.flow_id,v.revision FROM nexabot_flow_versions v JOIN nexabot_flows f ON f.id=v.flow_id WHERE f.guild_id=$1 ORDER BY v.id DESC LIMIT 200',[guild.id])).rows;if(row&&params.get('version')){const saved=(await core.query('SELECT graph FROM nexabot_flow_versions WHERE flow_id=$1 AND revision=$2',[row.id,Number(params.get('version'))])).rows[0];if(saved)graph=saved.graph;}if(values?.get('graph'))try{graph=JSON.parse(values.get('graph'));}catch{}const runs=(await core.query('SELECT id,flow_id,node_id,status,error,created_at FROM nexabot_flow_runs WHERE guild_id=$1 ORDER BY id DESC LIMIT 30',[guild.id])).rows;body=`<section class="card section"><h2>Flow Studio</h2><a class="btn secondary" href="/workflows">Workflow Marketplace</a><p>${t(en,'Manual or member-join triggers. Messages, safe roles, conditions, waits and audit logs. No arbitrary scripts.','Kézi vagy tagbelépési indítás. Üzenet, biztonságos rang, feltétel, várakozás és auditnapló. Tetszőleges kód nem futtatható.')}</p>${flowEditor(session,en,graph,row)}</section>${trace?'<section class="card section"><h2>Simulation · No Discord writes</h2>'+json(trace)+'</section>':''}<section class="card section"><h2>${t(en,'Saved workflows','Mentett folyamatok')}</h2>${rows.map(r=>`<div class="n5-banner"><a href="?id=${r.id}">#${r.id} · ${esc(r.name)}</a> · r${r.revision} · ${r.enabled?'ON':'OFF'}${form(session,'flow-toggle')}<input type="hidden" name="id" value="${r.id}"><input type="hidden" name="revision" value="${r.revision}"><input type="hidden" name="enabled" value="${!r.enabled}">${button(r.enabled?t(en,'Pause','Szüneteltetés'):t(en,'Enable','Bekapcsolás'))}</form>${r.enabled&&r.graph.trigger==='manual'?form(session,'flow-run')+`<input type="hidden" name="id" value="${r.id}">`+input('subjectId',t(en,'Member ID','Tag ID'))+button(t(en,'Run for this member','Futtatás ennek a tagnak'))+'</form>':''}<details><summary>${t(en,'Copy / export / history','Másolás / export / előzmények')}</summary>${json(r.graph)}<p>${versions.filter(v=>String(v.flow_id)===String(r.id)).map(v=>`<a class="n5-pill" href="?id=${r.id}&version=${v.revision}">r${v.revision}</a>`).join(' ')}</p>${form(session,'flow-copy')}<input type="hidden" name="id" value="${r.id}">${button(t(en,'Create paused copy','Kikapcsolt másolat készítése'))}</form>${form(session,'flow-share')}<input type="hidden" name="id" value="${r.id}"><label><input type="checkbox" name="approve" value="true" required>${t(en,'I approve sharing this entire template, including message text and resource IDs, for public review.','Engedélyezem a teljes sablon, az üzenetszövegek és az erőforrás-ID-k beküldését publikus ellenőrzésre.')}</label>${button(t(en,'Submit to library review','Beküldés a sablonkönyvtárba'))}</form></details></div>`).join('')||'<p>—</p>'}</section><section class="card section"><h2>${t(en,'Execution history','Futásnapló')}</h2><div data-next-runs>${runs.map(r=>`<p>#${r.id} · Flow ${r.flow_id} / ${esc(r.node_id)} · ${esc(r.status)} · ${esc(r.error||'')}</p>`).join('')||'<p>—</p>'}</div></section>`;
  }else if(view==='history'){const rows=await cfg.versions(guild,actor);const id=params.get('id')||values?.get('id');let preview='';if(id){const r=await cfg.version(guild,actor,id),current=config.getGuildConfig(guild.id);preview=`<section class="card section"><h2>Digital Twin · ${t(en,'Configuration preview','Konfiguráció előnézete')}</h2><p>${t(en,'This compares bot configuration only; it does not recreate deleted Discord channels or messages.','Ez a bot konfigurációját hasonlítja össze; törölt Discord-csatornát vagy üzenetet nem hoz vissza.')}</p>${json(cfg.diff(current,r.config))}${form(session,'restore-config')}<input type="hidden" name="id" value="${r.id}"><input type="hidden" name="expected" value="${cfg.hash(current)}"><label><input type="checkbox" required name="approve" value="true">${t(en,'I reviewed the differences. Only the Discord server owner may restore.','Átnéztem a különbségeket. Csak a Discord-szerver tulajdonosa állíthatja vissza.')}</label>${button(t(en,'Restore this configuration','Konfiguráció visszaállítása'))}</form></section>`;}body=preview+`<section class="card section"><h2>Configuration Time Machine</h2><p>${t(en,'Every new configuration save creates a version. Older unrecorded history cannot be reconstructed.','Minden új konfigurációmentés verziót készít. A korábban nem rögzített előzményeket nem lehet visszamenőleg létrehozni.')}</p>${rows.map(r=>`<p><a href="?id=${r.id}">#${r.id} · ${esc(new Date(r.created_at).toISOString())} → ${t(en,'Compare','Összehasonlítás')}</a></p>`).join('')||'<p>—</p>'}<a class="btn secondary" href="${base}/export">${t(en,'Export redacted configuration','Titkok nélküli konfigurációexport')}</a></section>`;
+ }else if(view==='journey'){
+  body=await require('./member-journey').render(guild,session,params);
  }else if(view==='permissions'){let result=null;if(params.get('targetId'))result=await diag.permission(guild,actor,params.get('targetId'),params.get('channelId'));body=`<section class="card section"><h2>Permission Simulator</h2><p>${t(en,'Shows a real member’s current Discord permissions, including channel overwrites. Does not simulate secret data or bypass role hierarchy.','Valódi tag jelenlegi Discord-jogait mutatja a csatornafelülírásokkal együtt. Nem kerül meg ranghierarchiát.')}</p><form method="get">${input('targetId',t(en,'Member ID','Tag ID'),params.get('targetId')||'')}<label>${t(en,'Channel ID (optional)','Csatorna ID (opcionális)')}<input name="channelId" value="${esc(params.get('channelId')||'')}"></label>${button(t(en,'Inspect permissions','Jogosultságok ellenőrzése'))}</form>${result?json(result):''}</section>`;
+  body=`<a class="btn secondary" href="${base}/journey">${t(en,'Try all channels in Server walkthrough','Összes csatorna tesztelése a Szerverpróbában')} →</a>`+body;
   const before=params.getAll('beforeRole'),after=params.getAll('afterRole'),channelId=params.get('virtualChannel')||'';
   const twin=params.get('virtual')==='1'?await require('./next-twin').compare(guild,actor,{before,after,channelId}):null;
   const choices=(selected)=>[...guild.roles.cache.values()].filter(role=>role.id!==guild.id&&!role.managed)
@@ -43628,7 +43913,7 @@ async function page(guild,session,view,params,{message='',values=null,trace=null
  return`<div data-next-base="${base}" data-next-view="${view}" data-next-user="${actor}"><div class="n5-hero"><div><span class="n5-eyebrow">NEXA · ${t(en,'Server tools','Szervereszközök')}</span><h1>${esc(VIEWS.find(r=>r[0]===view)?.[en?1:2]||'NEXA')}</h1><p class="muted">${esc(guild.name)} · ${guild.id}</p></div><div class="n5-tools"><button class="btn secondary" data-n5-search-open type="button">⌘ K · ${t(en,'Search','Keresés')}</button><a class="btn secondary" href="/changelog">${t(en,'Changelog','Frissítések')}</a></div></div><nav class="n5-tabs" aria-label="Next Generation">${VIEWS.filter(([v])=>v!=='genesis'||view==='genesis'||require('./next-genesis').enabled(guild.id)).map(([v,a,b])=>`<a href="${base}/${v}" ${v===view?'aria-current="page"':''}>${t(en,a,b)}</a>`).join('')}</nav>${message?`<div class="notice">${esc(message)}</div>`:''}${body}</div>`;
 }
 async function post(guild,session,view,b){const actor=session.user.id;await core.manager(guild,actor);if(view==='analytics'&&b.get('action')==='monthly-report')return require('./monthly-report').changePreference(guild,actor,b.get('enabled'));if(view==='genesis'||String(b.get('action')).startsWith('genesis-'))return require('./next-genesis-web').post(guild,session,view,b);if(['event-create','event-attendance','application-form','application-review'].includes(b.get('action')))return require('./next-community-web').post(guild,session,b);if(b.get('action')==='slash-save')return require('./next-commands').save(guild,actor,Object.fromEntries(b));if(['appearance-save','appearance-publish'].includes(b.get('action')))return require('./next-appearance').post(guild,session,b);switch(b.get('action')){case'widgets':{const p=await core.prefs(guild.id),hidden=b.getAll('hidden');if(hidden.some(v=>!DASH_WIDGETS.includes(v)))core.fail(400,'Invalid widget.');let order;try{order=JSON.parse(b.get('widgetOrder')||'[]');}catch{core.fail(400,'Invalid dashboard order.');}if(!Array.isArray(order)||order.length!==DASH_WIDGETS.length||new Set(order).size!==DASH_WIDGETS.length||order.some(v=>!DASH_WIDGETS.includes(v)))core.fail(400,'Invalid dashboard order.');return core.savePrefs(guild.id,Number(b.get('revision')),{...p.config,hiddenWidgets:hidden,widgetOrder:order});}case'ai-propose':return require('./next-intelligence').propose(guild,actor,{prompt:b.get('prompt'),requestKey:b.get('requestKey'),consent:b.get('consent')==='true',ticketId:b.get('ticketId')});case'ai-apply':return require('./next-intelligence').apply(guild,actor,b.get('id'));case'save-flow':{let graph;try{graph=JSON.parse(b.get('graph'));}catch{core.fail(400,'Invalid flow JSON.','graph');}if(b.get('simulate')==='true')return{trace:flow.simulate(graph)};return flow.save(guild,actor,{name:b.get('name'),graph,id:b.get('id'),revision:b.get('revision')});}case'flow-toggle':return flow.toggle(guild,actor,b.get('id'),b.get('enabled')==='true',b.get('revision'));case'flow-share':if(b.get('approve')!=='true')core.fail(400,'Review and approve the full template before sharing.');return require('./next-marketplace').submit(guild,actor,b.get('id'));case'flow-copy':{const f=(await flow.list(guild,actor)).find(r=>String(r.id)===b.get('id'));if(!f)core.fail(404,'Flow not found.');return flow.save(guild,actor,{name:f.name.slice(0,90)+' copy',graph:f.graph});}case'flow-run':{const targetFlow=(await flow.list(guild,actor)).find(f=>String(f.id)===b.get('id'));if(!targetFlow?.enabled||targetFlow.graph.trigger!=='manual')core.fail(400,'Select an enabled manual workflow.');await core.member(guild,core.id(b.get('subjectId')));return flow.enqueue(guild,'manual',b.get('subjectId'),'web:'+b.get('requestKey'),b.get('id'));}case'restore-config':if(b.get('approve')!=='true')core.fail(400,'Review and approve the differences first.');return cfg.restore(guild,actor,b.get('id'),b.get('expected'));case'sentinel-review':if(view!=='security')core.fail(400,'Invalid incident route.');return require('./next-sentinel').review(guild,actor,Object.fromEntries(b));case'task-create':return diag.task(guild,actor,Object.fromEntries(b));case'task-status':return diag.task(guild,actor,Object.fromEntries(b));default:core.fail(400,'Unknown operation.');}}
-async function route(client,request,response,url,session,h){const m=url.pathname.match(/^\/dashboard\/guild\/(\d{16,22})\/next(?:\/(hub|intelligence|genesis|flows|diagnostics|history|permissions|security|workspace|applications|events|commandstudio|appearance|analytics|studio|search|export))?$/);if(!m)return false;const guild=client.guilds.cache.get(m[1]),view=m[2]||'hub';let values=null;try{if(!guild)core.fail(404,'Server not found.');await core.manager(guild,session.user.id);if(['security','flows'].includes(view)&&['stream','json'].includes(url.searchParams.get('format'))){const load=async()=>{await core.manager(guild,session.user.id);return view==='security'?{events:await diag.radar(guild,session.user.id)}:{runs:(await core.query('SELECT id,flow_id,node_id,status,error FROM nexabot_flow_runs WHERE guild_id=$1 ORDER BY id DESC LIMIT 30',[guild.id])).rows};};if(url.searchParams.get('format')==='stream')await require('./next-live').open(request,response,session,load);else h.sendJson(response,200,await load());return true;}if(view==='analytics'&&url.searchParams.get('format')==='csv'){const report=await require('./next-analytics').report(guild,session.user.id,url.searchParams);response.writeHead(200,{'Content-Type':'text/csv; charset=utf-8','Content-Disposition':'attachment; filename="nexa-analytics.csv"','Cache-Control':'no-store'});response.end(require('./next-analytics').csv(report));return true;}if(view==='search'){h.sendJson(response,200,await search(guild,session.user.id,url.searchParams.get('q')));return true;}if(view==='export'){const body=JSON.stringify(cfg.redact(config.getGuildConfig(guild.id)),null,2);response.writeHead(200,{'Content-Type':'application/json; charset=utf-8','Content-Disposition':'attachment; filename="nexa-config-'+guild.id+'.json"','Cache-Control':'no-store'});response.end(body);return true;}if(request.method==='POST'){values=await h.readBody(request);if(values.get('csrf')!==session.csrf)core.fail(403,'Session expired / Lejárt munkamenet.');const result=await post(guild,session,view,values);if(result?.trace){h.sendHtml(response,200,h.layout('NEXA Flow Studio',await page(guild,session,view,url.searchParams,{values,trace:result.trace}),session));return true;}h.redirect(response,url.pathname+'?saved=1'+(result?.incidentId?'&incident='+encodeURIComponent(result.incidentId):'')+(result?.warning?'&notice='+encodeURIComponent(result.warning):''),null,303);return true;}if(request.method!=='GET')core.fail(405,'Method not allowed.');h.sendHtml(response,200,h.layout('NEXA Next Generation',await page(guild,session,view,url.searchParams,{message:url.searchParams.has('saved')?(url.searchParams.get('notice')||t(session.language!=='hu','Saved successfully.','Sikeres mentés.')):''}),session));}catch(e){if(!e.status)await require('./telemetry').recordError(e,{guildId:guild?.id,command:'next_web'});const message=e.status?e.message:'Operation unavailable / A művelet nem elérhető.';if(values&&e.status&&![403,404].includes(e.status)){try{h.sendHtml(response,e.status,h.layout('NEXA Next Generation',await page(guild,session,view,url.searchParams,{message,values}),session));return true;}catch{}}h.sendHtml(response,e.status||503,h.errorPage('NEXA Next Generation',message,session));}return true;}
+async function route(client,request,response,url,session,h){const m=url.pathname.match(/^\/dashboard\/guild\/(\d{16,22})\/next(?:\/(hub|intelligence|genesis|flows|diagnostics|history|journey|permissions|security|workspace|applications|events|commandstudio|appearance|analytics|studio|search|export))?$/);if(!m)return false;const guild=client.guilds.cache.get(m[1]),view=m[2]||'hub';let values=null;try{if(!guild)core.fail(404,'Server not found.');await core.manager(guild,session.user.id);if(['security','flows'].includes(view)&&['stream','json'].includes(url.searchParams.get('format'))){const load=async()=>{await core.manager(guild,session.user.id);return view==='security'?{events:await diag.radar(guild,session.user.id)}:{runs:(await core.query('SELECT id,flow_id,node_id,status,error FROM nexabot_flow_runs WHERE guild_id=$1 ORDER BY id DESC LIMIT 30',[guild.id])).rows};};if(url.searchParams.get('format')==='stream')await require('./next-live').open(request,response,session,load);else h.sendJson(response,200,await load());return true;}if(view==='analytics'&&url.searchParams.get('format')==='csv'){const report=await require('./next-analytics').report(guild,session.user.id,url.searchParams);response.writeHead(200,{'Content-Type':'text/csv; charset=utf-8','Content-Disposition':'attachment; filename="nexa-analytics.csv"','Cache-Control':'no-store'});response.end(require('./next-analytics').csv(report));return true;}if(view==='search'){h.sendJson(response,200,await search(guild,session.user.id,url.searchParams.get('q')));return true;}if(view==='export'){const body=JSON.stringify(cfg.redact(config.getGuildConfig(guild.id)),null,2);response.writeHead(200,{'Content-Type':'application/json; charset=utf-8','Content-Disposition':'attachment; filename="nexa-config-'+guild.id+'.json"','Cache-Control':'no-store'});response.end(body);return true;}if(request.method==='POST'){values=await h.readBody(request);if(values.get('csrf')!==session.csrf)core.fail(403,'Session expired / Lejárt munkamenet.');const result=await post(guild,session,view,values);if(result?.trace){h.sendHtml(response,200,h.layout('NEXA Flow Studio',await page(guild,session,view,url.searchParams,{values,trace:result.trace}),session));return true;}h.redirect(response,url.pathname+'?saved=1'+(result?.incidentId?'&incident='+encodeURIComponent(result.incidentId):'')+(result?.warning?'&notice='+encodeURIComponent(result.warning):''),null,303);return true;}if(request.method!=='GET')core.fail(405,'Method not allowed.');h.sendHtml(response,200,h.layout('NEXA Next Generation',await page(guild,session,view,url.searchParams,{message:url.searchParams.has('saved')?(url.searchParams.get('notice')||t(session.language!=='hu','Saved successfully.','Sikeres mentés.')):''}),session));}catch(e){if(!e.status)await require('./telemetry').recordError(e,{guildId:guild?.id,command:'next_web'});const message=e.status?e.message:'Operation unavailable / A művelet nem elérhető.';if(values&&e.status&&![403,404].includes(e.status)){try{h.sendHtml(response,e.status,h.layout('NEXA Next Generation',await page(guild,session,view,url.searchParams,{message,values}),session));return true;}catch{}}h.sendHtml(response,e.status||503,h.errorPage('NEXA Next Generation',message,session));}return true;}
 function navigation(){return '';}
 module.exports={navigation,route,page,post,search};
 

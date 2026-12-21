@@ -311,11 +311,10 @@ async function syncBelvGuildCommand(guild) {
     try { await require('./belv-activity').syncGuildCommands(guild); }
     catch (error) { await require('./telemetry').recordError(error, { module: 'belv_activity_command_sync', guildId: guild.id }).catch(() => null); }
   }
-  const commands = await guild.commands.fetch(), existing = [...commands.values()].find((command) => command.name === 'mdt');
+  const commands = await guild.commands.fetch();
   const rosterCommand = [...commands.values()].find((command) => command.name === 'allomany');
   const disciplineCommand = [...commands.values()].find((command) => command.name === 'belv-rendszer');
   const kioCommand = [...commands.values()].find((command) => command.name === 'belv-kio');
-  if (existing) await existing.delete();
   if (guild.id!==BELV_GUILD_ID) {
     if (rosterCommand) await rosterCommand.delete();
     if (disciplineCommand) await disciplineCommand.delete();

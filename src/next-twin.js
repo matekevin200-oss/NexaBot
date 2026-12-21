@@ -12,18 +12,18 @@ function permissions(guild, roles, channel) {
   return net.remove(selected.map(overwrite => overwrite.deny)).add(selected.map(overwrite => overwrite.allow));
 }
 
+function select(guild, roles, ids) {
+  if (!Array.isArray(ids) || ids.length > 25) core.fail(400, 'Choose at most 25 roles / Legfeljebb 25 rangot válassz.');
+  return [...new Set(ids)].map(id => {
+    const role = roles.get(core.id(id));
+    if (!role || role.managed || role.id === guild.id) core.fail(400, 'Invalid virtual role / Érvénytelen virtuális rang.');
+    return role;
+  });
+}
+
 async function compare(guild, actor, { before, after, channelId }) {
   await core.manager(guild, actor);
   const roles = await guild.roles.fetch();
-  function select(ids) {
-    if (!Array.isArray(ids) || ids.length > 25) core.fail(400, 'Choose at most 25 roles / Legfeljebb 25 rangot válassz.');
-    return [...new Set(ids)].map(id => {
-      const role = roles.get(core.id(id));
-      if (!role || role.managed || role.id === guild.id) core.fail(400, 'Invalid virtual role / Érvénytelen virtuális rang.');
-      return role;
-    });
-  }
-
   let channel = null;
   if (channelId) {
     channel = await guild.channels.fetch(core.id(channelId)).catch(() => null);
@@ -32,8 +32,8 @@ async function compare(guild, actor, { before, after, channelId }) {
     }
   }
 
-  const original = permissions(guild, select(before), channel);
-  const proposed = permissions(guild, select(after), channel);
+  const original = permissions(guild, select(guild, roles, before), channel);
+  const proposed = permissions(guild, select(guild, roles, after), channel);
   const result = { granted: [], removed: [], retained: [] };
   for (const [name, flag] of Object.entries(PermissionFlagsBits)) {
     const hasBefore = original.has(flag, false);
@@ -44,4 +44,4 @@ async function compare(guild, actor, { before, after, channelId }) {
   return result;
 }
 
-module.exports = { compare };
+module.exports = { compare, select, permissions };

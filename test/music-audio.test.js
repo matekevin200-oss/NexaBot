@@ -71,3 +71,34 @@ test('the installed FFmpeg and Discord Opus pipeline process actual waveforms an
   assert.ok(full > 1_000);
   assert.ok(quiet / full > 0.35 && quiet / full < 0.65, 'Half gain substantially lowers decoded audio amplitude.');
 });
+
+test('Pasted YouTube radio URL delivers one WebM stream through FFmpeg and the Discord Opus codec', async t => {
+  const sources = require('../src/music-sources');
+  const { EventEmitter } = require('node:events');
+  const encode = spawnSync(ffmpeg, ['-loglevel','error','-i','pipe:0','-c:a','libopus','-f','webm','pipe:1'],
+    { input:sineWave(),timeout:10000 });
+  assert.equal(encode.status,0,String(encode.stderr));
+  // Simulate only the external service and DNS. Use real binary media and codecs.
+  const calls = [];
+  t.mock.method(require('../src/music-youtube'),'publicAudio',async id=>{
+    calls.push(id);
+    return {title:'Wave',artist:'Test',url:'https://test.googlevideo.com/videoplayback'};
+  });
+  t.mock.method(require('node:dns/promises'),'lookup',async()=>[{address:'1.1.1.1',family:4}]);
+  t.mock.method(require('node:https'),'request',(url,options,callback)=>{
+    const req = new EventEmitter();
+    req.end = () => {
+      const response = Readable.from([encode.stdout]);
+      Object.assign(response,{statusCode:200,headers:{'content-type':'audio/webm'},setTimeout(){}});
+      callback(response);
+    };
+    return req;
+  });
+  const track = await sources.resolve('youtube.com/watch?v=iQlhqBomoXE&list=RDiQlhqBomoXE&start_radio=1',{}, {playback:true});
+  const input = Buffer.concat(await (await sources.open(track)).toArray());
+  assert.deepEqual(calls,['iQlhqBomoXE']);
+  const pcm = spawnSync(ffmpeg,['-loglevel','error','-protocol_whitelist','pipe','-format_whitelist','matroska,webm',
+    '-i','pipe:0','-map','0:a:0','-f','s16le','-ar','48000','-ac','2','pipe:1'], {input,timeout:10000});
+  assert.equal(pcm.status,0,String(pcm.stderr));
+  assert.ok(await rmsAtVolume(pcm.stdout,1)>1000);
+});

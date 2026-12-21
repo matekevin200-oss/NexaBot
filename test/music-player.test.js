@@ -123,7 +123,7 @@ function fixture() {
   sourceModule._compile(readFileSync(filename, 'utf8'), filename);
   const player = sourceModule.exports;
   player.onChange((guildId, snapshot) => events.push({ guildId, snapshot }));
-  return { player, blocked, values, connections, resources, decoders, events, secondGuilds, audio:mocks['./music-sources'] };
+  return { player, catalog:mocks['./music-search'], blocked, values, connections, resources, decoders, events, secondGuilds, audio:mocks['./music-sources'] };
 }
 
 function guildFixture() {
@@ -358,4 +358,33 @@ test('Web audio uses the live room policy and queue without exposing data or ret
   assert.equal(next.historyLength,0);
   const stopped=await player.act(guild,owner.id,'stop');
   assert.equal(stopped.current,null);
+});
+
+test('Radio paste queues one video, with an exact recording fallback if public audio expires', async t => {
+  const { player, audio, catalog } = fixture();
+  const { guild, owner } = guildFixture();
+  t.after(() => player.shutdown());
+  const play = input => player.act(guild, owner.id, 'play', { input });
+  await play('First');
+  const video = { title:'Track', artist:'Author', source:'youtube' };
+  const alternative = { ...video, source:'audius' };
+  let resolved;
+  audio.resolve = async input => { resolved = input; return video; };
+  const open = audio.open;
+  audio.open = async track => {
+    if (track === video) throw Object.assign(new Error('Expired'), {status:422,metadata:video});
+    assert.equal(track, alternative);
+    return open();
+  };
+  catalog.recording = async (server, user, track) => {
+    assert.deepEqual([server,user,track], [guild.id,owner.id,video]);
+    return alternative;
+  };
+  const state = await play('youtube.com/watch?v=iQlhqBomoXE&list=RDiQlhqBomoXE&start_radio=1');
+  assert.equal(resolved, 'https://www.youtube.com/watch?v=iQlhqBomoXE');
+  assert.equal(state.queue.length,1);
+  const next = await player.act(guild,owner.id,'skip');
+  assert.equal(next.status,'playing');
+  assert.equal(next.current.source,'audius');
+  assert.equal(next.queue.length,0);
 });

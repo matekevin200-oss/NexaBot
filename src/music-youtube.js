@@ -1,5 +1,23 @@
 'use strict';
 
+// Also served in the music page script. Keep this parser pure and independent
+// of Node. Never forward a playlist, tracking data or an arbitrary host.
+function youtubeLink(value) {
+  if (typeof value !== 'string' || value.length > 2048) return '';
+  const text = value.trim().replace(/^<([^<>]+)>$/, '$1');
+  if (/[\s\\<>\u0000-\u001f\u007f]/u.test(text) ||
+      !/^(?:https?:\/\/)?(?:(?:(?:www|music|m)\.)?youtube\.com|(?:www\.)?youtube-nocookie\.com|(?:www\.)?youtu\.be)\//i.test(text)) return '';
+  let url;
+  try { url = new URL(/^https?:\/\//i.test(text) ? text : 'https://' + text); } catch { return ''; }
+  const short = /^(?:www\.)?youtu\.be$/.test(url.hostname);
+  const path = url.pathname;
+  let id;
+  if (short) id = path.match(/^\/([\w-]{11})\/?$/)?.[1];
+  else if (/^\/watch\/?$/.test(path) && url.searchParams.getAll('v').length === 1) id = url.searchParams.get('v');
+  else id = path.match(/^\/(?:embed|shorts|live)\/([\w-]{11})\/?$/)?.[1];
+  return /^[\w-]{11}$/.test(id || '') ? 'https://www.youtube.com/watch?v=' + id : '';
+}
+
 // Only public, directly playable audio. Never evaluate remote player code,
 // supply credentials or save a temporary media link to the queue/database.
 async function publicAudio(id) {
@@ -48,4 +66,4 @@ function permitted(url) {
   return url.protocol === 'https:' && !url.port && !url.username && !url.password &&
     url.hostname.endsWith('.googlevideo.com') && url.pathname === '/videoplayback';
 }
-module.exports = { publicAudio, permitted };
+module.exports = { youtubeLink, publicAudio, permitted };

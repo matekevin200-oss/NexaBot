@@ -41,11 +41,19 @@ A **Szintek és jutalmak** oldalon vagy a `/beallitas szintek` paranccsal az eg�
 - A hangcsatornánál az időszak hosszát, az érte járó XP-t, a minimumlétszámot és a némítás szabályát állíthatod.
 - A képernyőmegosztási bónusz a hangcsatornás XP mellé jár. A 0 kikapcsolja a bónuszt.
 
+## Szerverpróba
+
+A szerver tulajdonosa és a **Szerver kezelése** joggal rendelkezők a webes beállításoknál nyithatják meg a **Szerverpróba** nézetet. Állítsd be a belépési és a választás utáni rangokat, majd indítsd el a próbát. Az @everyone mindkét oldalon érvényes. Szűrhetsz a megnyíló és eltűnő csatornákra, a hangszobákra vagy egy hiányzó jogosultság nevére.
+
+A próba jelzi például, ha egy rang választópaneljét csak a rang megszerzése után lehet elolvasni. A mentett paneladatokat és a Discord aktuális jogosultságait használja. A csatornákból nem olvas üzeneteket, rangokat és engedélyeket sem módosít. A kezelő elől rejtett csatornák, privát NEXA-ticketek, egyéni felülírások és időkorlátok kimaradnak.
+
 ## NEXA Music Center
 
 Lépj be egy hangcsatornába. A `/play` parancsnál írd a szám címét vagy az előadó nevét a `query` mezőbe az első találat lejátszásához. A `/zene kereses` és a `/music search` legfeljebb öt lejátszható Audius-találatot mutat. A listából a keresést indító tag három percig választhat.
 
 A `/zene panel` vagy a `/musicpanel` paranccsal helyezd ki a panelt a zenekérések szövegcsatornájába. A hangcsatornában lévő tagok itt közvetlenül is beírhatják a címet, vagy használhatják a **Zenekeresés** gombot. A rövid zenekérések értelmezéséhez a bot a ticketek Gemini-beállításait használja (`GEMINI_API_KEY`, `NEXA_TICKET_GEMINI_MODEL`). A Gemini kiesésekor az eredeti szöveg alapján keres. A webes irányítópult **Zene** menüjében is kereshetsz és vezérelheted a kiválasztott csatornát.
+
+A webes **Zene** kereső üres mezőjébe illessz be egy YouTube-videólinket. A beillesztés automatikusan lejátszást kér, folyamatban lévő zene esetén a szám a várólistára kerül. A `youtube.com/watch?v=…&list=RD…&start_radio=1` formából csak a kiválasztott videó indul. A `https://` előtag elhagyható. A zenepanelen, a `/play`, a `/zene kereses` és a `/music search` parancsnál ugyanez a link működik beküldés után.
 
 A **Cím vagy link** gombbal előadót, számcímet vagy YouTube-linket adhatsz meg. A zenepanel csatornájában egy külön üzenetben küldött YouTube-videólink is lejátszást kér, ha hangcsatornában vagy. Más szövegcsatornákat ez nem érint. A NEXA a szerveren beállított hangforrást használja elsőként. Ennek hiányában a nyilvános videóhoz közvetlenül elérhető hangot próbálja indítani. Egyes videókhoz a YouTube nem ad lejátszható hangot a szerverről. Spotify-linknél a bot a beállított hangforrást és a szám adatait használja.
 

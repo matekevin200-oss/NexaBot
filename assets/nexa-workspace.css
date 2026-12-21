@@ -555,3 +555,44 @@
   .n6-desk .n6-query input{flex-basis:100%}
   .n6-desk .n6-query select{max-width:100%}
 }
+
+/* Read-only member walkthrough. Both role columns stay aligned on phones. */
+.nj{display:grid;gap:22px;margin-top:24px;line-height:1.55;overflow-wrap:anywhere}
+.nj [hidden]{display:none!important}
+.nj .nj-start,.nj .nj-results{padding:clamp(16px,3vw,34px);border:1px solid var(--edge);border-radius:22px;background:var(--card);scroll-margin-top:94px}
+.nj .nj-start{background:linear-gradient(125deg,var(--soft),transparent 58%),var(--card)}
+.nj h2{margin:8px 0;font-size:clamp(21px,2.4vw,30px);letter-spacing:-.03em}
+.nj :is(p,small){color:var(--muted)}
+.nj p{font-size:15px;margin:6px 0 16px}
+.nj small{display:block;font-size:13px;font-weight:450;line-height:1.48}
+.nj summary{padding:12px 0;cursor:pointer;color:var(--mint);font-weight:650}
+.nj a{color:var(--mint);font-weight:600}
+.nj .nj-line{display:grid;grid-template-columns:1.1fr 1fr 1fr;gap:14px;align-items:center;padding:15px 10px;border-bottom:1px solid var(--line);font-size:14px}
+.nj .nj-picker{max-height:304px;overflow:auto;scrollbar-color:var(--edge) transparent;margin:12px 0}
+.nj .nj-picker .nj-line{grid-template-columns:2fr 1fr 1fr;padding-block:0}
+.nj .nj-line label{margin:0;display:grid;place-items:center;cursor:pointer;min-height:46px}
+.nj .nj-line:hover,.nj .nj-line:has(:checked){background:var(--soft)}
+.nj .nj-line.nj-head{background:var(--card2);font-weight:600;color:var(--muted);font-size:13px;position:sticky;top:0;padding-block:12px;z-index:1}
+.nj .nj-picker .nj-head span:not(:first-child){text-align:center}
+.nj .nj-actions{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:18px 0 4px}
+.nj .nj-actions :is(select,input){width:auto;flex:1 1 190px}
+.nj .nj-actions output{font-variant-numeric:tabular-nums;color:var(--mint)}
+.nj .nj-path{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:16px;margin:15px 0;font-weight:650}
+.nj .nj-metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:26px}
+.nj .nj-metrics>div{background:var(--soft);border:1px solid var(--edge);border-radius:14px;padding:14px}
+.nj .nj-metrics strong{font-size:clamp(18px,2.4vw,30px);font-variant-numeric:tabular-nums}
+.nj :is(.nj-path,.nj-metrics) span,.nj [data-nj-channel~=change]>div:first-child small{color:var(--mint)}
+.nj .nj-alert{padding:18px;border:1px solid #ffc16c5c;border-radius:14px;background:#ffb7520a;margin:22px 0;font-size:15px}
+.nj .nj-alert h3{margin:0;color:#ffcd83}
+.nj .nj-alert ul{padding-left:20px;display:grid;gap:10px}
+.nj .nj-state b{color:var(--mint)}
+.nj .nj-state:is([data-state=hidden],[data-state=locked]) b{color:var(--muted)}
+.nj .nj-state:is([data-state=read],[data-state=listen]) b{color:#ffcd83}
+@media(max-width:780px){
+  .nj .nj-metrics{grid-template-columns:1fr 1fr}
+  .nj .nj-line,.nj .nj-picker .nj-line{grid-template-columns:1fr 1fr 1fr;gap:7px;padding-inline:4px;font-size:13px}
+  .nj .nj-line small,.nj .nj-line.nj-head{font-size:12px}
+  .nj .nj-metrics>div{padding:10px}
+  .nj .nj-path{font-size:14px;gap:8px}
+  .nj .nj-actions :is(a,button){width:100%;text-align:center}
+}

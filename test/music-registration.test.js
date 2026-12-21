@@ -33,5 +33,26 @@ test('existing and new music commands fit the production Discord registration pa
   for (const command of buildMusicCommands()) {
     assert.equal(names.filter(name => name === command.name).length, 1, 'Music command has exactly one route: ' + command.name);
   }
-  for (const command of commands) command.toJSON();
+  const { isRetired } = requireApp('./platform-update');
+  for (const command of commands) {
+    const payload = command.toJSON();
+    assert.equal(isRetired({...payload,type:1,applicationId:'nexa'},'nexa'), false, command.name);
+  }
+});
+
+test('Cleanup only deletes retired NEXA slash commands and isolates per-command failures', async () => {
+  const { retireLegacyCommands } = require('../src/platform-update');
+  const removed = [];
+  const cmd = (name,type=1,applicationId='nexa') => ({
+    applicationId,name,type,id:name,async delete(){
+      if (name==='gazdasag') throw new Error('test deletion failure');
+      removed.push(name);
+    }
+  });
+  const commands = {fetch: async()=>[cmd('mdt'),cmd('btk'),cmd('gazdasag'),cmd('penz'),cmd('ccrp'),cmd('nx-penz'),
+    cmd('ticket'),cmd('music'),cmd('zene'),cmd('play'),cmd('settings'),cmd('custom'),cmd('mdt',2),cmd('penz',1,'other')]};
+  const result = await retireLegacyCommands({application:{id:'nexa'},guilds:{cache:[{id:'guild',commands}]}});
+  assert.deepEqual(removed,['mdt','btk','penz','ccrp']);
+  assert.deepEqual(result.failed,['guild']);
+  assert.equal(result.checked,1);
 });
