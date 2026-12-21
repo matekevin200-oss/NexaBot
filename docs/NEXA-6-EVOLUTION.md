@@ -85,6 +85,14 @@ A `/dashboard/guild/{guildId}/next/journey` csak olvas. A szerepkörök ellenőr
 
 A globális parancslista frissítése után a NEXA induláskor végigellenőrzi a saját parancsait. A kivezetett `/mdt`, `/btk`, `/penz`, `/gazdasag` és a korábbi Crown parancsok maradványait egyenként távolítja el. A `/music`, `/zene`, a `/play`, a szerverenként létrehozott `nx-` parancsok és az ismeretlen nevek megmaradnak. A `NEXA slash cleanup` naplósorban az ellenőrzött listák, törlések és hibák száma látható. Az egyedi szerverparancsokat a kiadás nem írja felül. A korábbi verzióra visszaállás nem hoz létre kivezetett parancsokat.
 
+## Közvetlen videóhang és böngészőlap megosztása
+
+A videó lejátszásakor a NEXA legfeljebb két, az adott nyilvános videóhoz kapott közvetlen forrást próbál ki. A hozzáférési korlátok érvényben maradnak. A `NEXA MUSIC public source unavailable` naplósor a hiba típusát jelzi, a megosztott linket és a felhasználó adatait nem tartalmazza.
+
+Az opcionális laphanghoz a webes Zene oldal HTTPS-en és az azonos eredetű `/dashboard/guild/{guildId}/music/live` útvonal WSS-en szükséges. A `ws` csomag már közvetlen függőség. A Render ugyanazon a porton szolgálja ki a két protokollt. Új környezeti változó, adatbázistábla vagy külön háttérfolyamat nem szükséges. A belépett felhasználó CSRF-védett kéréssel igényelhet egyszer használható, 30 másodpercig érvényes kulcsot. A lap kiválasztása nélkül a böngésző nem küld hangot. A bot csak üres lejátszóval és az indító saját csatornájában kezdi meg az átvitelt. Visszaállításkor az előző telepítés újraindítása megszakítja az élő kapcsolatokat.
+
+A helyi próba szimulált lapválasztóval, valódi Chromium MediaRecorderrel, WebSocket-kapcsolattal és FFmpeggel fut. A nyilvános videóformátum tesztje generált MP4-hangmintát használ. Az adott YouTube-videó szolgáltatói elérhetősége, a valódi engedélyablak és a Discordon hallható eredmény külön ellenőrzést igényel.
+
 ## Kézi migráció külön teljes mentéssel
 
 1. Először elkülönített PostgreSQL-adatbázist, külön Discord-botot és tesztszervert használj. A meglévő NEXA alapsémának már rendelkezésre kell állnia. A fejlesztői ágon futtasd az `npm ci`, `npm test` és `node --check index.js` parancsokat. Legalább Node 22 szükséges.

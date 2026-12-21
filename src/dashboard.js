@@ -6070,6 +6070,13 @@ async function handleRequest(client, request, response, healthProvider = null, o
       if (form.get('csrf') !== session.csrf) {
         return respondError(403, en ? 'Refresh this page and try again.' : 'Frissítsd az oldalt, majd próbáld újra.');
       }
+      if (form.get('action')==='share-tab' && session.csrf && json) {
+        const channelId = member.voice?.channelId;
+        if (!channelId || (form.get('channelId') && form.get('channelId') !== channelId)) {
+          return respondError(403,en?'Join the selected voice channel first.':'Lépj be a kiválasztott hangcsatornába.');
+        }
+        return sendJson(response,200,require('./music-live').issue(session, guild, channelId));
+      }
       const result = await music.mutate(guild, session.user.id, form);
       if (json) return sendJson(response, 200, result);
       return redirect(response, url.pathname, null, 303);
@@ -6194,6 +6201,7 @@ function startDashboardServer(client, port, options = {}) {
       else response.end();
     });
   });
+  require('./music-live').install(server,client,{sessionFor,rateAllowed});
   server.requestTimeout = 15_000;
   server.headersTimeout = 20_000;
   server.keepAliveTimeout = 5_000;

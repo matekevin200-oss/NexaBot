@@ -57,7 +57,13 @@ A webes **Zene** kereső üres mezőjébe illessz be egy YouTube-videólinket. A
 
 A **Cím vagy link** gombbal előadót, számcímet vagy YouTube-linket adhatsz meg. A zenepanel csatornájában egy külön üzenetben küldött YouTube-videólink is lejátszást kér, ha hangcsatornában vagy. Más szövegcsatornákat ez nem érint. A NEXA a szerveren beállított hangforrást használja elsőként. Ennek hiányában a nyilvános videóhoz közvetlenül elérhető hangot próbálja indítani. Egyes videókhoz a YouTube nem ad lejátszható hangot a szerverről. Spotify-linknél a bot a beállított hangforrást és a szám adatait használja.
 
+Ha nincs elérhető külön hangsáv, a NEXA az adott nyilvános videó közvetlenül elérhető, hangot is tartalmazó MP4 vagy WebM változatát is ellenőrzi. Csak a hang jut el a Discordra.
+
 Ha csak a cím és az előadó érhető el, a NEXA az Audiuson is keres. Azonos előadó és teljes cím esetén elindíthatja a találatot. Más verziók közül te választhatsz. A közvetlen HTTPS hangfájlok tartományát a **Zene** menüben vagy a `NEXA_MUSIC_ALLOWED_HOSTS` változóban lehet engedélyezni. A **Zene → Jogosultságok és hangforrások** részben egy YouTube- vagy Spotify-linkhez saját engedélyezett hangforrást is rendelhetsz.
+
+**Böngészőlap hangja** – Ha a videóhoz nincs elérhető hangforrás, a webes Zene oldalon külön, saját engedéllyel megoszthatod egy másik lap hangját. Ehhez asztali Chrome vagy Edge, webes zenei hozzáférés, üres lejátszó és beszédjog kell a saját hangcsatornádban. Nyisd meg az engedéllyel megosztható forrást egy másik lapon. A NEXA oldalán kattints a **Lap kiválasztása és megosztás** gombra, majd a lapválasztóban kapcsold be a laphangot. Ha a böngésző vagy a forrás tiltja a hangmegosztást, válassz másik engedélyezett forrást.
+
+A NEXA csak a lap hangját kapja meg. A megosztás leállításakor, a hangcsatorna elhagyásakor vagy legkésőbb 30 perc elteltével véget ér az átvitel. Az élő adás nem kerül az előzményekbe és nem ismétlődik. A megosztás vezérlőgombja nem indítja újra az éppen szóló zenét.
 
 **Saját hangfájl** megosztásához használd a Discord-panel **Hangfájl** gombját (legfeljebb 25 MB, a Discord saját korlátján belül), vagy a webes **Zene** oldalon húzd a fájlt a feltöltőre, és kattints a **Fájl lejátszása** gombra (legfeljebb 12 MB). Ha már szól zene, a következő szám a várólistára kerül. Egy feltöltésből legfeljebb 30 perc szól. A fájl neve megjelenhet a panelen, és a hangot a csatornában mindenki hallja. Csak megosztható fájlt válassz.
 

@@ -53,6 +53,100 @@ for (const root of document.querySelectorAll('[data-music-root]')) {
       upload.reportValidity();
     });
   }
+  const share = find('share'), start = find('broadcast'), stop = find('end'), liveStatus=find('live');
+  const original = find('original');
+  function suggestTab(url) {
+    if (!share || !url) return;
+    original.href=url;
+    original.hidden=false;
+    if (!stage?.open) share.scrollIntoView({block:'nearest'});
+  }
+  if (share) {
+    const linked=location.hash.match(/^#share=([\w-]{11})$/);
+    if (linked) suggestTab(youtubeLink('youtu.be/'+linked[1]));
+    const mime='audio/webm;codecs=opus';
+    if (!navigator.mediaDevices?.getDisplayMedia || !window.MediaRecorder?.isTypeSupported(mime)) {
+      start.disabled=true;
+      liveStatus.textContent=labels.liveUnsupported;
+    }
+    let current=null;
+    const finish=(job,message)=>{
+      if (!job || job!==current) return;
+      current=null;
+      clearTimeout(job.timeout);
+      if (job.recorder?.state==='recording') job.recorder.stop();
+      job.capture?.getTracks().forEach(track=>track.stop());
+      job.socket?.close();
+      share.removeAttribute('data-active');
+      start.hidden=false;
+      stop.hidden=true;
+      liveStatus.textContent=message;
+      schedule(300);
+    };
+    stop.addEventListener('click',()=>finish(current,labels.liveOff));
+    window.addEventListener('pagehide',()=>finish(current,labels.liveOff));
+    start.addEventListener('click',async()=>{
+      if (current || locked) return;
+      const job=current={};
+      const selected=room?.value||'';
+      start.hidden=true;
+      stop.hidden=false;
+      liveStatus.textContent=labels.liveTab;
+      try {
+        // Only this explicit button can open the browser's native picker.
+        // Screen/window sources are refused, the video track is never sent.
+        const capture=await navigator.mediaDevices.getDisplayMedia({
+          video:{displaySurface:'browser'},audio:{suppressLocalAudioPlayback:true},
+          selfBrowserSurface:'exclude',surfaceSwitching:'exclude',systemAudio:'exclude',monitorTypeSurfaces:'exclude'
+        });
+        if (job!==current) { capture.getTracks().forEach(track=>track.stop()); return; }
+        job.capture=capture;
+        const tab=capture.getVideoTracks()[0]?.getSettings().displaySurface;
+        capture.getVideoTracks().forEach(track=>track.stop());
+        const sound=capture.getAudioTracks()[0];
+        if (tab!=='browser' || sound?.readyState!=='live') return finish(job,labels.liveTab);
+        sound.addEventListener('ended',()=>finish(job,labels.liveOff),{once:true});
+        liveStatus.textContent=labels.liveJoining;
+        job.timeout=setTimeout(()=>finish(job,labels.liveError),30000);
+        const response=await fetch(endpoint,{method:'POST',credentials:'same-origin',redirect:'error',
+          headers:{Accept:'application/json'},body:new URLSearchParams({csrf:search.form.elements.csrf.value,action:'share-tab',channelId:selected})});
+        const grant=await response.json();
+        if (current!==job) return;
+        if (!response.ok || !grant.key) return finish(job,grant.error || labels.liveError);
+        const url=new URL(endpoint+'/live',location.origin);
+        url.protocol=location.protocol==='https:'?'wss:':'ws:';
+        const ws=job.socket=new WebSocket(url);
+        ws.onopen=()=>{if(current===job)ws.send(grant.key);};
+        ws.onclose=event=>finish(job,event.code===4409?labels.liveBusy:event.code===1000?labels.liveOff:labels.liveError);
+        ws.onerror=()=>finish(job,labels.liveError);
+        ws.onmessage=event=>{
+          if (current!==job) return;
+          if (event.data==='audible') {
+            liveStatus.textContent=labels.liveOn;
+            return;
+          }
+          if (event.data!=='ready' || job.recorder) return;
+          clearTimeout(job.timeout);
+          try {
+            const recorder=job.recorder=new MediaRecorder(new MediaStream([sound]),{mimeType:mime,audioBitsPerSecond:96000});
+            recorder.ondataavailable=({data})=>{
+              if (job!==current || !data.size) return;
+              if (ws.readyState!==WebSocket.OPEN || ws.bufferedAmount>128*1024 || data.size>64*1024) return finish(job,labels.liveError);
+              ws.send(data);
+            };
+            recorder.onerror=()=>finish(job,labels.liveError);
+            recorder.onstop=()=>finish(job,labels.liveOff);
+            recorder.start(300);
+            share.setAttribute('data-active','');
+            liveStatus.textContent=labels.liveWaiting;
+            schedule(1200);
+          } catch { finish(job,labels.liveError); }
+        };
+      } catch(error) {
+        finish(job,error.name==='NotAllowedError'?labels.liveTab:labels.liveError);
+      }
+    });
+  }
   let locked = false;
   let revision = 0;
   let timer = null;
@@ -305,6 +399,7 @@ for (const root of document.querySelectorAll('[data-music-root]')) {
       });
       if (response.redirected || response.status === 401) throw new Error(labels.forbidden);
       const result = await response.json();
+      if (action==='play' && (response.status===422 || result?.results)) suggestTab(youtubeLink(data.get('input')));
       if (!response.ok || result?.ok === false || !result?.player) throw new Error(errorMessage(result));
       apply(result.player, { editedVolume: action === 'volume', editedLoop: action === 'loop' });
       if (result.results) showResults(result.results);

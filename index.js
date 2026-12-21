@@ -17941,6 +17941,13 @@ async function handleRequest(client, request, response, healthProvider = null, o
       if (form.get('csrf') !== session.csrf) {
         return respondError(403, en ? 'Refresh this page and try again.' : 'Frissítsd az oldalt, majd próbáld újra.');
       }
+      if (form.get('action')==='share-tab' && session.csrf && json) {
+        const channelId = member.voice?.channelId;
+        if (!channelId || (form.get('channelId') && form.get('channelId') !== channelId)) {
+          return respondError(403,en?'Join the selected voice channel first.':'Lépj be a kiválasztott hangcsatornába.');
+        }
+        return sendJson(response,200,require('./music-live').issue(session, guild, channelId));
+      }
       const result = await music.mutate(guild, session.user.id, form);
       if (json) return sendJson(response, 200, result);
       return redirect(response, url.pathname, null, 303);
@@ -18065,6 +18072,7 @@ function startDashboardServer(client, port, options = {}) {
       else response.end();
     });
   });
+  require('./music-live').install(server,client,{sessionFor,rateAllowed});
   server.requestTimeout = 15_000;
   server.headersTimeout = 20_000;
   server.keepAliveTimeout = 5_000;
@@ -30366,10 +30374,45 @@ function youtubeLink(value) {
   return /^[\w-]{11}$/.test(id || '') ? 'https://www.youtube.com/watch?v=' + id : '';
 }
 
-// Only public, directly playable audio. Never evaluate remote player code,
-// supply credentials or save a temporary media link to the queue/database.
+// Only formats already returned with a public HTTPS URL. No player code,
+// credentials, paid content, signature processing or protected formats.
+function directFormats(streaming) {
+  function allowed(f) {
+    if (!f?.url || f.cipher || f.signature_cipher || f.drm_families?.length ||
+        f.drm_track_type || f.fair_play_key_uri || f.is_type_otf ||
+        (f.audio_track && !f.audio_track.audio_is_default)) return false;
+    try { return permitted(new URL(f.url)); } catch { return false; }
+  }
+  const audio = (streaming?.adaptive_formats || []).filter(f => allowed(f) &&
+    !f.has_video && /^audio\/(?:webm|mp4)(?:;|$)/i.test(f.mime_type));
+  // Some videos only have a combined stream. Prefer the lowest bandwidth
+  // rendition with a real audio track. FFmpeg maps only the audio to Discord.
+  const combined = (streaming?.formats || []).filter(f => allowed(f) &&
+    (f.has_audio || /\b(?:mp4a|opus|vorbis)\b/i.test(f.mime_type)) &&
+    /^video\/(?:mp4|webm)(?:;|$)/i.test(f.mime_type) && f.height <= 480 &&
+    (!f.bitrate || f.bitrate <= 2_000_000));
+  audio.sort((a,b)=>b.bitrate-a.bitrate);
+  combined.sort((a,b)=>a.bitrate-b.bitrate);
+  const primary = audio[0] || combined[0];
+  if (!primary) return null;
+  const alternate = audio.length ? combined[0] || audio.find(f=>f.url!==primary.url) : null;
+  return { url:primary.url, alternate:alternate?.url, durationMs:primary.approx_duration_ms };
+}
+
+// Keep diagnostics useful without logging a user's query, video ID, or
+// temporary media addresses. Rate-limit recurring errors by fixed category.
+const logged = new Map();
+function unavailable(reason) {
+  if ((logged.get(reason) || 0) <= Date.now()) {
+    logged.set(reason,Date.now()+60_000);
+    console.warn('NEXA MUSIC public source unavailable · '+reason);
+  }
+  return null;
+}
+
 async function publicAudio(id) {
   if (!/^[\w-]{11}$/.test(id)) return null;
+  let stage = 'player-request';
   try {
     const { Innertube } = await import('youtubei.js');
     const signal = AbortSignal.timeout(6000);
@@ -30380,6 +30423,7 @@ async function publicAudio(id) {
         if (url.origin !== 'https://www.youtube.com' || url.pathname !== '/youtubei/v1/player') throw Error('Unsupported request');
         const response = await fetch(target, { ...options, redirect: 'error', signal });
         if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) {
+          stage = 'player-http-'+Number(response.status);
           await response.body?.cancel();
           throw Error('Player unavailable');
         }
@@ -30394,19 +30438,14 @@ async function publicAudio(id) {
     });
     const data = await api.getBasicInfo(id, { client: 'ANDROID' });
     const video = data.basic_info;
-    if (video.id !== id || data.playability_status?.status !== 'OK' || video.is_private || video.is_live ||
-        video.is_upcoming || video.is_unlisted || video.has_ypc_metadata) return null;
-    const formats = (data.streaming_data?.adaptive_formats || []).filter(f =>
-      f.url && !f.cipher && !f.signature_cipher && !f.drm_families?.length && !f.drm_track_type &&
-      !f.fair_play_key_uri && f.has_audio && !f.has_video && !f.is_type_otf &&
-      (!f.audio_track || f.audio_track.audio_is_default) &&
-      /^audio\/(?:webm|mp4)(?:;|$)/i.test(f.mime_type) && permitted(new URL(f.url)));
-    const best = formats.sort((a,b) => b.bitrate - a.bitrate)[0];
-    if (!best) return null;
-    return { url: best.url, title: video.title, artist: video.author, durationMs: best.approx_duration_ms };
+    if (data.playability_status?.status !== 'OK') return unavailable('player-restricted');
+    if (!video || video.id !== id || video.is_private || video.is_live ||
+        video.is_upcoming || video.is_unlisted || video.has_ypc_metadata) return unavailable('not-public-vod');
+    const format = directFormats(data.streaming_data);
+    if (!format) return unavailable('no-direct-format');
+    return { ...format, title:video.title, artist:video.author };
   } catch {
-    // Includes geographic restrictions, login requirements and timeouts.
-    return null;
+    return unavailable(stage);
   }
 }
 
@@ -30414,7 +30453,7 @@ function permitted(url) {
   return url.protocol === 'https:' && !url.port && !url.username && !url.password &&
     url.hostname.endsWith('.googlevideo.com') && url.pathname === '/videoplayback';
 }
-module.exports = { youtubeLink, publicAudio, permitted };
+module.exports = { youtubeLink, publicAudio, permitted, unavailable };
 
 },
 "src/music-sources.js": function(module, exports, require) {
@@ -30760,13 +30799,14 @@ function upload(file) {
   return track;
 }
 
-function missingAudio(label, metadata) {
+function missingAudio(label, metadata, videoId) {
   const name = [metadata.title, metadata.artist].map(providerMessageLabel).filter(Boolean).join(' · ');
   const suffix = name ? '\n' + name : '';
   const error = new MusicSourceError(422,
     label + ' did not provide playable audio. Try an audio file on the music panel or a server-approved audio link.' + suffix,
     'A ' + label + ' nem adott lejátszható hangot. Próbálj hangfájlt a zenepanelen vagy a szerveren engedélyezett hanglinket.' + suffix);
   error.metadata = metadata;
+  if (label === 'YouTube' && /^[\w-]{11}$/.test(videoId || '')) error.videoId = videoId;
   return error;
 }
 
@@ -30788,14 +30828,14 @@ async function resolve(input, settings = {}, { playback = false } = {}) {
           durationMs: Number.isFinite(media.durationMs) && media.durationMs > 0 ? media.durationMs : null,
           [youtubeVideo]: reference.id
         };
-        pendingMedia.set(track, { url: media.url, until: Date.now() + 60_000 });
+        pendingMedia.set(track, { url: media.url, alternate:media.alternate, until: Date.now() + 60_000 });
         return track;
       }
     }
     const details = await providerMetadata(reference).catch(() => null);
     metadata = { title: details?.title || label + ' · ' + reference.id, artist: details?.artist || null,
       artworkUrl: details?.artworkUrl || null, durationMs: details?.durationMs ?? null };
-    if (!mapping) throw missingAudio(label, metadata);
+    if (!mapping) throw missingAudio(label, metadata, reference.id);
     audio = safeUrl(mapping);
   }
   if (YOUTUBE_HOSTS.has(audio.hostname) || SPOTIFY_HOSTS.has(audio.hostname) || !hosts.has(audio.hostname)) throw forbiddenHost();
@@ -30819,12 +30859,21 @@ async function open(track, settings) {
     const cached = pendingMedia.get(track);
     pendingMedia.delete(track);
     const media = cached?.until > Date.now() ? cached : await youtube.publicAudio(video);
-    if (!media) throw missingAudio('YouTube', track);
-    // Signed public media URLs may exceed the user input limit. Only the
-    // provider's own playback endpoint gets the larger internal allowance.
-    try { target = safeUrl(media.url, 8192); }
-    catch { throw missingAudio('YouTube', track); }
-    approved = youtube.permitted;
+    const started = Date.now();
+    for (const address of new Set([media?.url,media?.alternate])) {
+      if (!address || Date.now()-started > 6000) break;
+      try {
+        const { response } = await openResponse(safeUrl(address,8192), youtube.permitted,
+          { Accept:'audio/*, video/mp4, video/webm' });
+        const type = String(response.headers['content-type']||'').split(';')[0].trim();
+        if (/^(?:audio|video)\/(?:mp4|webm)$/i.test(type)) return monitor(response);
+        response.destroy();
+      } catch {
+        // Try only the second format supplied for this same video.
+      }
+    }
+    if (media) youtube.unavailable('media-open');
+    throw missingAudio('YouTube', track, video);
   } else if (attachment) {
     target = attachment;
     approved = url => url.href === attachment.href;
@@ -30840,17 +30889,19 @@ async function open(track, settings) {
   try {
     ({response,url} = await openResponse(target, approved, { Accept: 'audio/*, application/ogg, application/octet-stream' }));
   } catch (error) {
-    if (video) throw missingAudio('YouTube', track);
     if (attachment) throw new MusicSourceError(422,'The Discord file expired or is unavailable. Send it again.',
       'A Discord-fájl lejárt vagy nem érhető el. Töltsd fel újra.');
     throw error;
   }
   if (!validAudioType(response.headers['content-type'], url)) {
     response.destroy();
-    if (video) throw missingAudio('YouTube', track);
     throw new MusicSourceError(415, 'Use a direct, approved audio file or radio stream. HTML and playlists cannot be played.',
       'Közvetlen, engedélyezett hangfájlt vagy rádióstreamet adj meg. A weboldal és a lejátszási lista nem játszható le.');
   }
+  return monitor(response);
+}
+
+function monitor(response) {
   response.setTimeout(STREAM_IDLE_MS, () => response.destroy(timedOut()));
   response.on('pause', () => response.setTimeout(0));
   response.on('resume', () => response.setTimeout(STREAM_IDLE_MS));
@@ -31116,6 +31167,7 @@ const companion = require('./music-companion');
 
 // Only used to rate-limit a second source when a queued public stream expires.
 const youtubeRequesters = new WeakMap();
+const liveInputs = new WeakMap();
 
 const SCHEMA = `
   CREATE TABLE IF NOT EXISTS nexabot_music_settings (
@@ -31552,10 +31604,11 @@ function decodedMetadata(header) {
   return { ...tags, durationMs };
 }
 
-function openDecoder(input, onFailure, onMetadata, isFile) {
+function openDecoder(input, onFailure, onMetadata, isFile, live) {
   const args = [
     '-nostdin', '-hide_banner', '-nostats', '-loglevel', 'info',
-    '-probesize', '2000000', '-analyzeduration', '5000000', '-threads', '1',
+    '-probesize', live ? '32768' : '2000000', '-analyzeduration', live ? '150000' : '5000000', '-threads', '1',
+    ...(live ? ['-f','webm'] : []),
     '-protocol_whitelist', 'pipe', '-format_whitelist', 'mp3,ogg,wav,flac,aac,matroska,webm,mov,mp4,m4a,3gp,3g2,mj2',
     '-i', 'pipe:0', '-map', '0:a:0', '-vn', '-sn', '-dn',
     ...(isFile ? ['-t','1800'] : []),
@@ -31572,6 +31625,19 @@ function openDecoder(input, onFailure, onMetadata, isFile) {
   const timer = setTimeout(fail, DECODE_TIMEOUT);
   timer.unref?.();
   child.stdout.once('data', () => clearTimeout(timer));
+  if (live) {
+    // Recorder frames also arrive for muted tabs. Acknowledge actual PCM once,
+    // with no retained samples, rather than reporting sound on socket open.
+    const detect = chunk => {
+      for (let i=0;i+1<chunk.length;i+=8) {
+        if (Math.abs(chunk.readInt16LE(i)) < 40 && (i+3>=chunk.length || Math.abs(chunk.readInt16LE(i+2)) < 40)) continue;
+        child.stdout.off('data',detect);
+        input.emit('audible');
+        return;
+      }
+    };
+    child.stdout.on('data',detect);
+  }
   child.stdout.on('error', fail);
   let header = '';
   let headerDone = false;
@@ -31633,7 +31699,8 @@ async function startTrack(state, track) {
   };
   try {
     const opened=Date.now();
-    try { stream = await sources.open(track,state.settings); }
+    const live = liveInputs.has(track);
+    try { stream = live ? liveInputs.get(track).stream : await sources.open(track,state.settings); }
     catch (error) {
       if (shuttingDown) throw error;
       if (error.status === 422 && youtubeRequesters.has(track) && alternativeQuery(error)) {
@@ -31658,7 +31725,10 @@ async function startTrack(state, track) {
         if (metadata.artist && !track.artist) track.artist = metadata.artist;
       }
       changed(state);
-    }, track.source==='local' || track.source==='upload');
+    }, track.source==='local' || track.source==='upload', live);
+    if (live) stream.once('close', () => event(state, () => {
+      if (state.current === track) return advance(state,'skip');
+    }));
     resource = voice.createAudioResource(decoder.output, { inputType: voice.StreamType.Raw, inlineVolume: true });
     resource.volume.setVolume(state.settings.volume / 100);
     state.resource = resource;
@@ -31674,7 +31744,7 @@ async function startTrack(state, track) {
 }
 
 function remember(state, track) {
-  if (!track || track.source==='local' || track.source==='upload') return;
+  if (!track || liveInputs.has(track) || track.source==='local' || track.source==='upload') return;
   state.history.push(track);
   if (state.history.length > MAX_HISTORY) state.history.shift();
 }
@@ -31703,8 +31773,8 @@ async function advance(state, reason) {
   haltTrack(state);
   if (reason !== 'failure') {
     remember(state, previous);
-    if (previous && reason === 'natural' && state.loop === 'track') state.queue.unshift(previous);
-    if (previous && reason === 'natural' && state.loop === 'queue' && state.queue.length < MAX_QUEUE) state.queue.push(previous);
+    if (previous && !liveInputs.has(previous) && reason === 'natural' && state.loop === 'track') state.queue.unshift(previous);
+    if (previous && !liveInputs.has(previous) && reason === 'natural' && state.loop === 'queue' && state.queue.length < MAX_QUEUE) state.queue.push(previous);
   }
   try {
     if (state.connection?.state.status === voice.VoiceConnectionStatus.Ready) await playQueued(state);
@@ -31856,7 +31926,18 @@ async function addTrack(state, member, input) {
     throw failure(503, 'The music service is at capacity. Try again shortly.', 'A zenelejátszó megtelt. Próbáld újra rövidesen.');
   }
   let track = input.track;
-  if (input.audio) track = sources.localAudio(input.audio);
+  if (input.live) {
+    if (state.current || state.queue.length) {
+      throw failure(409, 'Wait for the player to become idle.', 'Várd meg, amíg a lejátszó szabaddá válik.');
+    }
+    if (actorVoice(state.guild,member) !== room.id || member.voice?.serverMute || member.voice?.suppress ||
+        !room.permissionsFor(member)?.has(PermissionFlagsBits.Speak)) {
+      throw failure(403,'Join a voice channel where you can speak.','Olyan hangcsatornába lépj, ahol beszélhetsz.');
+    }
+    if (input.live.destroyed) throw connectionError();
+    track = { title:'NEXA Live', source:'tab', durationMs:null };
+    liveInputs.set(track,{stream:input.live,actor:member.id});
+  } else if (input.audio) track = sources.localAudio(input.audio);
   else if (input.file) track = sources.upload(input.file);
   if (!track) {
     try { track = await sources.resolve(input.input, state.settings, { playback: true }); }
@@ -31869,6 +31950,10 @@ async function addTrack(state, member, input) {
   if (track.source === 'youtube' && !track.url) youtubeRequesters.set(track, member.id);
   state.manualLeave = false;
   await connect(state, room);
+  if (input.live && (input.live.destroyed || actorVoice(state.guild,member) !== room.id)) {
+    scheduleIdle(state);
+    throw connectionError();
+  }
   if (track.source==='local') {
     // All reservations happen synchronously after joining, across both players.
     let bytes = sources.localSize(track);
@@ -31911,6 +31996,9 @@ function shuffle(items) {
 
 async function runControl(state, action, input, config) {
   const { guild, player } = state;
+  if (liveInputs.has(state.current) && ['pause','resume','toggle','previous'].includes(action)) {
+    throw failure(409,'Pause in the shared tab or stop sharing.','A megosztott lapon szüneteltess, vagy állítsd le a megosztást.');
+  }
   switch (action) {
     case 'pause':
       trackRequired(state);
@@ -32107,7 +32195,7 @@ async function act(guild, actorId, action, input = {}) {
       }
       if (action === 'settings') await editSettings(state, member, input);
       else if (action === '247') await configureAlwaysOn(state, member, input);
-      else if (action === 'play') await addTrack(state, member, { channelId, track: selection?.track, input: input.input, file: input.file, audio: input.audio });
+      else if (action === 'play') await addTrack(state, member, { channelId, track: selection?.track, input: input.input, file: input.file, audio: input.audio, live: input.live });
       else if (action === 'join') {
         const room = await playbackRoom(state, member, input.channelId);
         state.manualLeave = false;
@@ -32145,6 +32233,8 @@ function handleVoiceState(before, after) {
 }
 
 function handleRoomChange(state, before, after) {
+  const live = liveInputs.get(state.current);
+  if (live && after.id === live.actor && after.channelId !== state.voiceChannelId) live.stream.destroy();
   if (after.id === state.voiceBotId && before.channelId === state.voiceChannelId && after.channelId !== state.voiceChannelId && state.connection) {
     const connection = state.connection;
     event(state, () => loseConnection(state, connection));
@@ -32228,6 +32318,12 @@ const STATES = new Set(['idle', 'connecting', 'playing', 'paused', 'error', 'pri
 const LOOP_MODES = new Set(['off', 'track', 'queue']);
 
 const STYLE = `<style>
+.nexa-music .music-share{display:grid;gap:12px;padding:17px;border-radius:14px;border:1px solid var(--music-border);background:var(--soft,#172744);scroll-margin-top:100px}
+.nexa-music .music-share[data-active]{border-color:#5ed6c4}
+.nexa-music .music-share :is(p,output){font-size:.92rem;line-height:1.55}
+.nexa-music .music-share a{color:var(--mint,#88cdff);font-weight:600}
+.nexa-music .music-share [hidden]{display:none!important}
+.nexa-music .music-share output:empty{display:none}
 .nexa-music{--music-ink:#eff3ff;--music-muted:#b1bfdf;--music-border:#344265;--music-panel:#151d32;--music-accent:#a8acff;display:grid;gap:14px;min-width:0;color:var(--music-ink)}
 .nexa-music :is(h1,h2,h3,p,ol,dl,dd){margin:0;min-width:0;overflow-wrap:anywhere}
 .nexa-music .music-card,.nexa-music .music-hero{border:1px solid var(--music-border);border-radius:16px;padding:clamp(14px,3vw,25px);min-width:0;background:var(--music-panel);display:grid;align-content:start;gap:13px}
@@ -32522,6 +32618,14 @@ async function render(guild, session, { readOnly = false } = {}) {
     states, empty: t('Nincs aktív zeneszám', 'Nothing playing'), emptyQueue: t('A várólista üres.', 'The queue is empty.'),
     results: t('Audius · Válassz számot a lejátszáshoz', 'Audius · Pick a track to play'),
     alternatives: t('A link hangja nem érhető el. Válassz az Audius találatai közül.', 'Audio from this link is unavailable. Choose an Audius result.'),
+    liveUnsupported:t('Használj asztali Chrome-ot vagy Edge-et a laphanghoz.','Use desktop Chrome or Edge to share tab audio.'),
+    liveTab:t('Egy böngészőlapot válassz, és engedélyezd a lap hangját.','Select a browser tab and enable tab audio.'),
+    liveJoining:t('Csatlakozás a saját hangcsatornádhoz…','Connecting to your voice channel…'),
+    liveBusy:t('Már szól valami. Várd meg a végét vagy állítsd le a lejátszást.','The player is busy. Wait for the track to finish or stop playback.'),
+    liveWaiting:t('A megosztás aktív, még nem érkezett hang. Indítsd el a zenét a kiválasztott lapon és ellenőrizd a némítást.','Sharing is active, waiting for sound. Start playback in the selected tab and check that it is unmuted.'),
+    liveOn:t('A NEXA hangot kap a kiválasztott lapról. A zenét azon a lapon vezéreld.','NEXA is receiving audio from the selected tab. Control playback in that tab.'),
+    liveOff:t('A hangmegosztás véget ért.','Audio sharing ended.'),
+    liveError:t('Nem sikerült a hangátvitel. Ellenőrizd a hangcsatornát, a DJ-jogot és a böngésző engedélyét.','Could not share audio. Check your voice channel, DJ access and browser permission.'),
     uploading:t('Hangfájl küldése a lejátszónak…','Sending audio to the player…'),
     large:t('Legfeljebb 12 MB-os hangfájlt válassz.','Choose an audio file up to 12 MB.'),
     next:t('Következik','Up next'), stage:t('Színpad','Stage'), closeStage:t('Vissza a lejátszóhoz','Back to player'),
@@ -32548,6 +32652,19 @@ async function render(guild, session, { readOnly = false } = {}) {
       'Join voice, then paste a YouTube link (Ctrl+V) to play or queue the selected track. Radio links add only that track.')}</small>
     <div class="music-results" data-music-results aria-live="polite" hidden></div>
     </form>
+    <div class="music-share" id="share" data-music-share>
+      <h3>${t('Böngészőlap hangja','Share tab audio')}</h3>
+      <p>${t('Maradj a saját Discord-hangcsatornádban. Chrome-ban vagy Edge-ben válassz egy másik lapot, és kapcsold be a lap hangját. Csak olyan hangot ossz meg, amit továbbíthatsz.',
+        'Stay in your Discord voice channel. In desktop Chrome or Edge, select another tab with tab audio enabled. Only share audio you have permission to broadcast.')}</p>
+      <a data-music-original hidden target="_blank" rel="noopener noreferrer">${t('Videó megnyitása új lapon','Open video in a new tab')} ↗</a>
+      <div class="music-actions">
+        <button class="btn secondary" data-music-broadcast type="button">${t('Lap kiválasztása és megosztás','Choose tab and share')}</button>
+        <button class="btn danger" data-music-end type="button" hidden>${t('Megosztás leállítása','Stop sharing')}</button>
+      </div>
+      <output data-music-live role="status" aria-live="polite"></output>
+      <small>${t('A hangot a VC minden tagja hallhatja, legfeljebb 30 percig. Képet és mikrofonhangot nem küldünk. A lap bezárása leállítja a megosztást.',
+        'Everyone in your voice channel can hear the audio for up to 30 minutes. No video or microphone is sent. Closing this page ends sharing.')}</small>
+    </div>
     ${form('upload')}
       <label class="music-drop" data-music-drop>
         <strong>${t('Húzd ide a saját zenédet','Drop your own audio here')}</strong>
@@ -32622,10 +32739,151 @@ async function render(guild, session, { readOnly = false } = {}) {
     </section>
     <div class="music-grid">${add}${queue}</div>
     ${alwaysOn || policy ? `<div class="music-grid">${alwaysOn}${policy}</div>` : ''}
-  </section><script src="/assets/nexa-music.js?v=paste3" defer></script>`;
+  </section><script src="/assets/nexa-music.js?v=audio4" defer></script>`;
 }
 
 module.exports = { render, state, mutate, receiveFile };
+
+},
+"src/music-live.js": function(module, exports, require) {
+'use strict';
+
+// A short-lived, authenticated feed into the existing player. The browser
+// sends audio only, never a tab URL, window contents or session key in a URL.
+const { PassThrough } = require('node:stream');
+const { randomBytes } = require('node:crypto');
+const { WebSocketServer, WebSocket } = require('ws');
+const { PermissionFlagsBits: P } = require('discord.js');
+const config = require('./config');
+const access = require('./access-policy');
+const player = require('./music-player');
+const power = require('./next-power');
+const grants = new Map();
+const active = new Set();
+
+function issue(session, guild, channelId) {
+  const grant = { key:randomBytes(24).toString('base64url'), guild:guild.id, channelId, expires:Date.now()+30_000 };
+  grants.set(session.csrf,grant);
+  setTimeout(()=>{if(grants.get(session.csrf)===grant) grants.delete(session.csrf);},30_000).unref();
+  return { key:grant.key };
+}
+
+function allowed(guild,session) {
+  const user = session?.user?.id;
+  if (!guild?.available || !user || !session.csrf || !session.guilds?.some(item=>item.id===guild.id) || power.isPaused()) return false;
+  const settings = config.getOwnerSettings();
+  if (!config.isOwnerUser(user) && (settings.maintenance || (settings.blacklistedGuilds||[]).includes(guild.id) ||
+      (settings.blacklistedUsers||[]).includes(user))) return false;
+  return !access.guildHiddenFromUser(settings,guild.id,user,guild.ownerId) &&
+    (!config.isOwnerUser(user) || access.ownerCanSeeGuild(user,guild.id,settings,guild.ownerId));
+}
+
+function originMatches(request) {
+  try {
+    const origin = new URL(request.headers.origin);
+    return request.headers.origin === origin.origin && origin.host === request.headers.host &&
+      (origin.protocol==='https:' || (origin.protocol==='http:' && ['localhost','127.0.0.1','[::1]'].includes(origin.hostname)));
+  } catch { return false; }
+}
+
+function listen(ws, request, guild, session, sessionFor) {
+  const user = session.user.id;
+  const stream = new PassThrough({highWaterMark:64*1024});
+  const started = Date.now();
+  let deadline = started+6000, channelId, status='grant', bytes=0, frames=0, windowStart=started;
+  let checking=false,lastPermission=started;
+  function end(code=1000) {
+    if (status==='closed') return;
+    if (channelId) active.delete(user);
+    status='closed';
+    clearInterval(timer);
+    stream.destroy();
+    if (ws.readyState === WebSocket.OPEN) ws.close(code);
+    if (ws.readyState !== WebSocket.CLOSED) setTimeout(()=>ws.terminate(),1500).unref();
+  }
+  function inRoom() {
+    const voice = guild.voiceStates?.cache.get(user);
+    return voice?.channelId === channelId && !voice?.serverMute && !voice?.suppress;
+  }
+  async function recheck() {
+    checking=true;
+    try {
+      const member = await guild.members.fetch({user,force:true});
+      const settings = await player.getSettings(guild.id);
+      const admin = guild.ownerId===user || member.permissions.has(P.ManageGuild);
+      const dj = settings.djRoleIds.some(role=>member.roles.cache.has(role));
+      const web = config.isOwnerUser(user) || admin || dj || member.roles.cache.has(config.getGuildConfig(guild.id).roles.dashboard);
+      if (!web || (!admin && settings.djRoleIds.length && !dj) ||
+          !guild.channels.cache.get(channelId)?.permissionsFor(member)?.has([P.ViewChannel,P.Connect,P.Speak])) return end(4403);
+      for(const commandName of ['music','play']) {
+        await require('./platform-moderation').commandAccess({guild,guildId:guild.id,user:member.user,commandName});
+      }
+      lastPermission=Date.now();
+    } catch { end(4403); }
+    finally { checking=false; }
+  }
+  const timer = setInterval(()=>{
+    const now=Date.now();
+    if (now>deadline || now-started>30*60_000 || now-lastPermission>60000) return end(4408);
+    if (!allowed(guild,sessionFor(request)) || (channelId && !inRoom())) return end(4403);
+    if (channelId && now-lastPermission>30000 && !checking) void recheck();
+  },1000);
+  timer.unref();
+  stream.once('audible',()=>{
+    if (status==='audio' && ws.readyState===WebSocket.OPEN) ws.send('audible');
+  });
+  stream.once('close',()=>end());
+  ws.once('close',()=>end());
+  ws.once('error',()=>end(4410));
+  ws.on('message',(data,binary)=>{
+    if (status==='grant') {
+      const grant=grants.get(session.csrf);
+      if (binary || data.length!==32 || !grant || grant.expires<Date.now() || grant.guild!==guild.id ||
+          data.toString()!==grant.key || !allowed(guild,sessionFor(request))) return end(4403);
+      grants.delete(session.csrf);
+      if(active.has(user)) return end(4409);
+      channelId=grant.channelId;
+      active.add(user);
+      if(!inRoom()) return end(4403);
+      status='joining';
+      deadline=Date.now()+25000;
+      player.act(guild,user,'play',{live:stream,channelId}).then(()=>{
+        if(status==='closed')return;
+        if(!inRoom() || ws.readyState!==WebSocket.OPEN)return end(4403);
+        deadline=Date.now()+8500;
+        status='start';
+        ws.send('ready');
+      }).catch(e=>end(e.status===409?4409:e.status===403?4403:4410));
+      return;
+    }
+    if (!binary || !data.length || !['start','audio'].includes(status) || !inRoom() || power.isPaused()) return end(4403);
+    if (status==='start' && (data.length<4 || data.readUInt32BE(0)!==0x1a45dfa3)) return end(4415);
+    const now=Date.now();
+    if (now-windowStart>=1000){windowStart=now;bytes=0;frames=0;}
+    bytes+=data.length;
+    if (bytes>64*1024 || ++frames>16 || !stream.write(data))return end(4429);
+    status='audio';
+    deadline=now+8500;
+  });
+}
+
+function install(server,client,{sessionFor,rateAllowed}) {
+  const wss=new WebSocketServer({noServer:true,perMessageDeflate:false,maxPayload:64*1024});
+  server.on('upgrade',(request,socket,head)=>{
+    socket.on('error',()=>socket.destroy());
+    try {
+      const match=request.url.match(/^\/dashboard\/guild\/(\d{16,22})\/music\/live$/);
+      if(!match || !originMatches(request) || !rateAllowed(request) || wss.clients.size>=16) return socket.destroy();
+      const session=sessionFor(request);
+      const guild=client.guilds.cache.get(match[1]);
+      if(!allowed(guild,session) || !grants.has(session.csrf)) return socket.destroy();
+      wss.handleUpgrade(request,socket,head,ws=>listen(ws,request,guild,session,sessionFor));
+    } catch { socket.destroy(); }
+  });
+  server.once('close',()=>{for(const socket of wss.clients)socket.terminate();wss.close();});
+}
+
+module.exports={issue,install};
 
 },
 "src/music.js": function(module, exports, require) {
@@ -33189,17 +33447,25 @@ async function searchReply(guild, userId, query, language, options = {}) {
 
 async function linkAlternatives(interaction,error,language,t,channelId) {
   const query=music.alternativeQuery(error);
-  if (query) {
-    const result=await searchReply(interaction.guild,interaction.user.id,query,language,{channelId}).catch(()=>null);
-    if (result) return {...result, content:t(
-      'A link hangja nem érhető el. Ezek hasonló Audius-találatok. Válaszd ki, melyiket indítsam.',
-      'Audio from this link is unavailable. Pick a similar recording from Audius below.')};
-  }
-  const response=replyPayload(errorMessage(error,t));
-  if (error.status===422 && error.metadata) {
-    response.components=[new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setStyle(ButtonStyle.Primary).setCustomId(PREFIX+'upload:'+language)
-        .setLabel(t('Hangfájl lejátszása','Play audio file')))];
+  const result=query && await searchReply(interaction.guild,interaction.user.id,query,language,{channelId}).catch(()=>null);
+  const response=result ? {...result, content:t(
+    'A link hangja nem érhető el. Ezek hasonló Audius-találatok. Válaszd ki, melyiket indítsam.',
+    'Audio from this link is unavailable. Pick a similar recording from Audius below.')} : replyPayload(errorMessage(error,t));
+  if (error.status===422 && error.metadata && (!result || error.videoId)) {
+    const row=new ActionRowBuilder();
+    const base=require('./config').dashboardUrl?.(interaction.guild.id);
+    if (/^https:\/\//.test(base || '') && /^[\w-]{11}$/.test(error.videoId || '')) {
+      // Only a public video ID, never a signed CDN link or Discord user data.
+      row.addComponents(new ButtonBuilder().setStyle(ButtonStyle.Link)
+        .setURL(base+'/music#share='+error.videoId).setLabel(t('Böngészőlap hangja','Share tab audio')));
+      if (!result) response.content=t(
+        'A YouTube ehhez a videóhoz nem adott közvetlen hangot. Ha jogosult vagy a megosztásra, számítógépen a webes lejátszóból küldhetsz hangot a saját VC-dbe.',
+        'YouTube did not provide direct audio for this video. On desktop you can share permitted tab audio to your voice channel through the web player.'
+      )+'\n'+safeText(error.metadata.title,150);
+    }
+    row.addComponents(new ButtonBuilder().setStyle(ButtonStyle.Primary).setCustomId(PREFIX+'upload:'+language)
+      .setLabel(t('Hangfájl lejátszása','Play audio file')));
+    response.components=[...(response.components||[]),row];
   }
   return response;
 }
@@ -33335,7 +33601,7 @@ function addPanelShortcut(interaction, output, t) {
   const link = new ButtonBuilder().setStyle(ButtonStyle.Link)
     .setLabel(t('Aktuális zenepanel megnyitása', 'Open current music panel'))
     .setURL(`https://discord.com/channels/${guild.id}/${active.channelId}/${active.id}`);
-  output.components = [new ActionRowBuilder().addComponents(link)];
+  output.components = [...(output.components||[]), new ActionRowBuilder().addComponents(link)];
 }
 
 async function handleMusicComponent(interaction) {
