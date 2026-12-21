@@ -22,25 +22,27 @@ function youtubeLink(value) {
 // credentials, paid content, signature processing or protected formats.
 function directFormats(streaming) {
   function allowed(f) {
-    if (!f?.url || f.cipher || f.signature_cipher || f.drm_families?.length ||
-        f.drm_track_type || f.fair_play_key_uri || f.is_type_otf ||
-        (f.audio_track && !f.audio_track.audio_is_default)) return false;
+    if (typeof f?.url !== 'string' || f.url.length > 8192 || /[\\\s]/.test(f.url) ||
+        f.cipher || f.signatureCipher || f.drmFamilies?.length ||
+        f.drmTrackType || f.fairPlayKeyUri || f.type === 'FORMAT_STREAM_TYPE_OTF' ||
+        (f.audioTrack && !f.audioTrack.audioIsDefault)) return false;
     try { return permitted(new URL(f.url)); } catch { return false; }
   }
-  const audio = (streaming?.adaptive_formats || []).filter(f => allowed(f) &&
-    !f.has_video && /^audio\/(?:webm|mp4)(?:;|$)/i.test(f.mime_type));
+  const list = value => Array.isArray(value) ? value : [];
+  const audio = list(streaming?.adaptiveFormats).filter(f => allowed(f) &&
+    !f.qualityLabel && /^audio\/(?:webm|mp4)(?:;|$)/i.test(f.mimeType));
   // Some videos only have a combined stream. Prefer the lowest bandwidth
   // rendition with a real audio track. FFmpeg maps only the audio to Discord.
-  const combined = (streaming?.formats || []).filter(f => allowed(f) &&
-    (f.has_audio || /\b(?:mp4a|opus|vorbis)\b/i.test(f.mime_type)) &&
-    /^video\/(?:mp4|webm)(?:;|$)/i.test(f.mime_type) && f.height <= 480 &&
+  const combined = list(streaming?.formats).filter(f => allowed(f) &&
+    (f.audioQuality || f.audioBitrate || /\b(?:mp4a|opus|vorbis)\b/i.test(f.mimeType)) &&
+    /^video\/(?:mp4|webm)(?:;|$)/i.test(f.mimeType) && f.height <= 480 &&
     (!f.bitrate || f.bitrate <= 2_000_000));
   audio.sort((a,b)=>b.bitrate-a.bitrate);
   combined.sort((a,b)=>a.bitrate-b.bitrate);
   const primary = audio[0] || combined[0];
   if (!primary) return null;
   const alternate = audio.length ? combined[0] || audio.find(f=>f.url!==primary.url) : null;
-  return { url:primary.url, alternate:alternate?.url, durationMs:primary.approx_duration_ms };
+  return { url:primary.url, alternate:alternate?.url, durationMs:Number(primary.approxDurationMs) };
 }
 
 // Keep diagnostics useful without logging a user's query, video ID, or
@@ -54,42 +56,123 @@ function unavailable(reason) {
   return null;
 }
 
+// Distinguish transport errors from a refusal to play. Never print an upstream
+// exception or status message (either can contain temporary media URLs).
+class SourceFailure extends Error {
+  constructor(code, retry = false) {
+    super(code);
+    this.retry = retry;
+  }
+}
+
+function failure(error) {
+  if (error instanceof SourceFailure) return error;
+  if (error?.name === 'TimeoutError' || error?.name === 'AbortError') return new SourceFailure('timeout', true);
+  if (error instanceof SyntaxError) return new SourceFailure('invalid-json', true);
+  const code = error?.cause?.code || error?.code;
+  if (['ENOTFOUND','ECONNRESET','EAI_AGAIN','ETIMEDOUT','UND_ERR_CONNECT_TIMEOUT','UND_ERR_SOCKET'].includes(code)) {
+    return new SourceFailure(code.toLowerCase(), true);
+  }
+  return new SourceFailure(error?.message === 'fetch failed' ? 'network' : 'client', true);
+}
+
+async function readResponse(target, options, mime, limit, timeout) {
+  const response = await fetch(target, { ...options, redirect:'error', credentials:'omit', signal:AbortSignal.timeout(timeout) });
+  if (!response.ok || response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== mime) {
+    await response.body?.cancel().catch(()=>{});
+    if (response.ok) throw new SourceFailure('unexpected-type');
+    throw new SourceFailure('http-'+response.status, response.status >= 500 || response.status === 408);
+  }
+  let bytes = 0;
+  const chunks = [];
+  for await (const chunk of response.body) {
+    if ((bytes += chunk.length) > limit) throw new SourceFailure('oversize');
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
+async function player(id) {
+  const { Innertube } = await import('youtubei.js');
+  const api = await Innertube.create({
+    generate_session_locally:true, retrieve_player:false, retrieve_innertube_config:false,
+    fetch: async (target, options) => {
+      const url = new URL(target.url || target);
+      if (url.origin !== 'https://www.youtube.com' || url.pathname !== '/youtubei/v1/player') throw new SourceFailure('bad-target');
+      const body = await readResponse(target, options, 'application/json', 2 * 1024 * 1024, 5000);
+      return new Response(body, { headers:{ 'content-type':'application/json' } });
+    }
+  });
+  // getBasicInfo constructs a full VideoInfo, which can throw on unrelated
+  // presentation metadata before we see the actual playability status.
+  const { data } = await api.actions.execute('/player', { videoId:id, client:'ANDROID', parse:false });
+  return data?.playerResponse ?? data;
+}
+
+// During a player API outage, the ordinary public watch page can contain
+// the same record as static JSON. Only read an initial literal. Never run JS.
+async function watchPage(id) {
+  const body = await readResponse('https://www.youtube.com/watch?v='+id, {
+    headers:{ Accept:'text/html' }
+  }, 'text/html', 3 * 1024 * 1024, 4000);
+  const html = body.toString('utf8');
+  const start = /<script\b[^>]{0,512}>\s*(?:var\s+)?ytInitialPlayerResponse\s*=\s*(?=\{)/i.exec(html);
+  if (!start) throw new SourceFailure('no-record');
+  const offset = start.index+start[0].length;
+  const end = html.indexOf('</script>', offset);
+  if (end === -1) throw new SourceFailure('truncated');
+  let depth = 0, quoted = false;
+  for (let i=offset; i<end; i++) {
+    const ch = html[i];
+    if (quoted && ch === '\\') { i++; continue; }
+    if (ch === '"') quoted = !quoted;
+    if (quoted) continue;
+    if (ch === '{') depth++;
+    if (ch === '}' && --depth === 0) return JSON.parse(html.slice(offset,i+1));
+  }
+  throw new SourceFailure('truncated');
+}
+
+function audioFrom(data, id) {
+  const status = data?.playabilityStatus?.status;
+  if (!status) throw new SourceFailure('missing-status', !data?.error);
+  if (status !== 'OK') {
+    const reason = data.playabilityStatus.reason;
+    if (status === 'ERROR' && typeof reason === 'string' && /try again later|temporarily unavailable/i.test(reason)) {
+      throw new SourceFailure('temporary', true);
+    }
+    if (status === 'ERROR' && typeof reason === 'string' && /version of (?:this )?(?:app|client)|update (?:your|the) app|client is no longer supported/i.test(reason)) {
+      throw new SourceFailure('unsupported-client', true);
+    }
+    const label = { LOGIN_REQUIRED:'login-required', AGE_CHECK_REQUIRED:'age-check',
+      UNPLAYABLE:'unplayable', ERROR:'unavailable', LIVE_STREAM_OFFLINE:'offline' };
+    throw new SourceFailure(Object.hasOwn(label,status) ? label[status] : 'restricted');
+  }
+  const video = data.videoDetails;
+  const meta = data.microformat?.playerMicroformatRenderer;
+  if (video?.videoId !== id || video.isPrivate || video.isLive || video.isUpcoming ||
+      video.isUnlisted || meta?.isUnlisted || video.hasYpcMetadata || meta?.hasYpcMetadata ||
+      meta?.liveBroadcastDetails?.isLiveNow || data.streamingData?.licenseInfos?.length) {
+    throw new SourceFailure('not-public-vod');
+  }
+  const format = directFormats(data.streamingData);
+  if (!format) throw new SourceFailure('no-direct-format');
+  return { ...format, title:video.title, artist:video.author };
+}
+
 async function publicAudio(id) {
-  if (!/^[\w-]{11}$/.test(id)) return null;
-  let stage = 'player-request';
+  if (typeof id !== 'string' || !/^[\w-]{11}$/.test(id)) return null;
   try {
-    const { Innertube } = await import('youtubei.js');
-    const signal = AbortSignal.timeout(6000);
-    const api = await Innertube.create({
-      generate_session_locally: true, retrieve_player: false, retrieve_innertube_config: false,
-      fetch: async (target, options) => {
-        const url = new URL(target.url || target);
-        if (url.origin !== 'https://www.youtube.com' || url.pathname !== '/youtubei/v1/player') throw Error('Unsupported request');
-        const response = await fetch(target, { ...options, redirect: 'error', signal });
-        if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) {
-          stage = 'player-http-'+Number(response.status);
-          await response.body?.cancel();
-          throw Error('Player unavailable');
-        }
-        let bytes = 0;
-        const chunks = [];
-        for await (const chunk of response.body) {
-          if ((bytes += chunk.length) > 2 * 1024 * 1024) throw Error('Player response too large');
-          chunks.push(chunk);
-        }
-        return new Response(Buffer.concat(chunks), { headers: { 'content-type': 'application/json' } });
-      }
-    });
-    const data = await api.getBasicInfo(id, { client: 'ANDROID' });
-    const video = data.basic_info;
-    if (data.playability_status?.status !== 'OK') return unavailable('player-restricted');
-    if (!video || video.id !== id || video.is_private || video.is_live ||
-        video.is_upcoming || video.is_unlisted || video.has_ypc_metadata) return unavailable('not-public-vod');
-    const format = directFormats(data.streaming_data);
-    if (!format) return unavailable('no-direct-format');
-    return { ...format, title:video.title, artist:video.author };
-  } catch {
-    return unavailable(stage);
+    return audioFrom(await player(id), id);
+  } catch (error) {
+    const problem = failure(error);
+    unavailable('player-'+problem.message);
+    if (!problem.retry) return null;
+  }
+  try {
+    return audioFrom(await watchPage(id), id);
+  } catch (error) {
+    return unavailable('watch-'+failure(error).message);
   }
 }
 
