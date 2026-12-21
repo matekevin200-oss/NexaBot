@@ -79,6 +79,12 @@ Ez a másolat a beállításokat védi, a teljes adatbázis időpont szerinti vi
 
 A `394c97a` verzióról frissítve nincs új környezeti változó vagy adatbázis-migráció. A Render a `main` ágról indítja a telepítést. Az indításkor a Node újraépíti az `index.js`-t. Ellenőrizd a `/health` választ, a `/commands` keresőt és bejelentkezve a szerverválasztót. Ha gond van a felülettel, a Renderen állítsd vissza a `394c97a` kiadást az adatbázis és az aktív téma módosítása nélkül. A lenti migráció az Evolution első telepítéséhez tartozik.
 
+## Szerverpróba, zene és parancslista
+
+A `/dashboard/guild/{guildId}/next/journey` csak olvas. A szerepkörök ellenőrzését a Discord-adatokkal és a szerver saját mentett paneljeivel végzi. A szűrés helyben történik. Új tábla vagy titok nem kell. A webes zenekereső és a bot ugyanazzal a függvénnyel ismeri fel a YouTube-linkeket. A vágólapot csak a keresőbe beillesztéskor kapott szövegből olvassa a lap.
+
+A globális parancslista frissítése után a NEXA induláskor végigellenőrzi a saját parancsait. A kivezetett `/mdt`, `/btk`, `/penz`, `/gazdasag` és a korábbi Crown parancsok maradványait egyenként távolítja el. A `/music`, `/zene`, a `/play`, a szerverenként létrehozott `nx-` parancsok és az ismeretlen nevek megmaradnak. A `NEXA slash cleanup` naplósorban az ellenőrzött listák, törlések és hibák száma látható. Az egyedi szerverparancsokat a kiadás nem írja felül. A korábbi verzióra visszaállás nem hoz létre kivezetett parancsokat.
+
 ## Kézi migráció külön teljes mentéssel
 
 1. Először elkülönített PostgreSQL-adatbázist, külön Discord-botot és tesztszervert használj. A meglévő NEXA alapsémának már rendelkezésre kell állnia. A fejlesztői ágon futtasd az `npm ci`, `npm test` és `node --check index.js` parancsokat. Legalább Node 22 szükséges.

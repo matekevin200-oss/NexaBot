@@ -164,10 +164,6 @@ async function registerCommands(readyClient) {
     try {
       const route = Routes.applicationGuildCommands(process.env.CLIENT_ID, guild.id);
       const registered = await rest.get(route);
-      const legacyBtk = Array.isArray(registered) ? registered.find((command) => command.name === 'btk') : null;
-      if (legacyBtk?.id) {
-        await rest.delete(Routes.applicationGuildCommand(process.env.CLIENT_ID, guild.id, legacyBtk.id));
-      }
       const existing = Array.isArray(registered) ? registered.find((command) => command.name === 'rangpanel') : null;
       if (existing?.id) {
         await rest.patch(Routes.applicationGuildCommand(process.env.CLIENT_ID, guild.id, existing.id), { body: rolePanelCommand });
@@ -314,7 +310,8 @@ client.once(Events.ClientReady, async (readyClient) => {
     console.error('A parancs regisztrálása nem sikerült:', error);
     await recordError(error, { command: 'registerCommands' });
   } finally {
-    await retireLegacyCommands(readyClient);
+    const cleanup = await retireLegacyCommands(readyClient);
+    console.log(`NEXA slash cleanup checked=${cleanup.checked} removed=${cleanup.removed.length} failed=${cleanup.failed.length}`);
     await syncBelvGuildCommands(readyClient);
     require('./belv-roster').startBelvRosterMonitor(readyClient);
     require('./belv-activity').startJobs(readyClient);

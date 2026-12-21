@@ -110,6 +110,14 @@ test('Discord panel, raw title, slash search and dropdown work through the music
   const yt='https://youtu.be/u01aEH4QhbM';
   assert.equal(await music.handleMusicMessage({...post,content:yt}),true);
   assert.deepEqual(act.mock.calls.at(-1).arguments.slice(1),[user.id,'play',{input:yt,channelId:'room'}]);
+  const radio='youtube.com/watch?v=iQlhqBomoXE&list=RDiQlhqBomoXE&start_radio=1';
+  const beforePaste=act.mock.calls.length;
+  assert.equal(await music.handleMusicMessage({...post,content:radio}),true);
+  assert.deepEqual(act.mock.calls.at(-1).arguments.slice(1),[user.id,'play',{input:'https://www.youtube.com/watch?v=iQlhqBomoXE',channelId:'room'}]);
+  for(const item of [{reference:{messageId:'reply'}},{channelId:'elsewhere'},{member:{}},{content:'check '+radio},{channel:{topic:'nexabot-ticket|test'}}]){
+    await music.handleMusicMessage({...post,content:radio,...item});
+  }
+  assert.equal(act.mock.calls.length,beforePaste+1);
   const mod=t.mock.method(require('../src/platform-moderation'),'commandAccess',async()=>{});
   const modal={
     ...interaction,isButton:()=>false,isStringSelectMenu:()=>false,isModalSubmit:()=>true,
@@ -118,6 +126,15 @@ test('Discord panel, raw title, slash search and dropdown work through the music
   await music.handleMusicComponent(modal);
   assert.equal(mod.mock.calls.at(-1).arguments[0].commandName,'play');
   assert.equal(act.mock.calls.at(-1).arguments[3].input,yt);
+  await music.handleMusicComponent({...modal,fields:{getTextInputValue:()=>radio}});
+  assert.equal(act.mock.calls.at(-1).arguments[3].input,radio);
+  await music.handleMusicCommand({...interaction,options:{getSubcommand:()=> 'kereses',getString:()=>radio}});
+  assert.equal(act.mock.calls.at(-1).arguments[3].input,'https://www.youtube.com/watch?v=iQlhqBomoXE');
+  act.mock.mockImplementationOnce(async()=>{throw Object.assign(new Error('unavailable'),{status:422,metadata:{artist:'Artist',title:'My track'}});});
+  await music.handleMusicMessage({...post,content:radio});
+  assert.equal(output.allowedMentions.repliedUser,false);
+  assert.match(output.content,/Audius/);
+  assert.equal(output.components[0].toJSON().components[0].options[0].value,'bound-choice');
   const file={id:'123456789012345678',name:'test.wav'};
   let shown;
   await music.handleMusicComponent({...interaction,isButton:()=>true,customId:'nexa_music:upload:hu',

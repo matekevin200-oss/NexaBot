@@ -62,8 +62,8 @@ function domain(raw) {
   return name;
 }
 
-function safeUrl(input) {
-  if (typeof input !== 'string' || input.length > MAX_URL_LENGTH || /[\u0000-\u001f\u007f\\]/u.test(input)) throw invalidUrl();
+function safeUrl(input, limit = MAX_URL_LENGTH) {
+  if (typeof input !== 'string' || input.length > limit || /[\u0000-\u001f\u007f\\]/u.test(input)) throw invalidUrl();
   let url;
   try { url = new URL(input.trim()); } catch { throw invalidUrl(); }
   if (url.protocol !== 'https:' || url.username || url.password || url.port || !domain(url.hostname)) throw invalidUrl();
@@ -96,13 +96,10 @@ function isPublicAddress(address) {
 function providerReference(url) {
   const host = url.hostname;
   if (YOUTUBE_HOSTS.has(host)) {
-    const parts = url.pathname.split('/').filter(Boolean);
-    let id = host === 'youtu.be' ? parts[0] : null;
-    if (parts[0] === 'watch') id = url.searchParams.get('v');
-    if (['shorts', 'embed', 'live'].includes(parts[0])) id = parts[1];
-    if (!/^[\w-]{11}$/u.test(id || '')) throw new MusicSourceError(400, 'Enter a link to a specific YouTube video.',
+    const canonical = youtube.youtubeLink(url.href);
+    if (!canonical) throw new MusicSourceError(400, 'Enter a link to a specific YouTube video.',
       'Egy adott YouTube-videó linkjét add meg.');
-    return { provider: 'youtube', id, canonical: 'https://www.youtube.com/watch?v=' + id };
+    return { provider: 'youtube', id: canonical.slice(-11), canonical };
   }
   if (SPOTIFY_HOSTS.has(host)) {
     const match = url.pathname.match(/^\/(?:intl-[a-z]{2}(?:-[a-z]{2})?\/)?(?:embed\/)?(track|album|playlist|artist|episode|show)\/([a-zA-Z0-9]{22})\/?$/u);
@@ -130,7 +127,7 @@ function sanitizeSourceSettings(sourceHosts = [], sourceLinks = {}) {
   const hosts = allowedDomains({ sourceHosts: normalizedHosts });
   const mappings = new Map();
   for (const [source, media] of Object.entries(sourceLinks)) {
-    const reference = providerReference(safeUrl(source));
+    const reference = providerReference(safeUrl(youtube.youtubeLink(source) || source));
     const audio = safeUrl(media);
     if (!reference || SPOTIFY_HOSTS.has(audio.hostname) || YOUTUBE_HOSTS.has(audio.hostname)) {
       throw new MusicSourceError(400, 'Map a provider link to a separate licensed audio URL.',
@@ -199,7 +196,7 @@ async function openResponse(initialUrl, approved, headers, maxRedirects = MAX_RE
         if (redirects === maxRedirects || typeof response.headers.location !== 'string') throw unavailable();
         let target;
         try { target = new URL(response.headers.location, url); } catch { throw invalidUrl(); }
-        url = safeUrl(target.href);
+        url = safeUrl(target.href, approved === youtube.permitted ? 8192 : MAX_URL_LENGTH);
         continue;
       }
       if (response.statusCode !== 200 || !['', 'identity'].includes(String(response.headers['content-encoding'] || '').toLowerCase())) {
@@ -354,7 +351,7 @@ function missingAudio(label, metadata) {
 }
 
 async function resolve(input, settings = {}, { playback = false } = {}) {
-  const target = safeUrl(input);
+  const target = safeUrl(youtube.youtubeLink(input) || input);
   const reference = providerReference(target);
   const hosts = allowedDomains(settings);
   let audio = target;
@@ -403,7 +400,10 @@ async function open(track, settings) {
     pendingMedia.delete(track);
     const media = cached?.until > Date.now() ? cached : await youtube.publicAudio(video);
     if (!media) throw missingAudio('YouTube', track);
-    target = safeUrl(media.url);
+    // Signed public media URLs may exceed the user input limit. Only the
+    // provider's own playback endpoint gets the larger internal allowance.
+    try { target = safeUrl(media.url, 8192); }
+    catch { throw missingAudio('YouTube', track); }
     approved = youtube.permitted;
   } else if (attachment) {
     target = attachment;

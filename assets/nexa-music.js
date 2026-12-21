@@ -242,12 +242,24 @@ for (const root of document.querySelectorAll('[data-music-root]')) {
   if (volume) volume.addEventListener('input', () => setText('volume-label', `${volume.value}%`));
   function updateSearch() {
     showResults();
-    const isLink=/^https:\/\//i.test(search.value.trim());
+    const isLink=!!youtubeLink(search.value) || /^https:\/\//i.test(search.value.trim());
     const button=search.form.querySelector('button[value=search]');
     if (button) button.hidden=isLink;
     search.form.querySelector('button[value=play]')?.classList.toggle('secondary',!isLink);
   }
   search?.addEventListener('input',updateSearch);
+  search?.addEventListener('paste', event => {
+    if (locked || search.readOnly || event.defaultPrevented) return;
+    const url = youtubeLink(event.clipboardData?.getData('text/plain'));
+    if (!url) return;
+    // Do not turn a paste into a command while editing part of a title.
+    const extra = search.value.slice(0, search.selectionStart) + search.value.slice(search.selectionEnd);
+    if (extra.trim()) return;
+    event.preventDefault();
+    search.value = url;
+    updateSearch();
+    search.form.requestSubmit(search.form.querySelector('button[value=play]'));
+  });
   room?.addEventListener('change', () => {
     revision++;
     request?.abort();
@@ -268,9 +280,10 @@ for (const root of document.querySelectorAll('[data-music-root]')) {
     const pressed = event.submitter;
     if (pressed?.name) data.set(pressed.name, pressed.value);
     let action = data.get('action') || (form.querySelector('[data-music-input]') ? 'play' : '');
-    if (action==='search' && /^https:\/\//i.test(String(data.get('input')).trim())) action='play';
+    if (action==='search' && (youtubeLink(data.get('input')) || /^https:\/\//i.test(String(data.get('input')).trim()))) action='play';
     if (action) data.set('action', action);
     const file=action==='upload'?upload?.files[0]:null;
+    if (action==='play') feedback.textContent=labels.opening;
     if (file) feedback.textContent=labels.uploading;
     if (room && !data.has('channelId')) data.set('channelId', room.value);
     if (action === 'search') {

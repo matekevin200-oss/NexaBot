@@ -8,6 +8,9 @@ const sources = require('./music-sources');
 const catalog = require('./music-search');
 const companion = require('./music-companion');
 
+// Only used to rate-limit a second source when a queued public stream expires.
+const youtubeRequesters = new WeakMap();
+
 const SCHEMA = `
   CREATE TABLE IF NOT EXISTS nexabot_music_settings (
     guild_id TEXT PRIMARY KEY,
@@ -526,9 +529,17 @@ async function startTrack(state, track) {
     const opened=Date.now();
     try { stream = await sources.open(track,state.settings); }
     catch (error) {
-      // Retry the same trusted catalog entry once, only before playback starts.
-      if (shuttingDown || track.source!=='audius' || ![502,504].includes(error.status) || Date.now()-opened>4000) throw error;
-      stream=await sources.open(track,state.settings);
+      if (shuttingDown) throw error;
+      if (error.status === 422 && youtubeRequesters.has(track) && alternativeQuery(error)) {
+        // The player response can succeed but its temporary audio URL can
+        // expire before the queue reaches this track. Never pick a loose match.
+        const match = await catalog.recording(state.guild.id, youtubeRequesters.get(track), track).catch(() => null);
+        if (!match || shuttingDown) throw error;
+        track = match;
+      } else if (track.source !== 'audius' || ![502,504].includes(error.status) || Date.now()-opened > 4000) {
+        throw error;
+      }
+      stream = await sources.open(track, state.settings);
     }
     if (shuttingDown) throw connectionError();
     decoder = openDecoder(stream, () => event(state, () => {
@@ -749,6 +760,7 @@ async function addTrack(state, member, input) {
       if (!track) throw error;
     }
   }
+  if (track.source === 'youtube' && !track.url) youtubeRequesters.set(track, member.id);
   state.manualLeave = false;
   await connect(state, room);
   if (track.source==='local') {
@@ -958,6 +970,10 @@ function alternativeQuery(error) {
 async function act(guild, actorId, action, input = {}) {
   if (!guild || !discordId(guild.id)) {
     throw failure(403, 'Use music on a Discord server you belong to.', 'A zenét olyan Discord-szerveren használhatod, amelynek a tagja vagy.');
+  }
+  if (action === 'play' && input.input) {
+    const video = require('./music-youtube').youtubeLink(input.input);
+    if (video) input = { ...input, input: video };
   }
   // Keep Gemini and catalog latency out of the guild lock. Recheck access
   // and the selected room before committing any change to playback.

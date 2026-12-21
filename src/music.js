@@ -7,6 +7,7 @@ const {
 } = require('discord.js');
 const { localeFor } = require('./i18n');
 const music = require('./music-player');
+const { youtubeLink } = require('./music-youtube');
 const { explicitRequest } = require('./music-search');
 const { isAcknowledgement } = require('./conversation-filter');
 
@@ -580,19 +581,25 @@ async function handleMusicMessage(message) {
   const text = message.content?.trim();
   // Only an explicit video link in the bound music channel can start playback.
   // Never send links or incidental chat to the title classifier.
-  const link = text?.match(/^(?:(?:play|tedd be|rakd be|játszd le)\s+)?<?(https:\/\/(?:(?:www\.|m\.|music\.)?youtube\.com|youtu\.be)\/[^\s<>]+)>?$/iu);
-  if (link && !message.reference?.messageId && link[1].length <= 1000) {
+  const link = text?.replace(/^(?:play|tedd be|rakd be|játszd le)\s+/iu,'').replace(/^<([^<>]+)>$/,'$1');
+  const video = youtubeLink(link);
+  if (video && !message.reference?.messageId) {
     try {
-      await music.act(guild,author.id,'play',{input:link[1],channelId:member.voice.channelId});
+      await music.act(guild,author.id,'play',{input:link.startsWith('https://') ? link : video,channelId:member.voice.channelId});
     } catch (error) {
       const t=translate(panel.language);
+      if (error.status===422 && error.metadata) {
+        const response=await linkAlternatives({guild,user:author},error,panel.language,t,member.voice.channelId);
+        await message.reply({...response,allowedMentions:{parse:[],repliedUser:false}});
+        return true;
+      }
       const note=error.status===422 ? t('A link hangja nem érhető el. Próbáld a Hangfájl gombot.', 'Audio from this link is unavailable. Try Audio file.') :
         t('Ezt a linket nem tudtam elindítani. A panelen privátban láthatod a részleteket.', 'Could not play this link. Use the panel to see details privately.');
       await message.reply({content:note,allowedMentions:{parse:[],repliedUser:false}});
     }
     return true;
   }
-  if (!text || text.length < 2 || text.length > 200 || /^[!/.#?]/.test(text) || /[\r\n]|<@|@everyone|@here|https?:\/\//i.test(text)) return;
+  if (!text || text.length < 2 || text.length > 200 || /^[!/.#?]/.test(text) || /[\r\n]|<@|@everyone|@here|https?:\/\/|youtu(?:be(?:-nocookie)?\.com|\.be)\b/i.test(text)) return;
   const requested = explicitRequest(text);
   if (!requested && (message.reference?.messageId || isAcknowledgement(text))) return;
   let result;
@@ -619,6 +626,12 @@ async function handleMusicCommand(interaction) {
     const action = legacy ? LEGACY[language][interaction.options.getSubcommand()] : commandName;
     if (action === 'search') {
       const query = interaction.options.getString(language === 'hu' ? 'cim' : 'query', true);
+      const video = youtubeLink(query);
+      if (video) {
+        await checkPolicy(interaction, 'play');
+        const state = await music.act(interaction.guild, interaction.user.id, 'play', { input: video });
+        return interaction.editReply(actionReply('play', state, t));
+      }
       return interaction.editReply(await searchReply(interaction.guild, interaction.user.id, query, language));
     }
     if (!Object.hasOwn(COMMANDS, action)) throw userError(t, 'Ismeretlen zeneparancs.', 'Unknown music command.');
@@ -734,7 +747,7 @@ async function handleMusicComponent(interaction) {
     } else if (interaction.isModalSubmit() && ['submit_url','submit_search'].includes(name)) {
       const input=interaction.fields.getTextInputValue('value').trim();
       const channelId=selectedVoice(interaction);
-      if (name==='submit_search' && !/^<?https:\/\//i.test(input)) {
+      if (name==='submit_search' && !youtubeLink(input) && !/^<?https:\/\//i.test(input)) {
         output = await searchReply(interaction.guild,interaction.user.id,input,language,{channelId});
       } else {
         await checkPolicy(interaction, 'play');

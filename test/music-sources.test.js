@@ -161,7 +161,7 @@ test('Audius search only exposes public streams and limits signed redirects to t
 });
 
 test('YouTube playback uses the public audio response for the requested ID, keeps URLs private and rejects other hosts',async t=>{
-  let url='https://v1.googlevideo.com/videoplayback?sig=temporary';
+  let url='https://v1.googlevideo.com/videoplayback?sig=temporary'+'x'.repeat(2200);
   let status='OK',id='u01aEH4QhbM',requests=0;
   t.mock.method(global,'fetch',async (target,init)=>{
     requests++;
@@ -175,7 +175,7 @@ test('YouTube playback uses the public audio response for the requested ID, keep
   let redirect=false;
   const calls=mockTransport(t,u=>u.pathname==='/oembed'?{body:JSON.stringify({title:'Track',author_name:'Artist'})}:
     redirect?{status:302,headers:{location:audioUrl}}:{headers:{'content-type':'audio/webm'},body:'audio data'});
-  const play=()=>resolve(YouTube,defaultSettings,{playback:true});
+  const play=()=>resolve('youtube.com/watch?v=u01aEH4QhbM&list=RDu01aEH4QhbM&start_radio=1',defaultSettings,{playback:true});
   const track=await play();
   assert.equal(track.title,'VINI - RASTA G | FROPPI');
   assert.equal(track.durationMs,160000);
@@ -209,4 +209,19 @@ test('Uploaded Discord files are bound to a single attachment, with no public UR
   const calls=mockTransport(t,()=>({status:302,headers:{location:audioUrl}}));
   await assert.rejects(open(track),{status:422});
   assert.deepEqual(calls,[file.url]);
+});
+
+test('Paste recognises a single YouTube video and drops radio, timestamps and tracking', () => {
+  const { youtubeLink } = require('../src/music-youtube');
+  const id='iQlhqBomoXE';
+  const url='youtube.com/watch?v='+id+'&list=RD'+id+'&start_radio=1';
+  for (const input of [url,'https://www.'+url,'<https://music.'+url+'>','m.'+url,'youtu.be/'+id+'?si=ref',
+      'youtube.com/shorts/'+id, 'https://www.youtube-nocookie.com/embed/'+id+'?t=50']) {
+    assert.equal(youtubeLink(input), 'https://www.youtube.com/watch?v='+id);
+  }
+  for (const input of ['chat '+url, url+' hi','//'+url, 'https://spoof.'+url, 'https://x@'+url, 'youtube.com.evil.org/watch?v='+id,
+      'https://youtube.com:8080/watch?v='+id, url+'&v=12345678901','youtube.com/playlist?list=RD'+id, 'youtu.be/'+id+'/more',
+      'youtube.com/watch?v=abc','<'+url,'youtu.be/12345678901\\\\spoof','https://radio.example.org/live.mp3',null]) {
+    assert.equal(youtubeLink(input),'');
+  }
 });

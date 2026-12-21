@@ -36,7 +36,7 @@ before(async()=>{
     CREATE TABLE nexabot_guild_configs(guild_id text primary key,config jsonb);
     INSERT INTO nexabot_guild_configs VALUES ('test-guild','{"color":"blue"}');
     CREATE TABLE nexabot_public_panels(guild_id text,channel_id text,message_id text,state text,updated_at timestamptz DEFAULT now());
-    CREATE TABLE nexabot_role_panels(guild_id text,channel_id text,message_id text,panel_type text,created_at timestamptz DEFAULT now());
+    CREATE TABLE nexabot_role_panels(guild_id text,channel_id text,message_id text,panel_type text,roles jsonb,created_at timestamptz DEFAULT now());
     CREATE TABLE nexabot_game_voice_settings(guild_id text,panel_channel_id text,panel_message_id text,updated_at timestamptz DEFAULT now());
     CREATE TABLE nexabot_music_settings(guild_id text primary key,config jsonb);
     CREATE TABLE nexabot_ticket_open_locks(scope_key text primary key,lease_token text,expires_at timestamptz);
@@ -262,6 +262,8 @@ test('Bilingual web in Chromium uses OAuth, CSRF, live previews and user-scoped 
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'layout overflow '+name+width);
     if(process.env.NEXA_TEST_ARTIFACTS){await page.evaluate(()=>window.scrollTo(0,0));await page.screenshot({animations:'disabled',path:process.env.NEXA_TEST_ARTIFACTS+'/'+name+width+'.png'});}
   }
+  const themeEntry=await localFetch(base+'/owner/themes',{redirect:'manual'});
+  assert.equal(themeEntry.headers.get('location'),'/login?returnTo=%2Fowner%2Fthemes');
   const guest=await localFetch(base+'/owner/themes/state');
   assert.equal(guest.status,401);
   assert.equal((await localFetch(base+'/owner/themes/state',{headers:{cookie:await session(admin)}})).status,403);
@@ -555,6 +557,25 @@ test('Bilingual web in Chromium uses OAuth, CSRF, live previews and user-scoped 
   await page.fill('[data-music-input]','track');
   assert.ok(await page.locator('button[value=search]').isVisible());
   // The HTTP request and the media gate are real. No Discord voice session in CI.
+  const autoPlay=t.mock.method(require('../src/music-player'),'act',async()=>{});
+  const paste = text=>page.locator('[data-music-input]').evaluate((input,value)=>{
+    const data=new DataTransfer();
+    data.setData('text/plain',value);
+    return input.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));
+  },text);
+  const radio='youtube.com/watch?v=iQlhqBomoXE&list=RDiQlhqBomoXE&start_radio=1';
+  assert.equal(await paste(radio),true,'editing a title never triggers playback');
+  await page.fill('[data-music-input]','');
+  assert.equal(await paste('check this '+radio),true);
+  assert.equal(await paste('https://youtube.com/playlist?list=RD12345678901'),true);
+  const added=page.waitForResponse(r=>r.request().method()==='POST' && r.url().endsWith('/music'));
+  assert.equal(await paste(radio),false);
+  assert.equal((await added).status(),200);
+  await page.waitForSelector('[data-music-root]:not([aria-busy]) [data-music-feedback][data-kind=success]');
+  assert.equal(autoPlay.mock.calls.length,1);
+  const [musicGuild,who,what,options]=autoPlay.mock.calls[0].arguments;
+  assert.deepEqual([musicGuild.id,who,what,options.input],[north,owner,'play','https://www.youtube.com/watch?v=iQlhqBomoXE']);
+  autoPlay.mock.restore();
   const media=require('../src/music-sources');
   const sent=[];
   const play=t.mock.method(require('../src/music-player'),'act',async (guild,user,action,input)=>{
@@ -572,6 +593,32 @@ test('Bilingual web in Chromium uses OAuth, CSRF, live previews and user-scoped 
   play.mock.restore();
   await surface('/dashboard/guild/'+north+'/next/permissions?lang=hu','.n5-tabs','permissions');
   assert.ok(await page.locator('.n5-tabs a').evaluateAll(tabs=>tabs.every(a=>a.offsetHeight<80)));
+  const {PermissionFlagsBits:P,ChannelType}=require('discord.js');
+  const g=guilds[0],memberRole='920000000000000001',roomId='920000000000000002';
+  const everyone={id:north,permissions:P.ViewChannel|P.ReadMessageHistory,position:0,name:'@everyone'};
+  g.roles.everyone=everyone;
+  g.roles.cache.set(north,everyone);
+  g.roles.cache.set(memberRole,{id:memberRole,name:'Éjszakai próba',permissions:P.SendMessages,position:1});
+  g.channels.cache.set(roomId,{id:roomId,type:ChannelType.GuildText,guildId:north,name:'kávézó',
+    permissionsFor:()=>({has:()=>true}),permissionOverwrites:{cache:new Map([
+      [north,{type:0,deny:P.ViewChannel,allow:0n}],[memberRole,{type:0,deny:0n,allow:P.ViewChannel}]
+    ])}});
+  await surface('/dashboard/guild/'+north+'/next/journey?lang=hu','[data-journey]','journey');
+  await page.fill('[data-nj-find]','ejszakai');
+  await page.check('[data-nj-role] input[name=after]');
+  await page.click('[data-journey] button[type=submit]');
+  await page.waitForSelector('[data-nj-channel~=unlock]');
+  await page.selectOption('[data-nj-filter]','unlock');
+  await page.fill('[data-nj-search]','kavezo');
+  assert.equal(await page.locator('[data-nj-channel]:visible').count(),1);
+  assert.match(await page.textContent('[data-nj-channel]:visible'),/ViewChannel/);
+  await page.selectOption('[data-nj-filter]','lost');
+  assert.equal(await page.locator('[data-nj-channel]:visible').count(),0);
+  await size(320,'journey-results');
+  g.channels.cache.delete(roomId);
+  g.roles.cache.delete(memberRole);
+  g.roles.cache.delete(north);
+  delete g.roles.everyone;
   await page.goto(base+'/owner/themes');
   await page.waitForSelector('#ready:enabled');
   assert.equal(await page.locator('[name=theme] option').count(),11);

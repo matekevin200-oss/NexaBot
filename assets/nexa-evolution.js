@@ -267,6 +267,50 @@
     const finder=$('#find-setting');
     const clean=s=>normalize(s).replace(/[^\p{L}\d]+/gu,' ').trim();
     const matches=(text,words)=>words.every(word=>text.includes(word));
+    const journey=$('[data-journey]');
+    if (journey) {
+      const byText=(selector,search) => {
+        const input=$(search,journey);
+        const rows=all(selector,journey).map(row=>({row,text:clean(row.textContent)}));
+        const filter=$('[data-nj-filter]',journey);
+        const channels=selector==='[data-nj-channel]';
+        function update(){
+          const words=clean(input.value).split(' ');
+          let count=0;
+          for (const {row,text} of rows) {
+            row.hidden=!matches(text,words) || (channels && filter.value!=='all' &&
+              !row.dataset.njChannel.split(' ').includes(filter.value));
+            if (!row.hidden) count++;
+          }
+          if (channels) $('output',journey).textContent=count+' / '+rows.length;
+        }
+        input.addEventListener('input',update);
+        if (channels) filter.addEventListener('change',update);
+        update();
+      };
+      byText('[data-nj-role]','[data-nj-find]');
+      byText('[data-nj-channel]','[data-nj-search]');
+      $('[data-nj-tools]',journey).hidden=false;
+      const copy=$('[data-nj-copy]',journey);
+      copy.hidden=false;
+      copy.addEventListener('click',()=>{
+        $('details',journey).open=true;
+        for (const row of all('[data-nj-role]',journey)) {
+          $('[name=after]',row).checked=$('[name=before]',row).checked;
+        }
+      });
+      // Keep at most 25 per side, matching the server-side validation.
+      const limits=()=>{
+        for (const side of ['before','after']) {
+          const inputs=all('input[name='+side+']',journey);
+          const full=inputs.filter(input=>input.checked).length>=25;
+          for(const input of inputs)input.disabled=full && !input.checked;
+        }
+      };
+      $('form',journey).addEventListener('change',limits);
+      copy.addEventListener('click',limits);
+      limits();
+    }
     const element=(tag,text='')=>{
       const el=document.createElement(tag);
       el.textContent=text;
