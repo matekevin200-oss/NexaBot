@@ -110,18 +110,22 @@ test('Short YouTube share URLs use only the selected ID and deliver audio from a
     {input:sineWave(),timeout:10000});
   assert.equal(media.status,0,String(media.stderr));
   const calls=[];
-  let outage=false;
+  let outage=false, pinnedBody;
   t.mock.method(global,'fetch',async target=>{
     assert.equal(new URL(target.url||target).origin,'https://www.youtube.com');
     if(target.clone) {
       calls.push((await target.clone().json()).videoId);
-      if(outage) return new Response('',{status:503});
+      if(outage==='page') return new Response('',{status:503});
     }
     const video={playabilityStatus:{status:'OK'},
       videoDetails:{videoId:'9y_Qf_0inKk',title:'T. Danny - Padka (Official Music Video)',author:'T. Danny',lengthSeconds:'123',thumbnail:{thumbnails:[]}},
       streamingData:{expiresInSeconds:'3600',adaptiveFormats:[],formats:[{
         itag:18,url:'https://test.googlevideo.com/videoplayback',width:320,height:180,
         audioQuality:'AUDIO_QUALITY_MEDIUM',qualityLabel:'180p',mimeType:'video/mp4; codecs="mp4v, mp4a.40.2"'}]}};
+    if(outage==='timeout') {
+      pinnedBody=Buffer.from(JSON.stringify(video));
+      throw new DOMException('timeout','TimeoutError');
+    }
     if(target.clone) return Response.json(video);
     assert.equal(target,'https://www.youtube.com/watch?v=9y_Qf_0inKk');
     return new Response('<script>var ytInitialPlayerResponse = '+JSON.stringify(video)+';</script>',
@@ -130,8 +134,9 @@ test('Short YouTube share URLs use only the selected ID and deliver audio from a
   t.mock.method(require('node:dns/promises'),'lookup',async()=>[{address:'1.1.1.1',family:4}]);
   t.mock.method(require('node:https'),'request',(url,options,callback)=>{
     const req = new (require('node:events').EventEmitter)();
-    req.end = () => callback(Object.assign(Readable.from([media.stdout]),{
-      statusCode:200,headers:{'content-type':'video/mp4'},setTimeout(){}
+    const player=url.pathname==='/youtubei/v1/player';
+    req.end = () => callback(Object.assign(Readable.from([player?pinnedBody:media.stdout]),{
+      statusCode:200,headers:{'content-type':player?'application/json':'video/mp4'},setTimeout(){}
     }));
     return req;
   });
@@ -146,10 +151,12 @@ test('Short YouTube share URLs use only the selected ID and deliver audio from a
     {input,timeout:10000});
   assert.equal(pcm.status,0,String(pcm.stderr));
   assert.ok(await rmsAtVolume(pcm.stdout,1)>1000);
-  outage=true;
+  outage='page';
   const setting='9y_Qf_0inKk@'+Math.floor(Date.now()/1000);
   assert.equal(await require('../src/music-player').checkPublicAudio(setting),'decoded-audio');
-  assert.equal(calls.length,2);
+  outage='timeout';
+  assert.equal(await require('../src/music-player').checkPublicAudio(setting),'decoded-audio');
+  assert.equal(calls.length,3);
 });
 
 test('optional source check expires and requires real non-silent PCM without joining Discord',async t=>{
