@@ -1113,8 +1113,57 @@ function handleRoomChange(state, before, after) {
   });
 }
 
+// Optional deployment check, off by default. Use the actual source and
+// decoder without touching a guild, creating a voice connection or saving audio.
+async function checkPublicAudio(setting) {
+  const match = /^([\w-]{11})@(\d{10})$/.exec(setting || '');
+  if (!match) return;
+  const age = Date.now() - Number(match[2]) * 1000;
+  if (age < 0 || age > 15 * 60_000 || shuttingDown) return;
+  let stage = 'lookup';
+  let input;
+  let decoder;
+  try {
+    const track = await sources.resolve('https://www.youtube.com/watch?v='+match[1], {}, { playback:true });
+    stage = 'stream';
+    input = await sources.open(track);
+    if (runningDecoders >= MAX_DECODERS || shuttingDown) return 'busy';
+    stage = 'decoder';
+    let finish;
+    const result = new Promise(resolve => { finish = resolve; });
+    decoder = openDecoder(input, () => finish('decode-error'), () => {}, false, false);
+    runningDecoders++;
+    let samples = 0, audible = 0;
+    decoder.output.on('data', chunk => {
+      for (let i=0; i+1<chunk.length; i+=2) {
+        samples++;
+        if (Math.abs(chunk.readInt16LE(i)) > 40) audible++;
+      }
+      if (samples >= 24000 && audible >= 2400) finish('decoded-audio');
+      else if (samples >= 8 * 96000) finish('silent');
+    });
+    decoder.output.once('end', () => finish('insufficient-audio'));
+    const timer = setTimeout(() => finish('decode-timeout'), 12000);
+    try { return await result; } finally { clearTimeout(timer); }
+  } catch {
+    return stage+'-failed';
+  } finally {
+    if (decoder) {
+      runningDecoders--;
+      decoder.stop();
+    } else input?.destroy();
+  }
+}
+
+let checkedSource = false;
 async function restore(client) {
   shuttingDown = false;
+  if (!checkedSource && process.env.NEXA_MUSIC_PROBE) {
+    checkedSource = true;
+    void checkPublicAudio(process.env.NEXA_MUSIC_PROBE).then(result => {
+      if (result) console.info('NEXA MUSIC check · '+result);
+    }).catch(() => console.warn('NEXA MUSIC check · failed'));
+  }
   void companion.start(client).catch(() => console.warn('NEXA Music second client could not start.'));
   const data = await database("SELECT guild_id, config FROM nexabot_music_settings WHERE config->>'alwaysOn' = 'true'");
   for (const { guild_id: guildId, config } of data.rows) {
@@ -1141,4 +1190,4 @@ async function shutdown() {
   await companion.stop();
 }
 
-module.exports = { SCHEMA, alternativeQuery, inspectPlayer, snapshot, activeRooms, getSettings, search, act, restore, shutdown, onChange, canManage, handleVoiceState };
+module.exports = { SCHEMA, checkPublicAudio, alternativeQuery, inspectPlayer, snapshot, activeRooms, getSettings, search, act, restore, shutdown, onChange, canManage, handleVoiceState };

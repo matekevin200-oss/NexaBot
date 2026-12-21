@@ -110,14 +110,22 @@ test('Short YouTube share URLs use only the selected ID and deliver audio from a
     {input:sineWave(),timeout:10000});
   assert.equal(media.status,0,String(media.stderr));
   const calls=[];
+  let outage=false;
   t.mock.method(global,'fetch',async target=>{
     assert.equal(new URL(target.url||target).origin,'https://www.youtube.com');
-    if(target.clone)calls.push((await target.clone().json()).videoId);
-    return Response.json({playabilityStatus:{status:'OK'},
+    if(target.clone) {
+      calls.push((await target.clone().json()).videoId);
+      if(outage) return new Response('',{status:503});
+    }
+    const video={playabilityStatus:{status:'OK'},
       videoDetails:{videoId:'9y_Qf_0inKk',title:'T. Danny - Padka (Official Music Video)',author:'T. Danny',lengthSeconds:'123',thumbnail:{thumbnails:[]}},
       streamingData:{expiresInSeconds:'3600',adaptiveFormats:[],formats:[{
         itag:18,url:'https://test.googlevideo.com/videoplayback',width:320,height:180,
-        audioQuality:'AUDIO_QUALITY_MEDIUM',qualityLabel:'180p',mimeType:'video/mp4; codecs="mp4v, mp4a.40.2"'}]}});
+        audioQuality:'AUDIO_QUALITY_MEDIUM',qualityLabel:'180p',mimeType:'video/mp4; codecs="mp4v, mp4a.40.2"'}]}};
+    if(target.clone) return Response.json(video);
+    assert.equal(target,'https://www.youtube.com/watch?v=9y_Qf_0inKk');
+    return new Response('<script>var ytInitialPlayerResponse = '+JSON.stringify(video)+';</script>',
+      {headers:{'content-type':'text/html'}});
   });
   t.mock.method(require('node:dns/promises'),'lookup',async()=>[{address:'1.1.1.1',family:4}]);
   t.mock.method(require('node:https'),'request',(url,options,callback)=>{
@@ -131,11 +139,34 @@ test('Short YouTube share URLs use only the selected ID and deliver audio from a
   assert.equal(require('../src/music-youtube').youtubeLink(pasted),'https://www.youtube.com/watch?v=9y_Qf_0inKk');
   const song=await sources.resolve(pasted,{}, {playback:true});
   assert.match(song.title,/Padka/);
-  if(calls.length)assert.deepEqual(calls,['9y_Qf_0inKk']);
+  assert.deepEqual(calls,['9y_Qf_0inKk']);
   const input=Buffer.concat(await (await sources.open(song)).toArray());
   const pcm=spawnSync(ffmpeg, ['-loglevel','error','-protocol_whitelist','pipe','-format_whitelist','mov,mp4,m4a,3gp,3g2,mj2',
     '-i','pipe:0','-map','0:a:0','-vn','-sn','-dn','-f','s16le','-ar','48000','-ac','2','pipe:1'],
     {input,timeout:10000});
   assert.equal(pcm.status,0,String(pcm.stderr));
   assert.ok(await rmsAtVolume(pcm.stdout,1)>1000);
+  outage=true;
+  const setting='9y_Qf_0inKk@'+Math.floor(Date.now()/1000);
+  assert.equal(await require('../src/music-player').checkPublicAudio(setting),'decoded-audio');
+  assert.equal(calls.length,2);
+});
+
+test('optional source check expires and requires real non-silent PCM without joining Discord',async t=>{
+  const {checkPublicAudio}=require('../src/music-player');
+  const sources=require('../src/music-sources');
+  const now=Math.floor(Date.now()/1000);
+  const id='9y_Qf_0inKk';
+  let wave=sineWave();
+  const calls=t.mock.method(sources,'resolve',async()=>sources.localAudio({name:'Audio.wav',bytes:wave}));
+  for (const setting of ['',id,id+'@'+(now-901),id+'@'+(now+300),'https://example.net@'+now]) {
+    assert.equal(await checkPublicAudio(setting),undefined);
+  }
+  assert.equal(calls.mock.calls.length,0);
+  assert.equal(await checkPublicAudio(id+'@'+now),'decoded-audio');
+  assert.deepEqual(calls.mock.calls[0].arguments,['https://www.youtube.com/watch?v='+id,{}, {playback:true}]);
+  wave.fill(0,44);
+  assert.equal(await checkPublicAudio(id+'@'+now),'insufficient-audio');
+  calls.mock.mockImplementation(async()=>{throw Error('SECRET');});
+  assert.equal(await checkPublicAudio(id+'@'+now),'lookup-failed');
 });
