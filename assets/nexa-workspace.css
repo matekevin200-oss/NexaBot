@@ -447,3 +447,111 @@
 .n6-summary .owner-hub-list .server-icon{white-space:nowrap;font-size:13px;font-weight:650;display:grid;place-items:center}
 .n6-content .music-hero .music-art>[data-music-art-empty]:not([hidden]){display:grid;align-items:center}
 .n6-content .music-hero [data-music-art-empty] img{width:100%;height:100%;object-fit:cover}
+
+.n6-site{
+  --card:color-mix(in srgb,var(--ink) 88%,var(--beam));
+  --card2:color-mix(in srgb,var(--ink) 80%,var(--beam));
+}
+.n6-site .sidebar .side-link[aria-current]{box-shadow:inset 3px 0 var(--mint);background:linear-gradient(95deg,var(--card2),var(--soft))}
+@layer evolution{
+  .n6-site .n6-content :is(.card,.stat,.owner-hub-pane,.n5-panel,.music-card,.nx-box,.n5-widget,.owner-directory-card,.helpdesk-server){
+    background:linear-gradient(132deg,color-mix(in srgb,var(--card) 96%,var(--mint)),var(--card) 58%)!important;
+    box-shadow:inset 0 1px #eff6ff08,0 8px 30px #0001!important
+  }
+  .n6-site .n6-content .btn:not(.secondary,.danger,.red){
+    background:linear-gradient(120deg,color-mix(in srgb,var(--mint) 57%,white),var(--mint))!important
+  }
+  .n6-content .n6-found{outline:2px solid var(--mint)!important;outline-offset:4px!important}
+  .n6-content .n6-find-option{margin-top:5px!important;display:inline-flex!important;padding:4px 0!important;min-height:28px!important;border:0!important;
+    color:var(--mint)!important;background:none!important;font-size:13px!important}
+}
+.n6-content .n6-setting-search{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center}
+.n6-content .n6-setting-search .search{width:100%}
+.n6-content .n6-setting-search output{white-space:normal}
+#setting-results{grid-column:1/-1;max-height:min(350px,48vh);overflow:auto;overscroll-behavior:contain;position:relative;
+  border:1px solid var(--edge);background:var(--card);border-radius:12px}
+#setting-results [role=option]{display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer;padding:12px 16px;color:var(--text);border-bottom:1px solid var(--line)}
+#setting-results [role=option]:hover,#setting-results [aria-selected=true]{color:var(--mint);background:var(--soft);box-shadow:inset 3px 0 var(--mint)}
+#setting-results small{color:var(--muted);text-align:right;font-size:12px}
+.n6-option-dialog{width:min(92vw,480px);max-height:90dvh;padding:20px;overflow:auto;background:var(--card);border:1px solid var(--edge);border-radius:14px;color:var(--text)}
+.n6-option-dialog h2{font-size:21px;margin:0 0 16px}
+.n6-option-dialog>div{max-height:48dvh;overflow-y:auto;display:grid;gap:4px;margin:14px 0}
+.n6-option-dialog>div button{justify-content:flex-start;background:none;border-color:transparent;text-align:left;overflow-wrap:anywhere}
+.n6-option-dialog>div button[aria-pressed=true]{background:var(--soft);border-color:var(--mint)}
+.n6-option-dialog>div button[aria-pressed=true]:before{content:'✓'}
+.n6-option-dialog::backdrop{background:#010818ca}
+@media(max-width:600px){
+  .n6-content .n6-setting-search{grid-template-columns:1fr}
+  #setting-results [role=option]{align-items:flex-start;flex-direction:column;gap:3px}
+}
+
+
+/* Customer inbox, server tickets and the support queue share one layout. */
+.n6-desk{container:desk / inline-size}
+.n6-desk .n6-desk-grid{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(320px,1fr);align-items:start;gap:20px}
+.n6-desk .n6-row,.n6-desk .n6-query,.n6-desk .actions,.n6-desk .n6-ticket-tabs{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.n6-desk .n6-row{justify-content:space-between;margin-bottom:16px}
+.n6-desk .n6-row h2{margin:0;min-width:0}
+.n6-desk .n6-query{margin-bottom:20px}
+.n6-desk .n6-query input{flex:1 1 190px}
+.n6-desk .n6-query select{flex:1 0 145px;width:auto;max-width:205px}
+.n6-desk .n6-query :is(input,select){margin:0}
+.n6-desk .n6-ticket-tabs{border-bottom:1px solid var(--line);gap:6px 16px}
+.n6-desk .n6-ticket-tabs a{padding:10px 0;color:var(--muted);font-size:14px;font-weight:550;border-bottom:2px solid transparent}
+.n6-desk .n6-ticket-tabs a:is([aria-current],:hover){color:var(--mint);border-bottom-color:currentColor}
+.n6-desk .n6-ticket-tabs b{font-size:12px;background:var(--soft);border-radius:8px;padding:3px 6px}
+.n6-desk .n6-case{display:grid;align-items:center;gap:13px;grid-template-columns:auto minmax(0,1fr) auto auto;padding:18px 4px;color:var(--text);border-bottom:1px solid var(--line);text-decoration:none}
+.n6-desk .n6-case:hover{color:var(--mint);background:var(--soft)}
+.n6-case strong{display:block;line-height:1.35}
+.n6-case small,.n6-desk .n6-ai small{display:block;font-weight:400;color:var(--muted);line-height:1.5;margin-top:5px}
+.n6-case time{display:block;font-variant-numeric:tabular-nums}
+.n6-ticket-id{font:600 13px ui-monospace,monospace;color:var(--mint)}
+.n6-status{font-size:12px;font-weight:650;border-radius:20px;padding:5px 11px;background:var(--soft);color:var(--muted)}
+.n6-status[data-status=open],.n6-desk .is-live{color:var(--mint)}
+.n6-status[data-status=pending]{background:#ffaa341c;color:#ffd997}
+.n6-empty{padding:42px 12px;text-align:center;color:var(--muted)}
+.n6-desk .n6-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.n6-desk .n6-pair label{margin:8px 0 0}
+.n6-desk .n6-pair select{width:100%}
+.n6-desk .section form label{font-size:14px}
+.n6-desk .section form textarea{resize:vertical;min-height:84px;display:block;width:100%;margin-top:7px}
+.n6-desk .section form>.btn{margin-top:10px}
+.n6-desk details{border-block:1px solid var(--line);padding:14px 0;margin:12px 0;font-size:14px}
+.n6-desk summary{cursor:pointer;color:var(--mint);font-weight:600}
+.n6-desk .n6-ticket-side dl{margin:12px 0}
+.n6-desk .n6-ticket-side dt{font-size:12px;color:var(--muted);margin:14px 0 3px}
+.n6-desk .n6-ticket-side dd{margin:0;white-space:pre-wrap}
+.n6-desk .n6-thread :is([data-support-messages],[data-live-message-list]){
+  display:flex;flex-direction:column;gap:14px;max-height:56vh;overflow-y:auto;scrollbar-color:var(--edge) transparent;padding:8px 6px 15px 0;
+  border-bottom:1px solid var(--line);margin:10px 0 18px
+}
+.n6-desk :is(.n6-msg,.op-message){flex:none;align-self:start;max-width:93%;padding:14px 18px;border-radius:5px 16px 16px;
+  background:var(--ink);border:1px solid var(--line);overflow-wrap:anywhere;line-height:1.65}
+.n6-desk .n6-msg[data-kind=me]{align-self:end;border-radius:16px 5px 16px 16px;background:var(--soft);border-color:var(--edge)}
+.n6-desk .n6-msg[data-kind=note]{background:#ffaa3412;border-color:#ffc57859;align-self:stretch;max-width:none}
+.n6-desk .n6-msg[data-kind=note] small,.n6-desk .n6-note summary{color:#ffd997}
+.n6-desk :is(.n6-msg,.op-message) small{display:block;font-size:12px;line-height:1.6;color:var(--muted);margin-bottom:5px}
+.n6-desk :is(.n6-msg p,.op-message,.n6-pre){white-space:pre-wrap;color:var(--text);margin:0}
+.n6-desk .n6-counter{display:block;color:var(--muted);text-align:right;font-size:12px;font-weight:400;margin:6px 0}
+.n6-desk .n6-tools form+form{margin-top:16px;padding-top:12px;border-top:1px solid var(--line)}
+.n6-desk .n6-tools a:not([hidden]){display:block}
+.n6-desk [data-desk-search]{max-width:540px;margin-bottom:18px}
+.n6-desk .helpdesk-server-icon{font-size:18px;font-weight:700;color:var(--mint)}
+.n6-desk form[aria-busy] button{opacity:.55;cursor:progress}
+@layer evolution{
+  .n6-desk .card.section{margin:0 0 18px!important;max-width:100%!important}
+  .n6-content .n6-desk form>label.n6-ai{display:flex!important;align-items:start;gap:12px;margin:12px 0!important}
+  .n6-content .n6-ai input{flex:none!important;margin:2px 0!important}
+  .n6-desk [hidden],.n6-setting-search[hidden],.guild-console-jump [hidden]{display:none!important}
+}
+@container desk (max-width: 880px){
+  .n6-desk .n6-desk-grid{grid-template-columns:1fr;gap:0}
+}
+@container desk (max-width: 560px){
+  .n6-desk .n6-case{grid-template-columns:1fr auto;gap:10px}
+  .n6-desk .n6-subject{grid-column:1/-1;grid-row:2}
+  .n6-desk .n6-case>span:last-child{display:none}
+  .n6-desk .n6-pair{grid-template-columns:1fr;gap:0}
+  .n6-desk .n6-query input{flex-basis:100%}
+  .n6-desk .n6-query select{max-width:100%}
+}

@@ -35,7 +35,8 @@ const {
   inviteUrl
 } = require('./config');
 const { ticketPanel, staffPanel } = require('./panels');
-const { listWebTickets, listAllWebTickets, getWebTicket, createWebTicket, addWebReply, manageWebTicket, addInternalNote, rateWebTicket, requestWebHuman, listNotifications, markNotificationsRead } = require('./web-support');
+const desk=require('./support-web');
+const { ticketInbox, getWebTicket, createWebTicket, addWebReply, manageWebTicket, addInternalNote, rateWebTicket, requestWebHuman, listNotifications, markNotificationsRead } = require('./web-support');
 const webSupportAi = require('./web-support-ai');
 const { controlCenterPanel } = require('./control-center');
 const {
@@ -462,17 +463,67 @@ function wireDraft(form){
   form.addEventListener('input',save);
   form.addEventListener('change',save);
 }
-function renderSupportMessages(root,messages){const list=qs('[data-support-messages]',root);if(!list)return;const current=Number(list.dataset.count||0);const signature=messages.map(m=>[m.id,m.content,m.discord_state].join(':')).join('|');if(root.dataset.messageSignature===signature)return;root.dataset.messageSignature=signature;list.replaceChildren();for(const message of messages){const article=document.createElement('article');article.className='card support-message';const kicker=document.createElement('div');kicker.className='section-kicker';kicker.textContent=message.internal?'INTERNAL NOTE':(message.source==='discord'?'NEXA SUPPORT':message.source==='system'?'SYSTEM':'YOU • WEB');const author=document.createElement('strong');author.textContent=message.author_name||'NEXA';const body=document.createElement('p');body.textContent=message.content||'';const time=document.createElement('div');time.className='muted';time.textContent=new Date(message.created_at).toLocaleString()+(message.discord_state==='failed'?' • Discord-küldésre vár':'');article.append(kicker,author,body,time);list.append(article);}list.dataset.count=String(messages.length);const last=list.lastElementChild;if(last)last.scrollIntoView({behavior:'smooth',block:'nearest'});}
-function applyTicketState(root,ticket){const hu=document.documentElement.lang==='hu';const statusLabels=hu?{open:'nyitott',pending:'várakozik',closed:'lezárt'}:{open:'open',pending:'pending',closed:'closed'};const previous=root.dataset.ticketStatus||'';root.dataset.ticketStatus=ticket.status||previous;const status=qs('[data-support-status]',root);if(status)status.textContent=statusLabels[ticket.status]||ticket.status||'—';const assignee=qs('[data-support-assignee]',root);if(assignee)assignee.textContent=ticket.assigned_name||(hu?'Nincs kijelölve':'Unassigned');const revision=qs('[name="revision"]',root);if(revision&&ticket.revision)revision.value=ticket.revision;const priority=qs('[name="value"]',root);if(priority&&priority.tagName==='SELECT'&&document.activeElement!==priority)priority.value=ticket.priority;const stateSelect=qs('[name="status_value"]',root);if(stateSelect&&document.activeElement!==stateSelect)stateSelect.value=ticket.status;const human=qs('[data-support-human]',root);if(human)human.hidden=!ticket.ai_active||ticket.status==='closed';const composer=qs('[data-support-composer]',root);const closed=qs('[data-support-closed]',root);if(composer)composer.hidden=ticket.status==='closed';if(closed)closed.hidden=ticket.status!=='closed';if(previous&&ticket.status&&previous!==ticket.status){toast((hu?'Ticket állapot: ':'Ticket status: ')+(statusLabels[ticket.status]||ticket.status),'success',3400);}}
+function renderSupportMessages(root,messages){
+  const list=qs('[data-support-messages]',root);
+  if(!list)return;
+  const signature=messages.map(m=>[m.id,m.discord_state]).join('|');
+  if(root.dataset.messageSignature===signature)return;
+  const nearEnd=!root.dataset.messageSignature||list.scrollHeight-list.scrollTop-list.clientHeight<60;
+  root.dataset.messageSignature=signature;
+  const previous=list.scrollTop,fragment=document.createDocumentFragment();
+  for(const m of messages){
+    const article=document.createElement('article');
+    article.className='n6-msg';
+    article.dataset.kind=m.kind;
+    const meta=document.createElement('small');
+    meta.textContent=m.label+' · '+(m.author_name||'NEXA')+' · '+new Date(m.created_at).toLocaleString(document.documentElement.lang);
+    const body=document.createElement('p');
+    body.textContent=m.content;
+    article.append(meta,body);
+    fragment.append(article);
+  }
+  list.replaceChildren(fragment);
+  list.scrollTop=nearEnd?list.scrollHeight:previous;
+}
+function applyTicketState(root,ticket){
+  const hu=document.documentElement.lang==='hu';
+  const label=(selector,value)=>{const el=qs(selector,root);if(el)el.textContent=value;};
+  root.dataset.ticketStatus=ticket.status;
+  const state=qs('[data-support-status]',root);
+  state.textContent=ticket.status_label;
+  state.dataset.status=ticket.status;
+  label('[data-support-assignee]',ticket.assigned_name||(hu?'Nincs kijelölve':'Unassigned'));
+  label('[data-support-priority]',ticket.priority_label);
+  label('[data-support-target]',ticket.metrics.targetHours+(hu?' óra':' hours'));
+  label('[data-close-reason]',ticket.close_reason||'');
+  label('[data-support-delivery]',ticket.discord_state==='synced'?
+    (hu?'Discorddal szinkronizálva':'Synced with Discord'):
+    (hu?'Mentve. A Discord-szinkronra még várni kell.':'Saved here. Waiting for Discord sync.'));
+  qs('[data-support-delay]',root).hidden=!ticket.metrics.overdue;
+  const closed=!['open','pending'].includes(ticket.status);
+  const human=qs('[data-support-human]',root);
+  if(human)human.hidden=!ticket.ai_active||closed;
+  const rating=qs('[data-rating]',root);
+  if(rating)rating.hidden=ticket.status!=='closed'||!!ticket.rating;
+  qs('[data-support-composer]',root).hidden=closed;
+  qs('[data-support-closed]',root).hidden=!closed;
+  // Never silently promote an old management form to the latest revision.
+  const tools=qs('[data-support-controls]',root);
+  if(tools && Number(qs('[name=revision]',tools).value)!==Number(ticket.revision)){
+    qs('[data-support-stale]',tools).hidden=false;
+    for(const button of qsa('button',tools))button.disabled=true;
+  }
+}
+
 async function refreshSupport(root){
   const id=root.dataset.ticketId;if(!id||root.dataset.historyPage==='1'||document.hidden||root.dataset.syncBusy==='1'||Date.now()<Number(root.dataset.syncRetry||0))return;
   root.dataset.syncBusy='1';const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),10000);
   try{
-    const response=await fetch('/api/support/'+encodeURIComponent(id),{headers:{Accept:'application/json'},cache:'no-store',signal:controller.signal});
+    const response=await fetch('/api/support/'+encodeURIComponent(id)+(root.dataset.staff==='1'?'?staff=1':''),{headers:{Accept:'application/json'},cache:'no-store',signal:controller.signal});
     if(!response.ok)throw new Error(response.status===401?'session':'sync');const data=await response.json();
     if(Number(data.ticket?.revision||0)<Number(root.dataset.currentRevision||0))return;
     root.dataset.currentRevision=String(data.ticket?.revision||0);root.dataset.syncFailures='0';root.dataset.syncRetry='0';applyTicketState(root,data.ticket||{});
-    const sync=qs('[data-live-sync]',root);if(sync){sync.textContent=(document.documentElement.lang==='hu'?'ÉLŐ':'LIVE')+' · '+new Date().toLocaleTimeString();sync.classList.add('is-live');}
+    const sync=qs('[data-live-sync]',root);if(sync){sync.textContent=(document.documentElement.lang==='hu'?'ÉLŐ':'LIVE')+' · '+new Date().toLocaleTimeString(document.documentElement.lang);sync.classList.add('is-live');}
     renderSupportMessages(root,data.messages||[]);
   }catch(error){
     const failures=Math.min(5,Number(root.dataset.syncFailures||0)+1);root.dataset.syncFailures=String(failures);root.dataset.syncRetry=String(Date.now()+Math.min(30000,1800*2**failures));
@@ -587,7 +638,14 @@ function wireHomeDemo(){
     });
   }
 }
-document.addEventListener('DOMContentLoaded',()=>{markNavigation();focusRequestedField();wireSidebar();wireHomeDemo();wireServerCarousel();wireModuleStates();wireBtkSearch();qsa('form[data-smart-settings]').forEach((form)=>{wireDraft(form);wireLevelRewards(form);form.addEventListener('submit',(event)=>{if(!validateSettings(form)){event.preventDefault();return;}const state=qs('[data-draft-state]',form);if(state){state.textContent=document.documentElement.lang==='hu'?'Mentés…':'Saving…';state.classList.remove('unsaved');}});});wireTicketPanelTypes();wireTicketDefaults();if(new URLSearchParams(location.search).get('saved')==='1')toast(document.documentElement.lang==='hu'?'A beállítások sikeresen mentve.':'Settings saved successfully.','success');qsa('[data-live-support]').forEach((root)=>{refreshSupport(root);setInterval(()=>refreshSupport(root),1800);});});
+document.addEventListener('DOMContentLoaded',()=>{markNavigation();focusRequestedField();wireSidebar();wireHomeDemo();wireServerCarousel();wireModuleStates();wireBtkSearch();qsa('form[data-smart-settings]').forEach((form)=>{wireDraft(form);wireLevelRewards(form);form.addEventListener('submit',(event)=>{if(!validateSettings(form)){event.preventDefault();return;}const state=qs('[data-draft-state]',form);if(state){state.textContent=document.documentElement.lang==='hu'?'Mentés…':'Saving…';state.classList.remove('unsaved');}});});wireTicketPanelTypes();wireTicketDefaults();if(new URLSearchParams(location.search).get('saved')==='1')toast(document.documentElement.lang==='hu'?'A beállítások sikeresen mentve.':'Settings saved successfully.','success');qsa('[data-live-support]').forEach(root=>{
+    if(root.dataset.historyPage==='1')return;
+    const list=qs('[data-support-messages]',root);
+    list.scrollTop=list.scrollHeight;
+    refreshSupport(root);
+    setInterval(()=>refreshSupport(root),4500);
+    document.addEventListener('visibilitychange',()=>refreshSupport(root));
+  });});
 window.addEventListener('hashchange',markNavigation);
 })();`;
 }
@@ -4139,13 +4197,18 @@ function settingsPage(guild, config, session, saved = false, options = {}) {
     ['shift', en ? 'Shifts' : 'Szolgálat'],
     ['ai', 'NEXA AI'],
     ['branding', en ? 'Appearance' : 'Megjelenés'],
-    ['anti-raid', en ? 'Protection' : 'Védelem']
+    ['anti-raid', 'Anti-Raid'],
+    ['protection', en ? 'Message protection' : 'Üzenetvédelem'],
+    ['bot-guard', en ? 'Bot protection' : 'Botvédelem']
   ];
   const connected = guild.available !== false;
   const banner = guild.banner
     ? `<img class="guild-console-banner" src="https://cdn.discordapp.com/banners/${guildId}/${escapeHtml(guild.banner)}.webp?size=1024" alt="" decoding="async">`
     : '';
+  const viewer=guild.members.cache.get(session.user.id);
+  const ticketStaff=session.user.id===guild.ownerId || (viewer?.guild && panelTypes.some(type=>require('./ticket-operations').isTicketStaff(viewer,type)));
   const relatedLinks=`
+      ${ticketStaff?`<a class="guild-console-action" href="/dashboard/guild/${guildId}/operations/tickets">${en?'Ticket queue':'Ticketkezelés'}</a>`:''}
       ${options.showBtk ? `<a class="guild-console-action" href="/dashboard/guild/${guildId}/btk">BTK</a>` : ''}
       <a class="guild-console-action" href="/dashboard/guild/${guildId}/network/mirror">NEXA MIRROR</a>
       <a class="guild-console-action" href="/dashboard/guild/${guildId}/emergency-hamburg">Emergency Hamburg</a>
@@ -4323,51 +4386,25 @@ async function customCommandsPage(guild, session, saved = false) {
   return layout('Custom Commands', `<div class="page-head"><div><div class="section-kicker">${escapeHtml(guild.name)}</div><h1>Custom Commands</h1><p class="muted">${en ? 'Create safe custom !commands with text, embed or link-button responses.' : 'Saját !parancsok biztonságos szöveges, embed vagy linkgombos válasszal.'}</p></div><a class="btn secondary" href="/dashboard/guild/${guild.id}">← ${en ? 'Settings' : 'Beállítások'}</a></div>${saved ? `<div class="notice">✓ ${en ? 'Command saved.' : 'A parancs mentve.'}</div>` : ''}<section class="card section"><h2>${en ? 'Create or update a command' : 'Parancs létrehozása vagy módosítása'}</h2><form method="post" action="/dashboard/guild/${guild.id}/commands"><input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}"><div class="field-grid"><div><label>${en ? 'Command name' : 'Parancs neve'}</label><input type="text" name="name" placeholder="rules" maxlength="32" required></div><div><label>${en ? 'Response type' : 'Válasz típusa'}</label><select name="type"><option value="text">${en ? 'Text' : 'Szöveg'}</option><option value="embed">Embed</option><option value="button">${en ? 'Link button' : 'Linkgomb'}</option></select></div><div><label>${en ? 'Embed title' : 'Embed címe'}</label><input type="text" name="title" maxlength="200"></div><div><label>${en ? 'Response' : 'Válasz'}</label><textarea name="content" maxlength="1900" required></textarea></div><div><label>${en ? 'Button label' : 'Gomb felirata'}</label><input type="text" name="button_label" maxlength="80" placeholder="${en ? 'Open website' : 'Weboldal megnyitása'}"></div><div><label>${en ? 'Button HTTPS URL' : 'Gomb HTTPS-linkje'}</label><input type="url" name="button_url" maxlength="500" placeholder="https://example.com"></div></div><button class="btn green" type="submit">${en ? 'Save' : 'Mentés'}</button></form></section><div class="grid">${cards}</div>`, session, getGuildConfig(guild.id).branding, en ? 'en' : 'hu');
 }
 
-async function webSupportPage(session, notice = '') {
-  const en = (session?.language || 'en') !== 'hu';
-  const tickets = await listWebTickets(session.user.id);
-  const ticketAiProvider = require('./ticket-ai-provider');
-  const aiOption = webSupportAi.available() ? `<input type="hidden" name="ai_provider" value="${escapeHtml(ticketAiProvider.selectedProvider())}">
-    <p class="muted">${en
-      ? 'For non-urgent technical, bug and general requests, NEXA AI replies first. '+ticketAiProvider.providerName()+' processes your messages. You can request a human agent in the ticket.'
-      : 'Nem sürgős technikai, hibajelentési és általános kérdésekre először a NEXA AI válaszol. Az üzeneteidet a '+ticketAiProvider.providerName()+' dolgozza fel. A ticketben kérhetsz emberi ügyintézőt.'}</p>` : '';
-
-  const statusText = (status) => en ? ({ open: 'OPEN', pending: 'PENDING', closed: 'CLOSED' }[status] || String(status).toUpperCase()) : ({ open: 'NYITOTT', pending: 'VÁRAKOZIK', closed: 'LEZÁRT' }[status] || String(status).toUpperCase());
-  const rows = tickets.length ? tickets.map((ticket) => `<a class="record" href="/support/${ticket.id}" style="text-decoration:none"><div><strong>#${ticket.id} • ${escapeHtml(ticket.subject)}</strong><div class="muted">${escapeHtml(ticket.category)} • ${escapeHtml(new Date(ticket.updated_at).toLocaleString(en ? 'en-GB' : 'hu-HU'))}</div></div><span class="badge ${ticket.status === 'open' ? 'ultimate' : ''}">${statusText(ticket.status)}</span></a>`).join('') : `<div class="notice warn">${en ? 'You have no web support tickets yet.' : 'Még nincs webes segítségkérésed.'}</div>`;
-  const content = `<div class="page-head"><div><div class="section-kicker">NEXA · SUPPORT OPERATIONS</div><h1>${en ? 'Support Center' : 'Segítségkérés'}</h1><p class="muted">${en ? 'Your request opens a private ticket on the official NEXA Support server. Replies and status changes appear here automatically.' : 'A kérésedből privát ticket nyílik a hivatalos NEXA Support szerveren. A válaszokat és állapotváltozásokat itt automatikusan követheted.'}</p></div><a class="btn secondary" href="/dashboard">← ${en?'Dashboard':'Kezelőfelület'}</a></div>${notice ? `<div class="notice">${escapeHtml(notice)}</div>` : ''}<div class="grid"><section class="card section"><h2>${en ? 'New support request' : 'Új segítségkérés'}</h2><form method="post" action="/support"><input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}"><input type="hidden" name="request_key" value="${crypto.randomBytes(16).toString('hex')}"><div class="field-grid"><div><label>${en ? 'Subject' : 'Téma'}</label><input type="text" name="subject" maxlength="100" required placeholder="${en ? 'What do you need help with?' : 'Miben kérsz segítséget?'}"></div><div><label>${en ? 'Category' : 'Kategória'}</label><select name="category"><option value="technical">${en ? 'Technical support' : 'Technikai segítség'}</option><option value="bug">${en ? 'Bug report' : 'Hibajelentés'}</option><option value="partnership">${en ? 'Partnership' : 'Partnerség'}</option><option value="other">${en ? 'Other' : 'Egyéb'}</option></select></div><div><label>${en ? 'Priority' : 'Prioritás'}</label><select name="priority"><option value="low">${en ? 'Low' : 'Alacsony'}</option><option value="normal" selected>${en ? 'Normal' : 'Normál'}</option><option value="high">${en ? 'High' : 'Magas'}</option><option value="urgent">${en ? 'Urgent' : 'Sürgős'}</option></select></div></div><label>${en ? 'Message' : 'Üzenet'}</label><textarea name="content" maxlength="4000" required placeholder="${en ? 'Describe the problem in detail…' : 'Írd le pontosan a problémát…'}"></textarea><div class="field-grid"><div><label>${en?'Affected Discord server ID (optional)':'Érintett Discord-szerver-ID (opcionális)'}</label><input name="server_id" pattern="[0-9]{16,22}" maxlength="22"></div><div><label>${en?'Steps to reproduce (for bugs)':'Hiba előidézésének lépései'}</label><textarea name="steps" maxlength="1000"></textarea></div><div><label>${en?'Expected result':'Elvárt működés'}</label><textarea name="expected" maxlength="1000"></textarea></div></div>${aiOption}<button class="btn green" type="submit">${en ? 'Open ticket' : 'Ticket megnyitása'}</button></form></section><section class="card section"><h2>${en ? 'My previous tickets' : 'Korábbi ügyeim'}</h2><div class="record-list">${rows}</div></section></div>`;
-  return layout(en ? 'Web Support' : 'Webes segítség', content, session, null);
+async function webSupportPage(session,params,values=null,error='') {
+  const data=await ticketInbox(session.user.id,params);
+  const ai=require('./ticket-ai-provider');
+  const provider=webSupportAi.available()?{id:ai.selectedProvider(),name:ai.providerName()}:null;
+  return layout(session.language==='hu'?'Webes segítség':'Web Support',desk.start(session,data,{provider,values,error}),session);
+}
+async function ownerSupportPage(session,url){
+  const data=await ticketInbox(session.user.id,url.searchParams,true);
+  return layout('Owner Support',desk.queue(session,data,supportModerationControl(session,escapeHtml)),session);
+}
+function webSupportTicketPage(data,session,staff=false){
+  const rating=!staff && data.ticket.ai_state==='off' && ticketOptions(getGuildConfig(SUPPORT_GUILD_ID).tickets).ratingEnabled;
+  return layout(`Support #${data.ticket.id}`,desk.thread(session,data,{staff,rating}),session);
+}
+function validTicketCursor(id,before){
+  const valid=value=>/^\d{1,19}$/.test(value) && BigInt(value)<=9223372036854775807n;
+  return valid(id)&&(before===null||valid(before));
 }
 
-async function webSupportTicketPage(ticketData, session) {
-  const { ticket, messages } = ticketData;
-  const en = (session?.language || 'en') !== 'hu';
-  const sourceText = (message) => message.internal ? (en ? 'INTERNAL NOTE' : 'BELSŐ JEGYZET') : message.source === 'discord' ? 'NEXA SUPPORT' : message.source === 'system' ? (en ? 'SYSTEM' : 'RENDSZER') : (en ? 'YOU • WEB' : 'TE • WEB');
-  const messageHtml = messages.map((message) => `<article class="card support-message"><div class="section-kicker">${sourceText(message)}</div><strong>${escapeHtml(message.author_name || 'NEXA')}</strong><p>${escapeHtml(message.content).replaceAll('\n', '<br>')}</p><div class="muted">${escapeHtml(new Date(message.created_at).toLocaleString(en ? 'en-GB' : 'hu-HU'))}</div></article>`).join('');
-  const rating = ticket.ai_state === 'off' && ticketOptions(getGuildConfig(SUPPORT_GUILD_ID).tickets).ratingEnabled && ticket.status === 'closed' && !ticket.rating ? `<section class="card section" style="margin-top:18px"><h2>${en ? 'Rate your support experience' : 'Értékeld az ügyintézést'}</h2><form method="post" action="/support/${ticket.id}/rate"><input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}"><div class="field-grid"><div><label>${en ? 'Rating' : 'Értékelés'}</label><select name="rating"><option value="5">5 • ${en ? 'Excellent' : 'Kiváló'}</option><option value="4">4 • ${en ? 'Good' : 'Jó'}</option><option value="3">3 • ${en ? 'Okay' : 'Rendben'}</option><option value="2">2 • ${en ? 'Poor' : 'Gyenge'}</option><option value="1">1 • ${en ? 'Bad' : 'Rossz'}</option></select></div><div><label>${en ? 'Comment' : 'Megjegyzés'}</label><textarea name="comment" maxlength="1000"></textarea></div></div><button class="btn green" type="submit">${en ? 'Submit rating' : 'Értékelés elküldése'}</button></form></section>` : '';
-  const handoff = ticket.user_id === session.user.id && ticket.ai_state === 'active' ? `
-    <form method="post" action="/support/${ticket.id}/human" data-support-human${ticket.status === 'closed' || ticket.first_response_at || ticket.assigned_to ? ' hidden' : ''}>
-      <input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}">
-      <button class="btn secondary" type="submit">Emberi ügyintézőt kérek</button>
-    </form>` : '';
-  const statusText = en ? ticket.status : ({ open: 'nyitott', pending: 'várakozik', closed: 'lezárt' }[ticket.status] || ticket.status);
-  const content = `<div data-live-support data-history-page="${ticketData.historyPage?1:0}" data-ticket-id="${ticket.id}" data-ticket-status="${escapeHtml(ticket.status)}"><div class="page-head"><div><div class="section-kicker">WEB SUPPORT #${ticket.id} • ${escapeHtml(String(ticket.priority || 'normal').toUpperCase())}</div><h1>${escapeHtml(ticket.subject)}</h1><p class="muted">${en ? 'Status' : 'Állapot'}: <strong data-support-status>${escapeHtml(statusText)}</strong> • ${en ? 'Agent' : 'Ügyintéző'}: <strong data-support-assignee>${escapeHtml(ticket.assigned_name || (en ? 'Unassigned' : 'Nincs kijelölve'))}</strong> • <span class="live-sync" data-live-sync>${en ? 'CONNECTING' : 'KAPCSOLÓDÁS'}</span></p></div><a class="btn secondary" href="/support/${ticket.id}/transcript">${en?'Conversation export':'Beszélgetés export'}</a><a class="btn secondary" href="/support">← ${en ? 'My tickets' : 'Jegyeim'}</a></div><div class="notice ${ticket.discord_state==='failed'?'warn':''}">${en?'First reply target':'Első válasz célideje'}: ${ticket.metrics?.targetHours||24} ${en?'hours':'óra'} • ${ticket.discord_state==='failed'?(en?'Your request is saved; Discord sync is waiting.':'A kérésed mentve van; a Discord-szinkron javításra vár.'):(en?'Discord connected':'Discord kapcsolódva')}${ticket.close_reason?' • '+escapeHtml(ticket.close_reason):''}</div><div class="record-list" data-support-messages data-count="${messages.length}">${messageHtml || `<div class="notice">${en ? 'No messages yet.' : 'Még nincs üzenet.'}</div>`}</div><section class="card section support-composer" data-support-composer style="margin-top:18px"${ticket.status === 'closed' ? ' hidden' : ''}><h2>${en ? 'Send a reply' : 'Válasz küldése'}</h2><form method="post" action="/support/${ticket.id}/reply"><input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}"><textarea name="content" maxlength="4000" required placeholder="${en ? 'Write your reply…' : 'Írd meg a válaszod…'}"></textarea><button class="btn green" type="submit">${en ? 'Send reply' : 'Válasz küldése'}</button></form>${handoff}</section><div class="notice warn support-closed" data-support-closed${ticket.status === 'closed' ? '' : ' hidden'}>${en ? 'This ticket is closed. Reopen it from Discord or Support Operations to continue.' : 'Ez a ticket le van zárva. A folytatáshoz nyisd újra Discordról vagy a Support Operations felületén.'}${ticket.rating ? ` ${en ? 'Your rating' : 'Értékelésed'}: ${Number(ticket.rating)}/5.` : ''}</div>${rating}<div class="actions">${ticketData.previous?`<a class="btn secondary" href="/support/${ticket.id}?before=${escapeHtml(ticketData.previous)}">Korábbi üzenetek</a>`:''}${ticketData.historyPage?`<a class="btn" href="/support/${ticket.id}">Legfrissebb üzenetek</a>`:''}</div></div>`;
-  return layout(`Support #${ticket.id}`, content, session, null);
-}
-
-async function ownerSupportPage(session, url) {
-  const tickets = await listAllWebTickets({ status: url.searchParams.get('status') || '', priority: url.searchParams.get('priority') || '', search: url.searchParams.get('q') || '' });
-  const counts = tickets.reduce((acc, ticket) => { acc[ticket.status] = (acc[ticket.status] || 0) + 1; return acc; }, {});
-  const rows = tickets.map((ticket) => `<a class="record" href="/owner/support/${ticket.id}" style="text-decoration:none"><div><strong>#${ticket.id} • ${escapeHtml(ticket.subject)}</strong><div class="muted">${escapeHtml(ticket.username)} • ${escapeHtml(ticket.category)}</div></div><div><span class="badge ${ticket.priority === 'urgent' ? 'pro' : ''}">${escapeHtml(String(ticket.priority).toUpperCase())}</span></div><div>${escapeHtml(ticket.assigned_name || 'Nincs felelős')}</div><div>${escapeHtml(new Date(ticket.updated_at).toLocaleString('hu-HU'))}</div><span class="badge ${ticket.status === 'open' ? 'ultimate' : ''}">${escapeHtml(String(ticket.status).toUpperCase())}</span></a>`).join('') || '<div class="notice warn">Nincs találat.</div>';
-  const content = `<div class="page-head"><div><div class="section-kicker">NEXA · OWNER SUPPORT OPERATIONS</div><h1>Support irányítóközpont</h1><p class="muted">Prioritás, felelős, állapot, belső jegyzet és ügyfélelégedettség egy helyen.</p></div><div class="actions"><a class="btn" href="/owner/support/options">Ügykezelési lehetőségek</a><a class="btn secondary" href="/owner">← Owner Center</a></div></div>${supportModerationControl(session, escapeHtml)}<div class="stats"><div class="stat"><div class="stat-value">${tickets.length}</div><div class="stat-label">Találat</div></div><div class="stat"><div class="stat-value">${counts.open || 0}</div><div class="stat-label">Nyitott</div></div><div class="stat"><div class="stat-value">${counts.pending || 0}</div><div class="stat-label">Várakozik</div></div><div class="stat"><div class="stat-value">${counts.closed || 0}</div><div class="stat-label">Lezárt</div></div></div><form class="owner-search" method="get" action="/owner/support"><input type="search" name="q" placeholder="Ticket, felhasználó vagy téma"><select name="status"><option value="">Minden állapot</option><option value="open">Nyitott</option><option value="pending">Várakozik</option><option value="closed">Lezárt</option></select><select name="priority"><option value="">Minden prioritás</option><option value="urgent">Sürgős</option><option value="high">Magas</option><option value="normal">Normál</option><option value="low">Alacsony</option></select><button class="btn" type="submit">Szűrés</button></form><div class="record-list">${rows}</div>`;
-  return layout('Owner Support Operations', content, session, null);
-}
-
-async function ownerSupportTicketPage(ticketData, session) {
-  const { ticket, messages } = ticketData;
-  const messagesHtml = messages.map((message) => `<article class="card support-message" style="border-color:${message.internal ? 'rgba(255,202,100,.35)' : 'var(--line)'}"><div class="section-kicker">${message.internal ? 'INTERNAL NOTE' : escapeHtml(String(message.source || 'system').toUpperCase())}</div><strong>${escapeHtml(message.author_name || 'NEXA')}</strong><p>${escapeHtml(message.content).replaceAll('\n','<br>')}</p><div class="muted">${escapeHtml(new Date(message.created_at).toLocaleString())}</div></article>`).join('');
-  const content = `<div data-live-support data-history-page="${ticketData.historyPage?1:0}" data-ticket-id="${ticket.id}" data-ticket-status="${escapeHtml(ticket.status)}"><div class="page-head"><div><div class="section-kicker">SUPPORT OPERATIONS • #${ticket.id}</div><h1>${escapeHtml(ticket.subject)}</h1><p class="muted">${escapeHtml(ticket.username)} (${escapeHtml(ticket.user_id)}) • ${escapeHtml(ticket.category)} • Status: <strong data-support-status>${escapeHtml(ticket.status)}</strong> • Agent: <strong data-support-assignee>${escapeHtml(ticket.assigned_name || 'Unassigned')}</strong> • <span class="live-sync" data-live-sync>CONNECTING</span></p></div><a class="btn secondary" href="/owner/support">← Support queue</a></div><div class="notice ${ticket.metrics?.overdue?'warn':''}">Első válasz célideje: ${ticket.metrics?.targetHours||24} óra • ${ticket.first_response_at?'Válasz megérkezett':ticket.metrics?.overdue?'Célidő túllépve':'Válaszra vár'} • Discord: ${escapeHtml(ticket.discord_state||'synced')}</div><section class="card section"><h3>Bejelentés adatai</h3><p>${escapeHtml(ticket.form_data?.serverId||'')}</p><p>${escapeHtml(ticket.form_data?.steps||'')}</p><p>${escapeHtml(ticket.form_data?.expected||'')}</p></section><div class="grid"><section class="card section"><h2>Ticket controls</h2><form method="post" action="/owner/support/${ticket.id}/manage"><input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}"><input type="hidden" name="revision" value="${ticket.revision}"><div class="field-grid"><div><label>Priority</label><select name="value">${['low','normal','high','urgent'].map(value=>`<option value="${value}"${ticket.priority===value?' selected':''}>${value.toUpperCase()}</option>`).join('')}</select><button class="btn secondary small" name="action" value="priority">Save priority</button><label>Másik ügyintéző Discord-ID-je</label><input name="assignee_id" inputmode="numeric" maxlength="22"><button class="btn secondary small" name="action" value="assign">Felelős kijelölése</button></div><div><label>Status</label><select name="status_value"><option value="open"${ticket.status === 'open' ? ' selected' : ''}>Open</option><option value="pending"${ticket.status === 'pending' ? ' selected' : ''}>Pending</option><option value="closed"${ticket.status === 'closed' ? ' selected' : ''}>Closed</option></select><button class="btn secondary small" name="action" value="status">Save status</button></div></div><label>Lezárás indoka • lezárásnál kötelező</label><textarea name="close_reason" maxlength="1000">${escapeHtml(ticket.close_reason||'')}</textarea><div class="actions"><button class="btn green" name="action" value="claim">Claim ticket</button><button class="btn secondary" name="action" value="unclaim">Unassign</button></div><button class="btn secondary" name="action" value="sync">Discord-szinkron javítása</button>${['closed','deleting'].includes(ticket.status)?'<label>Törlés megerősítése: TORLES</label><input name="confirmation" maxlength="6" autocomplete="off"><button class="btn red" name="action" value="delete">Ticket törlése</button>':''}</form></section><section class="card section"><h2>Internal note</h2><form method="post" action="/owner/support/${ticket.id}/note"><input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}"><textarea name="content" maxlength="4000" required placeholder="The customer cannot see this note."></textarea><button class="btn" type="submit">Save internal note</button></form></section></div><section class="card section" data-support-composer${ticket.status==='closed'?' hidden':''}><h2>Válasz az ügyfélnek</h2><form method="post" action="/support/${ticket.id}/reply"><input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}"><textarea name="content" maxlength="4000" required></textarea><button class="btn green" type="submit">Válasz küldése</button></form></section><div class="record-list" style="margin-top:18px" data-support-messages data-count="${messages.length}">${messagesHtml || '<div class="notice">No messages yet.</div>'}</div><div class="actions">${ticketData.previous?`<a class="btn secondary" href="/owner/support/${ticket.id}?before=${escapeHtml(ticketData.previous)}">Korábbi üzenetek</a>`:''}${ticketData.historyPage?`<a class="btn" href="/owner/support/${ticket.id}">Legfrissebb üzenetek</a>`:''}</div></div>`;
-  return layout(`Owner Support #${ticket.id}`, content, session, null);
-}
 async function notificationsPage(session) {
   const en = (session?.language || 'en') !== 'hu';
   const notifications = await listNotifications(session.user.id);
@@ -4985,6 +5022,11 @@ async function handleRequest(client, request, response, healthProvider = null, o
   if(url.pathname==='/workflows'&&await require('./next-marketplace').route(client,request,response,url,session,{sendHtml,readBody,redirect,layout,errorPage}))return;
   if(url.pathname==='/changelog'&&await require('./next-public').route(client,request,response,url,session,{sendHtml,readBody,redirect,layout,errorPage}))return;
   if(request.method==='GET'&&url.pathname==='/assets/nexa-operations.js')return sendJavaScript(response,200,require('./platform-client'));
+  if (request.method==='GET' && url.pathname==='/assets/nexa-prism.svg') {
+    const logo=await require('node:fs/promises').readFile(require('node:path').resolve('assets/nexa-prism.svg'));
+    response.writeHead(200,baseHeaders({'Content-Type':'image/svg+xml','Cache-Control':'public, max-age=3600'}));
+    return response.end(logo);
+  }
   if (request.method === 'GET' && ['/assets/nexa-start-shield.webp', '/assets/nexa-start-mark.webp'].includes(url.pathname)) {
     const artwork = await require('node:fs/promises').readFile(require('node:path').resolve('.' + url.pathname));
     response.writeHead(200, baseHeaders({ 'Content-Type': 'image/webp', 'Cache-Control': 'public, max-age=86400' }));
@@ -5043,7 +5085,7 @@ async function handleRequest(client, request, response, healthProvider = null, o
     const state = randomToken(24);
     for(const[key,value]of oauthStates)if((typeof value==='object'?value.expiresAt:value)<Date.now())oauthStates.delete(key);
     const returnTo=url.searchParams.get('returnTo')||'';
-    const safeReturnTo = returnTo===power.PATH ? power.PATH : hamburgReturnTo(returnTo) || (membership.membershipPath.test(returnTo) || /^(?:\/owner\?view=access|\/dashboard\/guild\/\d{16,22}\/(?:music|level|next\/analytics)|\/helpdesk(?:\/\d{16,22}(?:\/\d{1,19})?)?|\/case\/\d{16,22}\/\d{1,19}|\/network\/events\/[a-f0-9]{16})$/.test(returnTo) ? returnTo : null);
+    const safeReturnTo = returnTo===power.PATH ? power.PATH : hamburgReturnTo(returnTo) || (membership.membershipPath.test(returnTo) || /^(?:\/owner\?view=access|\/(?:owner\/)?support(?:\/\d{1,19})?|\/dashboard\/guild\/\d{16,22}\/(?:control|music|level|next\/analytics)|\/helpdesk(?:\/\d{16,22}(?:\/\d{1,19})?)?|\/case\/\d{16,22}\/\d{1,19}|\/network\/events\/[a-f0-9]{16})$/.test(returnTo) ? returnTo : null);
     oauthStates.set(state, {expiresAt:Date.now() + 10 * 60 * 1000,returnTo:safeReturnTo});
     const authorize = new URL('https://discord.com/oauth2/authorize');
     authorize.search = new URLSearchParams({
@@ -5092,7 +5134,8 @@ async function handleRequest(client, request, response, healthProvider = null, o
         (url.pathname === '/owner' && url.searchParams.get('view') === 'access'))) {
       return redirect(response, '/login?returnTo=' + encodeURIComponent('/owner?view=access'));
     }
-    const destination = membership.membershipPath.test(url.pathname) || /^\/dashboard\/guild\/\d{16,22}\/(?:music|level|next\/analytics)$/.test(url.pathname)
+    const destination = membership.membershipPath.test(url.pathname) || /^\/(?:owner\/)?support(?:\/\d{1,19})?$/.test(url.pathname)
+      || /^\/dashboard\/guild\/\d{16,22}\/(?:control|music|level|next\/analytics)$/.test(url.pathname)
       ? url.pathname : hamburgReturnTo(url.pathname + url.search);
     return redirect(response, destination ? `/login?returnTo=${encodeURIComponent(destination)}` : '/login');
   }
@@ -5127,12 +5170,18 @@ async function handleRequest(client, request, response, healthProvider = null, o
   const apiSupportMatch = url.pathname.match(/^\/api\/support\/(\d+)$/);
   if (request.method === 'GET' && apiSupportMatch) {
     if (!session) return sendJson(response, 401, { error: 'Authentication required.' });
-    const ticketData = await getWebTicket(apiSupportMatch[1], session.user.id, isOwnerUser(session.user.id),url.searchParams.get('before'));
+    const staff=url.searchParams.get('staff')==='1';
+    if(staff && !(isOwnerUser(session.user.id)&&isBotOwner(session.user.id)))return sendJson(response,403,{error:'Forbidden'});
+    if(!validTicketCursor(apiSupportMatch[1],url.searchParams.get('before')))return sendJson(response,400,{error:'Invalid ticket cursor'});
+    const ticketData = await getWebTicket(apiSupportMatch[1],session.user.id,staff,url.searchParams.get('before'));
+    const {states,priorities}=desk.labels(session.language);
     if (!ticketData) return sendJson(response, 404, { error: 'Ticket not found.' });
     return sendJson(response, 200, {
       ticket: {
         id: ticketData.ticket.id,
         subject: ticketData.ticket.subject,
+        status_label:states[ticketData.ticket.status]||ticketData.ticket.status,
+        priority_label:priorities[ticketData.ticket.priority]||ticketData.ticket.priority,
         status: ticketData.ticket.status,
         priority: ticketData.ticket.priority,
         assigned_name: ticketData.ticket.assigned_name || null,
@@ -5141,40 +5190,49 @@ async function handleRequest(client, request, response, healthProvider = null, o
         ai_active: ticketData.ticket.ai_state === 'active' && !ticketData.ticket.assigned_to && !ticketData.ticket.first_response_at
       },
       previous:ticketData.previous,
-      messages: ticketData.messages.map((message) => ({
-        id: message.id,
+      messages: ticketData.messages.map((message) => {
+        const [kind,label]=desk.messageKind(message,staff,session.language);
+        return {kind,label,id:message.id,
         author_name: message.author_name,
         source: message.source,
         content: message.content,
         internal: Boolean(message.internal), discord_state: message.discord_state,
         created_at: message.created_at
-      }))
+      };})
     });
   }
   if (request.method === 'GET' && url.pathname === '/support') {
-    return sendHtml(response, 200, await webSupportPage(session, url.searchParams.get('created') === '1' ? 'A ticket létrejött a hivatalos Support szerveren.' : ''));
+    return sendHtml(response, 200, await webSupportPage(session,url.searchParams));
   }
   if (request.method === 'POST' && url.pathname === '/support') {
+    const form=await readBody(request);
     try {
-      const form = await readBody(request);
       if (form.get('csrf') !== session.csrf) return sendHtml(response, 403, errorPage('Lejárt munkamenet', 'Frissítsd az oldalt.', session));
       const subject = String(form.get('subject') || '').trim().slice(0, 100);
       const content = String(form.get('content') || '').trim().slice(0, 4000);
       const allowedCategories = new Set(['technical', 'bug', 'partnership', 'other']);
       const category = allowedCategories.has(form.get('category')) ? form.get('category') : 'other';
       const priority = ['low', 'normal', 'high', 'urgent'].includes(form.get('priority')) ? form.get('priority') : 'normal';
-      if (subject.length < 3 || content.length < 5) throw new Error('Adj meg értelmes témát és részletes üzenetet.');
+      const invalidServer=form.get('server_id')&&!/^\d{16,22}$/.test(form.get('server_id').trim());
+      if(subject.length<3||content.length<5||invalidServer){
+        const {t}=desk.labels(session.language);
+        const reason=invalidServer?t('Use a 16–22 digit Discord server ID.','A szerverazonosító 16–22 számjegyű legyen.'):
+          t('Use at least 3 characters in the subject and 5 in the description.','A tárgy legalább 3, a leírás legalább 5 karakter legyen.');
+        return sendHtml(response,400,await webSupportPage(session,url.searchParams,form,reason));
+      }
       const ticket = await createWebTicket(client, session.user, { subject, category, content, priority, clientKey: form.get('request_key') || null, aiConsent: form.get('ai_consent') === '1', aiProvider: form.get('ai_provider'), language: session.language, formData: { serverId: form.get('server_id'), steps: form.get('steps'), expected: form.get('expected') } });
       await recordAudit('web_support_create', { actorId: session.user.id, targetId: String(ticket.id) });
       return redirect(response, `/support/${ticket.id}`, null, 303);
     } catch (error) {
       await recordError(error, { command: 'web_support_create', userId: session.user.id });
-      return sendHtml(response, 400, errorPage('A segítségkérés nem nyitható meg', error.message, session));
+      const reason=session.language==='hu'?'Nem sikerült megerősíteni a beküldést. Újraküldés előtt ellenőrizd a ticketlistát.':'Could not confirm submission. Check your tickets before resending.';
+      return sendHtml(response,400,await webSupportPage(session,url.searchParams,form,reason));
     }
   }
   const supportMatch = url.pathname.match(/^\/support\/(\d+)(?:\/(reply|rate|transcript|human))?$/);
   if (supportMatch) {
-    const ticketData = await getWebTicket(supportMatch[1], session.user.id, isOwnerUser(session.user.id),request.method==='GET'?url.searchParams.get('before'):null);
+    if(!validTicketCursor(supportMatch[1],url.searchParams.get('before')))return sendHtml(response,400,errorPage('Invalid ticket','Érvénytelen azonosító.',session));
+    const ticketData = await getWebTicket(supportMatch[1], session.user.id, false,request.method==='GET'?url.searchParams.get('before'):null);
     if (!ticketData) return sendHtml(response, 404, errorPage('A ticket nem található', 'Ehhez az ügyhöz nincs hozzáférésed.', session));
     if(request.method==='GET'&&supportMatch[2]==='transcript') {
       const data=await getWebTicket(supportMatch[1],session.user.id,false);
@@ -5250,15 +5308,22 @@ async function handleRequest(client, request, response, healthProvider = null, o
         return sendHtml(response, error.status || 503, errorPage('A moderációs kapcsoló művelete nem fejeződött be', 'Ellenőrizd az adatbázist és a bot naplóját. Ne tekintsd késznek a kikapcsolást.', session));
       }
     }
-    const ownerSupportMatch = url.pathname.match(/^\/owner\/support\/(\d+)(?:\/(manage|note))?$/);
+    const ownerSupportMatch = url.pathname.match(/^\/owner\/support\/(\d+)(?:\/(manage|note|reply))?$/);
     if (ownerSupportMatch) {
+      if(!validTicketCursor(ownerSupportMatch[1],url.searchParams.get('before')))return sendHtml(response,400,errorPage('Invalid ticket','Érvénytelen azonosító.',session));
       const ticketData = await getWebTicket(ownerSupportMatch[1], session.user.id, true,request.method==='GET'?url.searchParams.get('before'):null);
       if (!ticketData) return sendHtml(response, 404, errorPage('A ticket nem található', 'Az ügy már nem érhető el.', session));
-      if (request.method === 'GET' && !ownerSupportMatch[2]) return sendHtml(response, 200, await ownerSupportTicketPage(ticketData, session));
+      if (request.method === 'GET' && !ownerSupportMatch[2]) return sendHtml(response, 200, webSupportTicketPage(ticketData,session,true));
       if (request.method === 'POST') {
         const form = await readBody(request);
         if (form.get('csrf') !== session.csrf) return sendHtml(response, 403, errorPage('Lejárt munkamenet', 'Frissítsd az oldalt.', session));
-        if (ownerSupportMatch[2] === 'note') {
+        if (ownerSupportMatch[2] === 'reply') {
+          const content=String(form.get('content')||'').trim();
+          if(!content||content.length>4000||!['open','pending'].includes(ticketData.ticket.status)){
+            return sendHtml(response,400,errorPage('A válasz nem küldhető el','Ellenőrizd az üzenetet és a ticket állapotát.',session));
+          }
+          await addWebReply(client,ticketData.ticket,session.user,content);
+        } else if (ownerSupportMatch[2] === 'note') {
           const content = String(form.get('content') || '').trim().slice(0, 4000);
           if (!content) return sendHtml(response, 400, errorPage('Üres jegyzet', 'A belső jegyzet nem lehet üres.', session));
           await addInternalNote(ownerSupportMatch[1], session.user, content);

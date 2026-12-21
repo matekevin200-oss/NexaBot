@@ -387,7 +387,7 @@ async function render(guild, session, { readOnly = false } = {}) {
       <div class="music-titlebar">${lead?`<span class="label">${t('Lejátszó','Player')}</span>`:'<h1>NEXA Music Center</h1>'}<div class="music-inline"><span class="music-state" data-music-state>${esc(states[view.status])}</span>
         <button type="button" class="btn secondary" data-music-expand aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg><span data-music-stage-label>${labels.stage}</span></button></div></div>
       <div class="music-now"><div class="music-art">
-        <span aria-hidden="true" data-music-art-empty${view.current?.artworkUrl ? ' hidden' : ''}>${lead?'<img alt="" src="/assets/nexa-start-mark.webp">':'♫'}</span>
+        <span aria-hidden="true" data-music-art-empty${view.current?.artworkUrl ? ' hidden' : ''}>${lead?'<img alt="" src="/assets/nexa-prism.svg">':'♫'}</span>
         <img alt="" decoding="async" referrerpolicy="no-referrer" data-music-art${view.current?.artworkUrl ? ` src="${esc(view.current.artworkUrl)}"` : ' hidden'}>
       </div><div>
         <h2 data-music-title>${esc(view.current?.title || labels.empty)}</h2>

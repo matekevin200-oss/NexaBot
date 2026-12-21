@@ -71,7 +71,8 @@
     const profile=root.dataset.view==='profile';
     const logo=file(profile?art.avatar||art.logo:art.logo);
     const target=root===main?document.body:root;
-    target.style.backgroundImage=picture(profile?art.banner||art.background:art.background);
+    const background=picture(profile?art.banner||art.background:art.background);
+    target.style.backgroundImage=background==='none'?'':background;
     target.dataset.fontId=art.font||'';
     if (file(art.font)) font(art.font).then(name=>{
       if(target.dataset.fontId===art.font)target.style.fontFamily=name+',Arial,sans-serif';
@@ -87,7 +88,7 @@
     }
     const hero=$('.art img',root);
     if(hero){
-      const src=logo||'/assets/nexa-start-mark.webp';
+      const src=logo||'/assets/nexa-prism.svg';
       if(hero.getAttribute('src')!==src)hero.src=src;
       hero.classList.toggle('custom-art',!!logo);
     }
@@ -124,6 +125,7 @@
         countdown();
       }
     }
+    if(root===main)$('meta[name=theme-color]').content=theme.background;
     root.style.setProperty('--ink',theme.background);
     root.style.setProperty('--mint',theme.accent);
     const fx=$(root===main?'.art .effects':'.effects',root);
@@ -183,7 +185,7 @@
   const samples=[];
   async function refreshPublic() {
     const {theme,stats}=await request('/evolution/public');
-    paint(main,theme||{key:'original',background:'#091526',accent:'#50e8d1',effect:'lines',intensity:45});
+    paint(main,theme||{key:'original',background:'#030b21',accent:'#53caff',effect:'lines',intensity:45});
     if(!$('[data-status].dot') || !$('#trend'))return;
     $('#status').textContent=stats.online?t('Online','Elérhető'):t('Offline','Nem elérhető');
     $('[data-status]').dataset.online=String(stats.online);
@@ -263,46 +265,270 @@
     }
     const form=$('.guild-settings form[data-smart-settings]');
     const finder=$('#find-setting');
-    if(form && finder){
-      // Search labels, never values, select options, credentials or user drafts.
-      // Keep every field in place for validation and submission.
-      const entries=all('.guild-console-jump a').map(link=>{
-        const target=document.getElementById(link.hash.slice(1));
-        const labels=target?all('label,h2,h3,legend',target).map(node=>{
-          const copy=node.cloneNode(true);
-          all('input,textarea,select,output,small',copy).forEach(el=>el.remove());
-          return copy.textContent;
-        }):[];
-        return {link,target,text:normalize([link.textContent,...labels].join(' '))};
-      });
-      const filter=()=>{
-        let count=0;
-        const query=normalize(finder.value);
-        const words=query.split(/\s+/);
-        for(const {link,target,text} of entries){
-          link.hidden=!target || !words.every(word=>text.includes(word));
-          if(!link.hidden)count++;
-        }
-        $('[data-setting-count]').textContent=count
-          ?count+t(count===1?' section':' sections',' szakasz'):t('No matches','Nincs találat');
+    const clean=s=>normalize(s).replace(/[^\p{L}\d]+/gu,' ').trim();
+    const matches=(text,words)=>words.every(word=>text.includes(word));
+    const element=(tag,text='')=>{
+      const el=document.createElement(tag);
+      el.textContent=text;
+      return el;
+    };
+    const servers=$('[data-desk-search]');
+    if(servers){
+      const rows=all('[data-desk-guild]');
+      servers.hidden=false;
+      servers.oninput=()=>{
+        const words=clean(servers.value).split(' ');
+        for(const row of rows)row.hidden=!matches(clean($('strong',row).textContent+' '+row.dataset.deskGuild),words);
+        $('[data-desk-empty]').hidden=rows.some(row=>!row.hidden);
       };
-      finder.addEventListener('input',filter);
-      finder.addEventListener('keydown',event=>{
-        if(event.key==='Enter'){
-          event.preventDefault();
-          $('.guild-console-jump a:not([hidden])')?.click();
+      servers.onkeydown=e=>{
+        if(e.key==='Enter' && !e.isComposing)rows.find(row=>!row.hidden)?.click();
+      };
+    }
+    for(const desk of all('.n6-desk')){
+      for(const date of all('time[datetime]',desk))date.textContent=new Date(date.dateTime).toLocaleString(lang,{dateStyle:'medium',timeStyle:'short'});
+      const subject=$('#new-ticket input[name=subject]',desk);
+      if(subject)for(const link of all('a[href="#new-ticket"]',desk)){
+        link.addEventListener('click',()=>requestAnimationFrame(()=>subject.focus({preventScroll:true})));
+      }
+      const issue=$('#new-ticket select[name=category]',desk);
+      if(issue)issue.onchange=()=>{
+        if(issue.value==='bug')$('#new-ticket details',desk).open=true;
+      };
+      const list=$('[data-live-message-list]',desk);
+      if(list)list.scrollTop=list.scrollHeight;
+      for(const area of all('textarea[name=content]',desk)){
+        const form=area.form,count=element('small');
+        count.className='n6-counter';
+        const update=()=>{
+          count.textContent='Ctrl / ⌘ + Enter  ·  '+area.value.length+' / '+area.maxLength;
+          area.setCustomValidity(area.value && area.value.trim().length<Math.max(1,area.minLength)?
+            t('Enter a longer message.','Írj hosszabb üzenetet.'):'');
+        };
+        area.after(count);
+        area.addEventListener('input',update);
+        update();
+        area.addEventListener('keydown',e=>{
+          if(e.key==='Enter' && (e.ctrlKey||e.metaKey) && !e.isComposing){
+            e.preventDefault();
+            if($('button[type=submit]',form))form.requestSubmit();
+          }
+        });
+        form.addEventListener('submit',e=>{
+          if(form.hasAttribute('aria-busy'))e.preventDefault();
+          else form.setAttribute('aria-busy','true');
+        });
+        window.addEventListener('pageshow',()=>form.removeAttribute('aria-busy'));
+      }
+      const error=$('[role=alert]',desk);
+      if(error){error.tabIndex=-1;error.focus();error.scrollIntoView({block:'center'});}
+    }
+
+    if(form && finder){
+      const results=$('#setting-results'),counter=$('[data-setting-count]');
+      const sections=all('.guild-console-jump a').map(link=>({
+        link,section:document.getElementById(link.hash.slice(1)),title:link.textContent.trim()
+      })).filter(row=>row.section);
+      const synonyms=[
+        [/voice|muted|min members/,'voice vc hang hangcsatorna beszed'],
+        [/stream/,'kepernyomegosztas stream screenshare bonusz'],
+        [/^community |^module levels|^channel levels|level up/,'xp szint level jutalom'],
+        [/reaction/,'reakcio reaction'],[/welcome/,'udvozles koszonto belepes welcome'],
+        [/goodbye/,'kilepes tavozas bucsu goodbye'],[/music/,'music zene lejatszas'],
+        [/^channel /,'csatorna channel'],[/^role |roles/,'rang szerepkor role'],
+        [/log/,'naplo log'],[/staff|agent/,'ugyintezo staff'],[/^protection/,'automod vedelem'],
+        [/invite/,'meghivo invite'],[/cooldown/,'varakozas cooldown'],
+        [/^ai /,'gemini ai mesterseges intelligencia'],[/^module /,'modul module bekapcsolas']
+      ];
+      function labelOf(input){
+        const label=input.labels?.[0] || (input.previousElementSibling?.matches('label')?input.previousElementSibling:null);
+        if(!label)return input.getAttribute('aria-label')||'';
+        const copy=label.cloneNode(true);
+        all('input,textarea,select,button,output,small,.help',copy).forEach(el=>el.remove());
+        return copy.textContent.trim().replace(/\s+/g,' ');
+      }
+      // Index the rendered controls, including dynamically added rows. Never read a draft or option value.
+      function indexSettings(){
+        return sections.flatMap(group=>{
+          const {section,title}=group;
+          const context=clean(title+' '+($('h2',section)?.textContent||''));
+          const entries=[{group,label:title,key:clean(title),text:context}];
+          for(const input of all('input:not([type=hidden],[type=password]),select,textarea',section)){
+            if(input.closest('[hidden],template') || input.type==='submit')continue;
+            let label=labelOf(input);
+            if(!label)continue;
+            const source=input.closest('.xp-source');
+            const title=source && $('[type=checkbox]',source);
+            if(title && input!==title && input.type!=='checkbox')label=labelOf(title)+' · '+label;
+            if(source?.matches('.xp-stream'))label=t('Screen sharing','Képernyőmegosztás')+' · '+label;
+            const name=clean((input.name||'').replace(/([a-z])([A-Z])/g,'$1 $2'));
+            const extra=synonyms.filter(([re])=>re.test(name)).map(([,s])=>s).join(' ');
+            const key=clean(label);
+            entries.push({group,input,label,key,text:[key,name,context,extra].join(' ')});
+          }
+          return entries;
+        });
+      }
+      let entries,rows=[],cursor=0;
+      function hide(){
+        results.hidden=true;
+        finder.setAttribute('aria-expanded','false');
+        finder.removeAttribute('aria-activedescendant');
+      }
+      function highlight(index){
+        if(!rows.length)return;
+        results.children[cursor]?.setAttribute('aria-selected','false');
+        cursor=(index+rows.length)%rows.length;
+        const el=results.children[cursor];
+        el.setAttribute('aria-selected','true');
+        finder.setAttribute('aria-activedescendant',el.id);
+        if(el.offsetTop<results.scrollTop || el.offsetTop+el.offsetHeight>results.scrollTop+results.clientHeight)
+          results.scrollTop=el.offsetTop;
+      }
+      function go(row){
+        if(!row)return;
+        hide();
+        const {group:{section,link},input}=row;
+        for(let parent=input?.parentElement;parent;parent=parent.parentElement)
+          if(parent.matches('details'))parent.open=true;
+        link.click();
+        const target=input?.isConnected && !input.disabled && input.getClientRects().length?input:section;
+        target.focus({preventScroll:true});
+        const marker=target.closest('label.switch')||target;
+        $('.n6-found')?.classList.remove('n6-found');
+        marker.classList.add('n6-found');
+        requestAnimationFrame(()=>marker.scrollIntoView({block:target===section?'start':'center',behavior:'instant'}));
+        setTimeout(()=>marker.classList.remove('n6-found'),2600);
+      }
+      function filter(){
+        const query=clean(finder.value),words=query.split(' ');
+        results.replaceChildren();
+        hide();
+        if(!query){
+          for(const {link} of sections)link.hidden=false;
+          counter.textContent=sections.length+t(' sections',' szakasz');
+          return;
         }
+        entries??=indexSettings();
+        const score=row=>row.key===query?100:row.key.startsWith(query)?80:row.key.includes(query)?60:
+          words.reduce((n,word)=>n+(row.key.includes(word)?6:0),row.input?0:1);
+        rows=entries.filter(row=>matches(row.text,words)).sort((a,b)=>score(b)-score(a));
+        const active=new Set(rows.map(row=>row.group));
+        for(const group of sections)group.link.hidden=!active.has(group);
+        counter.textContent=rows.length?rows.length+t(rows.length===1?' result':' results',' találat'):
+          t('No results. Try “ticket” or “XP”.','Nincs találat. Próbáld a „ticket” vagy „XP” szót.');
+        if(!rows.length)return;
+        rows.forEach((row,i)=>{
+          const item=element('div');
+          item.id='setting-match-'+i;
+          item.setAttribute('role','option');
+          item.append(element('strong',row.label),element('small',row.input?row.group.title:t('Section','Szakasz')));
+          item.addEventListener('mousedown',e=>e.preventDefault());
+          item.addEventListener('click',()=>go(row));
+          results.append(item);
+        });
+        results.hidden=false;
+        finder.setAttribute('aria-expanded','true');
+        highlight(0);
+      }
+      finder.addEventListener('input',filter);
+      finder.addEventListener('focus',()=>{entries=null;filter();});
+      finder.addEventListener('keydown',e=>{
+        if(e.isComposing)return;
+        if(e.key==='Escape'){e.preventDefault();finder.value='';filter();}
+        if(results.hidden)return;
+        if(e.key==='Enter'){e.preventDefault();go(rows[cursor]);}
+        if(['ArrowDown','ArrowUp'].includes(e.key)){e.preventDefault();highlight(cursor+(e.key==='ArrowDown'?1:-1));}
       });
-      $('.guild-console-jump').addEventListener('click',event=>{
-        const link=event.target.closest('a');
-        if(!link)return;
-        const section=document.getElementById(link.hash.slice(1));
-        if(!section)return;
-        section.tabIndex=-1;
-        section.focus({preventScroll:true});
+      document.addEventListener('focusin',e=>{if(!e.target.closest('.n6-setting-search'))hide();});
+      document.addEventListener('click',e=>{if(!e.target.closest('.n6-setting-search'))hide();});
+      $('.guild-console-jump').addEventListener('click',e=>{
+        const link=e.target.closest('a');
+        const section=link && document.getElementById(link.hash.slice(1));
+        if(section){
+          for(const row of sections){
+            row.link.classList.toggle('active',row.link===link);
+            if(row.link===link)row.link.setAttribute('aria-current','location');
+            else row.link.removeAttribute('aria-current');
+          }
+          section.tabIndex=-1;
+          section.focus({preventScroll:true});
+        }
       });
       $('.n6-setting-search').hidden=false;
       filter();
+
+      // A separate dialog keeps option searches out of the saved settings and draft events.
+      const dialog=element('dialog'),title=element('h2'),query=element('input'),options=element('div');
+      dialog.className='n6-option-dialog';
+      title.id='n6-option-title';
+      dialog.setAttribute('aria-labelledby',title.id);
+      query.type='search';
+      query.placeholder=t('Filter by name or ID','Szűrés név vagy azonosító alapján');
+      query.setAttribute('aria-label',query.placeholder);
+      const close=element('button',t('Done','Kész'));
+      close.type='button';
+      close.onclick=()=>dialog.close();
+      dialog.append(title,query,options,close);
+      document.body.append(dialog);
+      function choose(select){
+        title.textContent=labelOf(select)||t('Choose an option','Lehetőség kiválasztása');
+        query.value='';
+        const render=()=>{
+          options.replaceChildren();
+          const words=clean(query.value).split(' ');
+          for(const option of select.options){
+            if(option.matches(':disabled') || option.hidden || !matches(clean(option.text+' '+option.value),words))continue;
+            const button=element('button',option.text||'—');
+            button.type='button';
+            button.setAttribute('aria-pressed',String(option.selected));
+            button.onclick=()=>{
+              const old=option.selected;
+              option.selected=select.multiple?!old:true;
+              button.setAttribute('aria-pressed',String(option.selected));
+              if(!select.multiple)dialog.close();
+              if(old!==option.selected){
+                for(const type of ['input','change'])select.dispatchEvent(new Event(type,{bubbles:true}));
+              }
+            };
+            options.append(button);
+          }
+          if(!options.childElementCount)options.append(element('p',t('No results','Nincs találat')));
+        };
+        query.oninput=render;
+        query.onkeydown=e=>{
+          if(e.key==='ArrowDown')options.querySelector('button')?.focus();
+          if(e.key==='Enter'&&!e.isComposing){e.preventDefault();options.querySelector('button:only-child')?.click();}
+        };
+        render();
+        dialog.showModal();
+        query.focus();
+      }
+      const wired=new WeakSet();
+      function addFindButtons(){
+        for(const select of all('select',form)){
+          if(wired.has(select)||select.disabled||select.options.length<8)continue;
+          wired.add(select);
+          const button=element('button',t('Search list','Keresés a listában'));
+          button.type='button';
+          button.className='n6-find-option';
+          button.setAttribute('aria-haspopup','dialog');
+          button.onclick=()=>choose(select);
+          const label=select.closest('label');
+          if(label && label.closest('[data-reward-row]')){
+            const group=element('div');
+            label.before(group);
+            group.append(label,button);
+          }else (label||select).after(button);
+        }
+      }
+      addFindButtons();
+      new MutationObserver(changes=>{
+        if(changes.some(c=>Array.from(c.addedNodes).some(el=>el.matches?.('select,option')||el.querySelector?.('select')))){
+          entries=null;
+          addFindButtons();
+        }
+      }).observe(form,{childList:true,subtree:true});
     }
     const error=$('#settings-validation-message');
     const invalid=form && form.dataset.focusField && form.elements.namedItem(form.dataset.focusField);
@@ -350,11 +576,11 @@
   if(picker) {
     const search=$('input',picker), rows=all('[data-server]',picker),list=$('ul',picker);
     let sort='all',change=0;
-    const normalize=s=>s.normalize('NFKD').toLowerCase().replace(/\p{M}/gu,'');
+    const normalize=s=>s.normalize('NFKD').toLowerCase().replace(/\p{M}/gu,'').replace(/[^\p{L}\d]+/gu,' ').trim();
     function filter(reorder=false) {
       const term=normalize(search.value.trim());
       for(const row of rows) {
-        row.hidden=row.dataset.revoked==='1' || !(normalize($('b',row).textContent).includes(term)||row.dataset.server.includes(term)) ||
+        row.hidden=row.dataset.revoked==='1' || !term.split(' ').every(word=>(normalize($('b',row).textContent)+' '+row.dataset.server).includes(word)) ||
           (sort==='favorite' && $('[data-star]',row).getAttribute('aria-pressed')!=='true') ||
           (sort==='recent' && !Number(row.dataset.time));
       }
@@ -365,7 +591,14 @@
       all('[data-sort]').forEach(b=>b.setAttribute('aria-pressed',String(b===button)));
       sort=button.dataset.sort;filter(true);
     });
-    search.oninput=()=>filter();filter();
+    search.oninput=()=>filter();
+    search.onkeydown=e=>{
+      if(e.key==='Enter'&&!e.isComposing){
+        e.preventDefault();
+        $('li:not([hidden]) a',list)?.click();
+      }
+    };
+    filter();
     all('[data-star]').forEach(button=>button.onclick=async()=>{
       button.disabled=true;change++;
       try {
@@ -398,6 +631,7 @@
   const props=['accent','background','effect','intensity','activity'];
   const field=key=>edit.elements.namedItem(key);
   const actions={
+    web:t('Apply to entire website','Alkalmazás a teljes weben'),follow:t('Follow global theme','Globális téma követése'),
     save:t('Save draft','Piszkozat mentése'),reset:t('Reset draft','Piszkozat visszaállítása'),copy:t('Overwrite Custom','Custom felülírása'),
     test:t('Apply trial','Próba indítása'),untest:t('End trial','Próba befejezése'),publish:t('Set global base','Globális alaptéma'),
     manual:t('Override calendar','Kézi felülbírálás'),resume:t('Resume calendar','Naptár folytatása'),schedule:t('Schedule','Időzítés'),
@@ -449,6 +683,11 @@
     const fresh=!state || state.revision!==data.revision;
     const original=t('Server default','Szerver alapbeállítása');
     $('#active').textContent=data.active?.name||original;
+    $('#web-active').textContent=data.web.name;
+    if($('#web-mode')){
+      $('#web-mode').textContent=data.followsGlobal?t('Following the global theme','A globális témát követi'):t('Independent website design','Önálló webes téma');
+      $('[data-action=follow]').disabled=data.followsGlobal;
+    }
     if($('#jobs')){
       const count=key=>data.jobs.find(j=>j.state===key)?.count||0;
       $('#jobs').textContent=t('Completed','Kész')+' '+count('done')+' · '+t('Pending','Függőben')+' '+(count('pending')+count('working'))+' · '+t('Failed','Hibás')+' '+count('failed');
@@ -461,7 +700,7 @@
     state=data;
     field('theme').replaceChildren(...data.styles.map(p=>new Option(p.name,p.key)));
     field('effect').replaceChildren(...data.effects.map(f=>new Option(names[f],f)));
-    select(selected||data.active?.key);
+    select(selected||data.web.key);
     $('#rev').textContent='r'+state.revision;
     $('#ready').disabled=false;$('#controls').disabled=false;
     const guild=manage.elements.namedItem('guild');
@@ -536,7 +775,7 @@
     try {
       if(!['save','retry'].includes(action)){
         const subject=['test','untest'].includes(action)?manage.elements.namedItem('guild').selectedOptions[0]?.text:
-          action==='rollback'?'r'+payload.target:action==='remove'?state.calendar.find(s=>s.id===payload.slot)?.theme.name:field('theme').selectedOptions[0]?.text;
+          action==='follow'?state.active?.name||'NEXA Blue':action==='rollback'?'r'+payload.target:action==='remove'?state.calendar.find(s=>s.id===payload.slot)?.theme.name:field('theme').selectedOptions[0]?.text;
         $('#prompt').textContent=actions[action]+' · '+(subject||'NEXA')+'?';
         dialog.returnValue='cancel';dialog.showModal();
         await new Promise(resolve=>dialog.addEventListener('close',resolve,{once:true}));

@@ -361,6 +361,111 @@ test('Bilingual web in Chromium uses OAuth, CSRF, live previews and user-scoped 
   await page.click('[data-sort=recent]');
   assert.equal(await page.locator('[data-server]:visible').getAttribute('data-server'),south);
   assert.equal((await db.query('SELECT count(*)::int AS n FROM nexa6_server_preferences WHERE user_id=$1',[operator])).rows[0].n,0);
+  // Contract for the two inboxes: search the complete history, preserve scope on every route.
+  const schema=fs.readFileSync('src/config.js','utf8');
+  await db.exec(schema.slice(schema.indexOf('CREATE TABLE IF NOT EXISTS nexabot_tickets ('),schema.indexOf('CREATE TABLE IF NOT EXISTS nexabot_ticket_notes ('))+
+    schema.slice(schema.indexOf('CREATE TABLE IF NOT EXISTS nexabot_web_support_messages ('),schema.indexOf("${require('./web-support-ai-schema')}"))+
+    require('../src/web-support-ai-schema')+`
+    ALTER TABLE nexabot_tickets ADD COLUMN subject text, ADD COLUMN tags jsonb DEFAULT '[]', ADD COLUMN history_synced_at timestamptz DEFAULT now(), ADD COLUMN form_data jsonb;
+    CREATE TABLE nexabot_ticket_messages (id BIGSERIAL PRIMARY KEY,guild_id text,ticket_id bigint,internal boolean,author_name text,content text,created_at timestamptz,state text);
+    CREATE TABLE nexabot_ticket_notes (id BIGSERIAL PRIMARY KEY,ticket_id bigint,author_id text,content text);
+    INSERT INTO nexabot_tickets (owner_id,guild_id,category,channel_id,subject) VALUES
+      ('${owner}','${north}','support','c1','Szerveres kérdés'),('${admin}','${north}','support','c2','Hidden server case');
+    INSERT INTO nexabot_web_support_tickets (user_id,username,subject,priority,category) VALUES
+      ('${admin}','Anna','Eltűnt az üdvözlőüzenet','high','bug'),
+      ('${owner}','Test','Saját jegy','normal','other');
+    INSERT INTO nexabot_web_support_messages(ticket_id,author_id,author_name,source,content,internal) VALUES
+      (1,'${admin}','Anna','web','Need assistance',false),
+      (1,'${owner}','Owner','owner','private note',true),
+      (2,'${owner}','Owner','owner','not in customer view',true);`);
+  const adminCookie=await session(admin);
+  const asUser=(path,key,body)=>localFetch(base+path,{headers:{cookie:key},redirect:'manual',
+    ...(body?{method:'POST',body:new URLSearchParams(body)}:{})});
+  for(const path of ['/support/1','/api/support/1','/support/1/transcript']){
+    assert.equal((await asUser(path,op)).status,404);
+    assert.equal((await asUser(path,cookie)).status,404);
+  }
+  assert.equal((await asUser('/api/support/1?staff=1',op)).status,403);
+  assert.equal((await asUser('/owner/support/1',op)).status,403);
+  assert.equal((await asUser('/api/support/1?before=bad',adminCookie)).status,400);
+  assert.equal((await asUser('/api/support/1?staff=1',cookie)).status,200);
+  assert.doesNotMatch(await (await asUser('/api/support/2',cookie)).text(),/not in customer view/);
+  const loginRedirect=await asUser('/support/1','');
+  assert.match(loginRedirect.headers.get('location'),/returnTo=%2Fsupport%2F1/);
+  await surface('/helpdesk?lang=hu','[data-desk-search]','desk-guilds');
+  await page.fill('[data-desk-search]','zzz');
+  assert.equal(await page.isVisible('[data-desk-empty]'),true);
+  await page.fill('[data-desk-search]','eszaki');
+  await page.press('[data-desk-search]','Enter');
+  await page.waitForSelector('.n6-case');
+  assert.equal(await page.locator('.n6-case').count(),1);
+  assert.match(await page.textContent('.n6-case'),/Szerveres kérdés/);
+  guilds[0].roles.fetch=async()=>guilds[0].roles.cache;
+  guilds[0].channels.fetch=async()=>guilds[0].channels.cache;
+  const operations='/dashboard/guild/'+north+'/operations/tickets';
+  const review=t.mock.method(require('../src/next-ticket-autopilot'),'reviewState',async()=>null);
+  const staffPage=await require('../src/platform-web').render(guilds[0],{user:{id:owner},language:'hu',csrf:'csrf'},'tickets',new URLSearchParams({q:'kerdes szerveres'}));
+  assert.match(staffPage.html,/Szerveres kérdés/);
+  assert.doesNotMatch(staffPage.html,/Hidden server case/);
+  const staffThread=await require('../src/platform-web').render(guilds[0],{user:{id:owner},language:'hu',csrf:'csrf'},'tickets/1',new URLSearchParams());
+  for(const action of ['claim','priority','assign','close','reply','note'])assert.ok(staffThread.html.includes('name="action" value="'+action+'"'),action);
+  assert.ok(staffThread.html.includes(operations));
+  review.mock.restore();
+  await surface('/support?lang=hu','#new-ticket','desk-new');
+  assert.equal(await page.locator('.n6-case').count(),1);
+  assert.match(await page.textContent('.n6-case'),/Saját jegy/);
+  const invalid=await asUser('/support',cookie,{csrf:ownerCsrf,subject:'  ',content:'</textarea> keep this',category:'bug'});
+  assert.equal(invalid.status,400);
+  assert.match(await invalid.text(),/&lt;\/textarea&gt; keep this/);
+  const {SUPPORT_GUILD_ID}=require('../src/constants');
+  const sentMessages=[];
+  const channel={id:'710000000000000001',isTextBased:()=>true,send:async payload=>{
+    sentMessages.push(payload);return {id:String(1000+sentMessages.length)};
+  }};
+  client.channels={cache:new Collection([[channel.id,channel]])};
+  const roles=new Collection([['role',{name:'Support',id:'610000000000000001'}]]);
+  client.guilds.cache.set(SUPPORT_GUILD_ID,{id:SUPPORT_GUILD_ID,name:'Support',memberCount:1,
+    roles:{cache:roles,fetch:async()=>roles},members:{me:{id:bot}},channels:{fetch:async()=>[],cache:client.channels.cache}});
+  const recovery=require('../src/ticket-recovery');
+  t.mock.method(recovery,'ensureTicketCategory',async()=>({id:'c'}));
+  t.mock.method(recovery,'createTicketChannel',async()=>channel);
+  t.mock.method(require('../src/next-ticket-autopilot'),'announceOpen',async()=>{});
+  const adminForm=await (await asUser('/support',adminCookie)).text();
+  const ticketKey=adminForm.match(/name="request_key" value="([^"]+)"/)[1];
+  const initial={csrf:adminForm.match(/name="csrf" value="([^"]+)"/)[1],subject:'Kék háttér',content:'Első nyitás',priority:'high',category:'bug',request_key:ticketKey};
+  for(let i=0;i<2;i++){
+    const opened=await asUser('/support',adminCookie,initial);
+    assert.equal(opened.status,303);
+    assert.equal(opened.headers.get('location'),'/support/3');
+  }
+  assert.equal(sentMessages.length,2);
+  assert.equal((await asUser('/support/3/reply',adminCookie,{csrf:initial.csrf,content:'Részletek'})).status,303);
+  await surface('/owner/support?lang=hu','.n6-query','desk-owner');
+  await page.fill('.n6-query input[name=q]','udvozlo eltunt');
+  await page.click('.n6-query button');
+  await page.waitForURL(/q=udvozlo/);
+  assert.equal(await page.locator('.n6-case').count(),1);
+  assert.match(await page.textContent('.n6-case'),/Eltűnt/);
+  await surface('/owner/support/3?lang=hu','[data-support-controls]','desk-ticket');
+  await page.waitForSelector('[data-live-sync].is-live');
+  assert.equal(await page.locator('.n6-msg').count(),2);
+  await page.fill('[data-support-composer] textarea','Rendben, javítjuk.');
+  await page.press('[data-support-composer] textarea','Control+Enter');
+  await page.waitForSelector('.n6-msg[data-kind="me"]');
+  assert.equal(sentMessages.length,4);
+  assert.equal((await asUser('/owner/support/3/note',cookie,{csrf:ownerCsrf,content:'internal only'})).status,303);
+  assert.equal(sentMessages.length,4);
+  const customer=await (await asUser('/api/support/3',adminCookie)).json();
+  assert.equal(customer.messages.length,3);
+  assert.equal(customer.messages[2].kind,'them');
+  assert.doesNotMatch(JSON.stringify(customer),/internal only/);
+  assert.match(await (await asUser('/api/support/3?staff=1',cookie)).text(),/internal only/);
+  await db.exec("UPDATE nexabot_web_support_tickets SET status='closed',revision=revision+1 WHERE id=3");
+  assert.equal((await asUser('/support/3/reply',adminCookie,{csrf:initial.csrf,content:'late'})).status,400);
+  await page.waitForSelector('[data-support-stale]:visible');
+  assert.equal(await page.isVisible('[data-support-composer]'),false);
+  client.guilds.cache.delete(SUPPORT_GUILD_ID);
+
   await surface('/profile?lang=hu','.profile-hero','profile');
   await surface('/owner?lang=hu','.n6-welcome','owner');
   assert.equal(await page.textContent('main h1 em'),'Test account');
@@ -388,9 +493,23 @@ test('Bilingual web in Chromium uses OAuth, CSRF, live previews and user-scoped 
   assert.equal(await page.getAttribute('[data-search-results] a','href'),base+'/notifications');
   await page.keyboard.press('Escape');
   const guildPath=base+'/dashboard/guild/'+north;
+  for(let i=0;i<9;i++){
+    const id='67000000000000000'+i;
+    guilds[0].roles.cache.set(id,{id,name:i===8?'Éjszakai csapat':'Tag '+i,position:i,permissions:0n});
+  }
   await surface('/dashboard/guild/'+north+'/control?lang=hu','#find-setting','control');
   assert.equal(await page.getAttribute('.evolution-path a','href'),'/dashboard');
   const count=await page.locator('form[data-smart-settings] [name]').count();
+  await page.fill('#find-setting','tiltott szavak');
+  await page.press('#find-setting','Enter');
+  await page.waitForURL(guildPath+'/control?lang=hu#protection');
+  assert.equal(await page.evaluate(()=>document.activeElement.name),'protection_blockedWords');
+  await page.fill('#find-setting','hang xp');
+  assert.match(await page.textContent('#setting-results'),/Hang|hang/);
+  await page.press('#find-setting','ArrowDown');
+  assert.equal(await page.getAttribute('#find-setting','aria-activedescendant'),'setting-match-1');
+  await page.press('#find-setting','Escape');
+  assert.equal(await page.isVisible('#setting-results'),false);
   await page.fill('#find-setting','szintek es jutalmak');
   assert.equal(await page.locator('.guild-console-jump a:visible').count(),1);
   await page.press('#find-setting','Enter');
@@ -398,6 +517,20 @@ test('Bilingual web in Chromium uses OAuth, CSRF, live previews and user-scoped 
   assert.equal(await page.getAttribute('.guild-console-jump [aria-current]','href'),'#community');
   assert.equal(await page.locator('form[data-smart-settings] [name]').count(),count);
   assert.equal(await page.isVisible('.draft-state.unsaved'),false);
+  await page.click('[data-field=role_bot] .n6-find-option');
+  await page.fill('.n6-option-dialog input','ej szakai');
+  assert.equal(await page.locator('.n6-option-dialog div button').count(),1);
+  assert.equal(await page.isVisible('.draft-state.unsaved'),false);
+  await page.press('.n6-option-dialog input','Enter');
+  assert.equal(await page.evaluate(()=>new FormData(document.querySelector('[data-smart-settings]')).get('role_bot')),'670000000000000008');
+  await page.fill('#find-setting','udvozloszoveg');
+  await page.press('#find-setting','Enter');
+  await page.fill('[name=message_welcome]','Üdv a közösségben!');
+  await page.click('.savebar [type=submit]');
+  await page.waitForURL(/control\?saved=1/);
+  assert.equal(config.getGuildConfig(north).messages.welcome,'Üdv a közösségben!');
+  assert.equal(config.getGuildConfig(north).roles.bot,'670000000000000008');
+  guilds[0].roles.cache.clear();
   await page.locator('#community [data-module] input').first().click();
   await page.waitForSelector('.savebar .draft-state.unsaved');
   assert.equal(await page.locator('.savebar [type=submit]').isEnabled(),true);
@@ -481,6 +614,21 @@ test('Bilingual web in Chromium uses OAuth, CSRF, live previews and user-scoped 
   assert.equal(logo.status,200);
   assert.equal(logo.headers.get('content-type'),'image/png');
   assert.equal(PNG.sync.read(Buffer.from(await logo.arrayBuffer())).width,8);
+  await page.selectOption('[name=theme]','original');
+  await page.click('[data-action=web]');
+  await page.click('dialog button[value=ok]');
+  await page.waitForFunction(()=>document.querySelector('#web-active').textContent==='NEXA Blue');
+  assert.equal(theme.current().key,'christmas');
+  assert.equal(theme.webTheme().key,'original');
+  await page.goto(base+'/support?lang=hu');
+  await page.waitForSelector('html[data-season=original]');
+  assert.equal(await page.evaluate(()=>getComputedStyle(document.querySelector('.n6-desk')).getPropertyValue('--mint').trim()),'#53caff');
+  await page.goto(base+'/owner/themes');
+  await page.waitForSelector('#ready:enabled');
+  await page.click('[data-action=follow]');
+  await page.click('dialog button[value=ok]');
+  await page.waitForFunction(()=>document.querySelector('#web-active').textContent==='Christmas');
+  assert.equal(theme.webTheme().key,'christmas');
   await page.click('[data-action=restore]');
   await page.click('dialog button[value=ok]');
   await page.waitForFunction(()=>document.querySelector('#active').textContent!=='Christmas');

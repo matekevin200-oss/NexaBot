@@ -5,7 +5,31 @@ const {getGuildConfig}=require('./config');
 const {ticketOptions,BASE_TICKET_TYPES}=require('./workflow-options');
 async function allowedCategories(guild,userId){const m=await core.member(guild,userId),config=getGuildConfig(guild.id),types=[...BASE_TICKET_TYPES,'order',...ticketOptions(config.tickets).customTypes.map(t=>t.key)];return{member:m,categories:types.filter(type=>ops.isTicketStaff(m,type))};}
 async function get(guild,userId,ticketId,{deleted=false,self=false}={}){if(!/^\d{1,19}$/.test(String(ticketId)))core.fail(400,'Invalid ticket ID.');const t=(await core.query('SELECT * FROM nexabot_tickets WHERE id=$1 AND guild_id=$2',[ticketId,guild.id])).rows[0];if(!t||(!deleted&&['deleted','deleting'].includes(t.status)))core.fail(404,'Ticket not found / A ticket nem található.');const m=await core.member(guild,userId);if(!(self&&t.owner_id===userId)&&!(!self&&ops.isTicketStaff(m,t.category)))core.fail(403,'Ticket staff permission required / Az ügy kategóriájához staffjog kell.');return t;}
-async function list(guild,userId,params){const {categories}=await allowedCategories(guild,userId);if(!categories.length)core.fail(403,'Ticket staff permission required.');const status=params.get('status')||'',q=String(params.get('q')||'').slice(0,100),before=params.get('before')||null;if(before&&!/^\d{1,19}$/.test(before))core.fail(400,'Invalid cursor.');if(!['','open','pending','closed','deleted','deleting'].includes(status))core.fail(400,'Invalid status.');const values=[guild.id,categories,status,q],where="guild_id=$1 AND category=ANY($2::text[]) AND ($3='' AND status<>'deleted' OR status=$3) AND ($4='' OR strpos(lower(COALESCE(subject,'')||' '||owner_id||' '||id::text||' '||tags::text),lower($4))>0)";const rows=(await core.query(`SELECT * FROM nexabot_tickets WHERE ${where} AND ($5::bigint IS NULL OR id<$5) ORDER BY id DESC LIMIT 31`,[...values,before])).rows;return{rows:rows.slice(0,30),next:rows.length>30?rows[29].id:null,counts:(await core.query(`SELECT status,COUNT(*)::int count FROM nexabot_tickets WHERE guild_id=$1 AND category=ANY($2::text[]) GROUP BY status`,[guild.id,categories])).rows};}
+// Field names are fixed by the caller. Bind every search word as a literal,
+// including punctuation that would otherwise be a SQL wildcard.
+function searchTerms(search,fields,bind){
+  const text=`translate(lower(concat_ws(' ',${fields.join(',')})), 'áéíóöőúüűÁÉÍÓÖŐÚÜŰ', 'aeiooouuuaeiooouuu')`;
+  return String(search||'').trim().slice(0,100).replace(/^#(?=\d)/,'').toLowerCase()
+    .normalize('NFD').replace(/\p{M}/gu,'').split(/\s+/).filter(Boolean)
+    .map(word=>`strpos(${text},${bind(word)})>0`);
+}
+async function list(guild,userId,params){
+  const {categories}=await allowedCategories(guild,userId);
+  if(!categories.length)core.fail(403,'Ticket staff permission required.');
+  const status=params.get('status')||'',before=params.get('before')||null;
+  if(before&&(!/^\d{1,19}$/.test(before)||BigInt(before)>9223372036854775807n))core.fail(400,'Invalid cursor.');
+  if(!['','open','pending','closed','deleted','deleting'].includes(status))core.fail(400,'Invalid status.');
+  const values=[guild.id,categories];
+  const bind=value=>{values.push(value);return '$'+values.length;};
+  const filters=searchTerms(params.get('q'),['subject','owner_id','id::text','tags::text','claimed_by'],bind);
+  const where=['guild_id=$1','category=ANY($2::text[])',...filters];
+  const counts=await core.query(`SELECT status,COUNT(*)::int count FROM nexabot_tickets WHERE ${where.join(' AND ')} GROUP BY status`,[...values]);
+  where.push(status?'status='+bind(status):"status<>'deleted'");
+  if(before)where.push('id<'+bind(before));
+  const rows=(await core.query(`SELECT * FROM nexabot_tickets WHERE ${where.join(' AND ')} ORDER BY id DESC LIMIT 31`,values)).rows;
+  return {rows:rows.slice(0,30),next:rows.length>30?rows[29].id:null,counts:counts.rows};
+}
+
 async function channelFor(guild,ticket){let ch;try{ch=await guild.channels.fetch(ticket.channel_id);}catch{core.fail(409,'The ticket channel is missing / A ticketcsatorna hiányzik.');}if(!ch||ch.guild?.id!==guild.id||!ch.isTextBased?.())core.fail(409,'Ticket channel unavailable.');return ch;}
 async function capture(message){if(!message.guild||!String(message.channel?.topic||'').startsWith('nexabot-ticket|'))return;const t=(await core.query("SELECT id FROM nexabot_tickets WHERE guild_id=$1 AND channel_id=$2 AND status NOT IN('deleted','deleting')",[message.guild.id,message.channel.id])).rows[0];if(!t)return;const attachments=[...(message.attachments?.values?.()||[])].map(a=>a.url).filter(u=>/^https:\/\/(?:cdn|media)\.discordapp\.(?:com|net)\//.test(u)).slice(0,5);const text=String(message.content||'').slice(0,4000)+(attachments.length?'\n'+attachments.join('\n'):'');if(!text)return;await core.query('INSERT INTO nexabot_ticket_messages(ticket_id,guild_id,author_id,author_name,content,discord_message_id,created_at) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(guild_id,discord_message_id) DO NOTHING',[t.id,message.guild.id,message.author?.id||'unknown',String(message.author?.globalName||message.author?.username||'Discord').slice(0,100),text.slice(0,6000),message.id,message.createdAt||new Date()]);}
 async function detail(guild,userId,ticketId,before=null,{self=false}={}){const ticket=await get(guild,userId,ticketId,{deleted:true,self});if(before&&!/^\d{1,19}$/.test(String(before)))core.fail(400,'Invalid message cursor.');
@@ -39,4 +63,4 @@ async function edited(message){if(!message.guild||typeof message.content!=='stri
 async function messageDeleted(message){if(!message.guild)return;await core.query("UPDATE nexabot_ticket_messages SET state='deleted' WHERE guild_id=$1 AND discord_message_id=$2",[message.guild.id,message.id]);}
 
 async function policy(guild,userId,{category,roles,parentId}){await core.manager(guild,userId);const c=getGuildConfig(guild.id),p=ticketOptions(c.tickets),types=[...BASE_TICKET_TYPES,...p.customTypes.map(t=>t.key)];if(!types.includes(category))core.fail(400,'Invalid ticket category.','category');if(!Array.isArray(roles)||roles.length>10)core.fail(400,'Choose up to ten staff roles.','categoryRoles');await guild.roles.fetch();for(const roleId of roles)if(!guild.roles.cache.has(core.id(roleId))||roleId===guild.id)core.fail(400,'Invalid staff role.','categoryRoles');if(parentId){const ch=await guild.channels.fetch(core.id(parentId));if(!ch||ch.type!==require('discord.js').ChannelType.GuildCategory)core.fail(400,'Choose a Discord category.','parentId');}const categoryRoleIds={...p.categoryRoleIds},categoryIds={...p.categoryIds};if(roles.length)categoryRoleIds[category]=[...new Set(roles)];else delete categoryRoleIds[category];if(parentId)categoryIds[category]=parentId;else delete categoryIds[category];await require('./config').setGuildConfig(guild.id,{...c,tickets:{...c.tickets,categoryRoleIds,categoryIds}});await core.query("UPDATE nexabot_tickets SET discord_state='pending',sync_checked_at=NULL WHERE guild_id=$1 AND category=$2 AND status IN('open','pending','closed')",[guild.id,category]);await core.audit('ticket_category_policy',{guildId:guild.id,actorId:userId,metadata:{category,roles,parentId}});return{saved:true,message:'Saved. Existing ticket permissions queued for Discord sync / Mentve. A meglévő ticketjogosultságok Discord-szinkronra várnak.'};}
-module.exports={get,list,detail,capture,operate,reply,allowedCategories,policy,edited,messageDeleted};
+module.exports={searchTerms,get,list,detail,capture,operate,reply,allowedCategories,policy,edited,messageDeleted};
