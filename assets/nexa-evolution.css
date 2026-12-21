@@ -228,3 +228,49 @@ body[data-mode=auto] .effects[data-fx=sparks] i{animation-name:firework;animatio
   .n6-console .mast .n6-account{display:none}
   .mast .header-end .button{max-width:114px}
 }
+
+/* Home, dashboard and individual tools share the same heading and artwork. */
+#picker{max-width:none}
+.workspace:has(.n6-lead){padding-top:0}
+.n6-lead{
+  grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);
+  padding:clamp(20px,2.4vw,36px) 0;
+  border-bottom:1px solid var(--line);margin:0 0 28px;
+}
+.n6-lead .art{width:93%;margin:0 0 0 auto}
+.n6-lead .n6-copy{min-width:0;overflow-wrap:anywhere}
+.n6-lead .label{margin:0;color:var(--mint)}
+.n6-lead .badge{margin-top:12px}
+.n6-lead .n6-copy>p{max-width:49ch;margin:14px 0 22px}
+.n6-lead .n6-copy>p:last-child{margin-bottom:0}
+.n6-lead .button{flex-shrink:0;max-width:100%}
+.n6-lead .n6-connection{display:flex;align-items:center;gap:10px;font-size:15px}
+.n6-lead.n6-welcome{grid-template-columns:minmax(0,1.38fr) minmax(0,1fr);padding-block:clamp(32px,3vw,48px)}
+.n6-welcome .art{width:106%;margin-left:-3%}
+@layer evolution {
+  .n6 .n6-lead h1{font-family:inherit!important;font-size:clamp(36px,4.6vw,63px)!important;
+    color:var(--text)!important;letter-spacing:-.055em!important;line-height:1.07!important;font-weight:700!important;
+    margin:12px 0 0!important;overflow-wrap:anywhere!important;max-width:100%!important}
+  .n6 .n6-welcome h1{font-size:clamp(44px,5.25vw,77px)!important}
+  .n6 .n6-welcome h1 em{display:block}
+  .n6 .n6-lead h1 em{color:var(--mint)!important;font-style:normal!important}
+  .n6 .n6-lead .art img{border-radius:0!important;max-width:100%!important;width:100%!important}
+}
+@media(max-width:760px){
+  .n6-lead,.n6-lead.n6-welcome{grid-template-columns:minmax(0,1fr) 25%;padding:28px 0;margin:0 0 18px}
+  .n6-lead .n6-copy{grid-column:1/-1;grid-row:1}
+  .n6-lead .art{grid-column:2;grid-row:1;align-self:start;margin:-19px -8px 0 auto;width:107%}
+  .n6-lead .n6-copy>p{margin:12px 0 18px;font-size:16px}
+  .n6-lead .label{max-width:75%;font-size:11px}
+  .n6-lead .button{font-size:13px;padding:10px 12px;gap:7px}
+  .n6-lead .button svg{width:16px;height:16px}
+  @layer evolution {
+    .n6 .n6-lead h1{font-size:clamp(30px,7vw,46px)!important;margin:24px 0 0!important}
+    .n6 .n6-welcome h1{font-size:clamp(36px,10.5vw,55px)!important;margin:18px 0 0!important;max-width:76%!important}
+    .n6 .n6-welcome .art{width:167%;margin:-8px -12px 0 auto}
+  }
+}
+@media(max-width:399px){
+  .n6-lead .button{padding:10px 9px;font-size:12px}
+  .n6-lead .button.primary svg{display:none}
+}

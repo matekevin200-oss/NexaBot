@@ -18,7 +18,8 @@
     "opusscript": "0.0.8",
     "pg": "^8.23.0",
     "pngjs": "7.0.0",
-    "tesseract.js": "7.0.0"
+    "tesseract.js": "7.0.0",
+    "youtubei.js": "18.3.0"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.5.9",

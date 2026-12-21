@@ -29,7 +29,7 @@ async function invoke({ method = 'GET', suffix = '', csrf = 'valid', guilds = [{
   const guild = { id: guildId, available: true, ownerId: '180000000000000099', members };
   const calls = [];
   const response = {};
-  const request = { method, headers: { accept: 'application/json' } };
+  const request = { method, headers: { accept: 'application/json', 'x-nexa-csrf':csrf } };
   const session = { user: { id: actorId }, guilds, csrf: 'valid' };
   const url = new URL('https://nexa.invalid/dashboard/guild/' + guildId + '/music' + suffix);
   const helpers = {
@@ -54,6 +54,10 @@ async function invoke({ method = 'GET', suffix = '', csrf = 'valid', guilds = [{
       state: async (target, actor) => {
         calls.push(['state', target.id, actor]);
         return { player: { status: 'playing' } };
+      },
+      receiveFile: async (target, actor) => {
+        calls.push(['upload',target.id,actor]);
+        return {player:{status:'playing'}};
       },
       mutate: async (target, actor, form) => {
         calls.push(['mutate', target.id, actor, form.get('action')]);
@@ -88,4 +92,23 @@ test('music web operation applies the CSRF check before shared player mutation',
   const statePost = await invoke({ method: 'POST', suffix: '/state', role: true });
   assert.equal(statePost.status, 405);
   assert.deepEqual(statePost.calls, []);
+});
+
+test('Local audio rechecks DJ membership, method and CSRF before reading a file',async()=>{
+  const params={suffix:'/upload',role:true,method:'POST'};
+  for(const [args,status] of [[{isMember:false},403],[{method:'GET'},405],[{role:false},403],[{csrf:'invalid'},403]]){
+    const res=await invoke({...params,...args});
+    assert.equal(res.status,status);
+    assert.deepEqual(res.calls,[]);
+  }
+  assert.deepEqual((await invoke(params)).calls,[['upload',guildId,actorId]]);
+});
+
+test('Web audio validates upload limits and the target channel before buffering',async()=>{
+  const music=require('../src/music-web');
+  const receive=headers=>music.receiveFile({},actorId,{headers},async()=>{throw Error('should not read');});
+  await assert.rejects(receive({'content-length':'12582913'}),{status:413});
+  const valid={'content-length':'1200','x-nexa-name':'File.mp3','content-type':'application/octet-stream'};
+  await assert.rejects(receive({...valid,'x-nexa-room':'invalid'}),{status:400});
+  await assert.rejects(receive({...valid,'x-nexa-name':'..%2Fexample.wav'}),{status:400});
 });

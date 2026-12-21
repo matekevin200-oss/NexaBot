@@ -21,6 +21,30 @@
     try {localStorage.setItem('nexa.effect',mode);}catch{}
   });
   reduced.addEventListener('change',applyMode);
+  // The older tools own their controls and forms. Keep those live nodes intact
+  // when placing the shared illustration alongside their existing heading.
+  const illustration=$('#n6-illustration'), heading=$('.n6-content h1');
+  if(illustration && heading && !heading.closest('.hero')){
+    const block=heading.closest('.page-head,.n5-hero,.op-hero,.profile-hero,.discover-intro,.nx-events-hero,.n6-title,.os-studio-hero')||heading;
+    const frame=document.createElement('div'),copy=document.createElement('div');
+    frame.className='hero n6-lead n6-module-lead';
+    copy.className='n6-copy';
+    if(!$('.section-kicker,.label,.n5-eyebrow',block)){
+      const label=document.createElement('div');
+      label.className='label';
+      label.textContent=illustration.dataset.context;
+      copy.append(label);
+    }
+    block.before(frame);
+    frame.append(copy,illustration.content);
+    copy.append(block);
+    illustration.remove();
+    if(heading.childElementCount===0 && heading.textContent.startsWith('NEXA ')){
+      const accent=document.createElement('em');
+      accent.textContent=heading.textContent.slice(5);
+      heading.replaceChildren('NEXA ',accent);
+    }
+  }
   const ar=$('.art');
   if (ar && $('.hero')) {
     $('.hero').addEventListener('pointermove',e=>{

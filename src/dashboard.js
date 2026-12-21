@@ -483,25 +483,28 @@ async function refreshSupport(root){
 function wireSidebar(){
   const toggle=qs('[data-sidebar-toggle]'), sidebar=qs('.sidebar');
   if(toggle&&sidebar){
-    let backdrop=null;
+    const triggers=[toggle,...qsa('[data-open-tools]')];
+    let backdrop=null, opener=toggle;
+    const expanded=value=>triggers.forEach(button=>button.setAttribute('aria-expanded',String(value)));
     const close=(restoreFocus=false)=>{
       if(!sidebar.classList.contains('open'))return;
       sidebar.classList.remove('open');
-      toggle.setAttribute('aria-expanded','false');
+      expanded(false);
       backdrop?.remove();
       backdrop=null;
-      if(restoreFocus)toggle.focus();
+      if(restoreFocus)opener.focus();
     };
-    toggle.addEventListener('click',()=>{
+    triggers.forEach(button=>button.addEventListener('click',()=>{
       if(sidebar.classList.contains('open'))return close(true);
+      opener=button;
       sidebar.classList.add('open');
-      toggle.setAttribute('aria-expanded','true');
+      expanded(true);
       backdrop=document.createElement('div');
       backdrop.className='sidebar-backdrop';
       backdrop.addEventListener('click',()=>close(true));
       document.body.append(backdrop);
       qs('button, select, input, a',sidebar)?.focus();
-    });
+    }));
     document.addEventListener('keydown',event=>{
       if(!sidebar.classList.contains('open'))return;
       if(event.key==='Escape')close(true);
@@ -2934,18 +2937,20 @@ ${isBotOwner(session.user.id) ? `<section id="architect" class="card section"><d
   serversPanel = serversPanel.replace(/href="\/owner"/g, 'href="/owner?view=servers"');
   let overviewPanel = '';
   if (view === 'overview') {
-    const formatCount = new Intl.NumberFormat('hu-HU');
+    const en=evolution.enabled() && session.language==='en';
+    const locale=en?'en-GB':'hu-HU';
+    const formatCount = new Intl.NumberFormat(locale);
     const chartCounts = new Map((overviewUsage?.rows || []).map(row => [row.day, Number(row.total)]));
     const days = overviewDays.map(day => ({ day, count: chartCounts.get(day) || 0 }));
     const total = days.reduce((sum, item) => sum + item.count, 0);
     const maximum = Math.max(4, Math.ceil(Math.max(...days.map(item => item.count)) / 4) * 4);
-    const dateTime = new Intl.DateTimeFormat('hu-HU', {
+    const dateTime = new Intl.DateTimeFormat(locale, {
       timeZone: 'Europe/Budapest', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'
     });
-    const dateLabel = new Intl.DateTimeFormat('hu-HU', {
+    const dateLabel = new Intl.DateTimeFormat(locale, {
       timeZone: 'Europe/Budapest', month: 'short', day: 'numeric'
     });
-    const weekDay = new Intl.DateTimeFormat('hu-HU', {
+    const weekDay = new Intl.DateTimeFormat(locale, {
       timeZone: 'Europe/Budapest', weekday: 'short'
     });
     const pinnedCount = guilds.filter(guild => pinnedGuilds.has(guild.id)).length;
@@ -2957,23 +2962,27 @@ ${isBotOwner(session.user.id) ? `<section id="architect" class="card section"><d
     ].map(([icon, label, value, detail]) => `<article class="owner-hub-metric"><span class="owner-hub-icon" aria-hidden="true">${icon}</span><h2>${label}</h2><strong>${value}</strong><p>${detail}</p></article>`).join('');
     const bars = days.map(({ day, count }) => {
       const date = new Date(`${day}T12:00:00Z`);
-      return `<li aria-label="${escapeHtml(dateLabel.format(date))}, ${formatCount.format(count)} esemény"><span class="owner-hub-bar-plot" aria-hidden="true"><i style="--bar:${(count / maximum * 100).toFixed(2)}%"></i></span><span class="owner-hub-bar-caption" aria-hidden="true">${escapeHtml(weekDay.format(date))}<b>${formatCount.format(count)}</b></span></li>`;
+      return `<li aria-label="${escapeHtml(dateLabel.format(date))}, ${formatCount.format(count)} ${en?'events':'esemény'}"><span class="owner-hub-bar-plot" aria-hidden="true"><i style="--bar:${(count / maximum * 100).toFixed(2)}%"></i></span><span class="owner-hub-bar-caption" aria-hidden="true">${escapeHtml(weekDay.format(date))}<b>${formatCount.format(count)}</b></span></li>`;
     }).join('');
     const axes = [maximum, maximum * .75, maximum * .5, maximum * .25, 0].map(count => `<span>${formatCount.format(count)}</span>`).join('');
     const chart = overviewUsage && total > 0
-      ? `<div class="owner-hub-chart"><div class="owner-hub-chart-scale" aria-hidden="true">${axes}</div><ol aria-label="Napi eseményszám">${bars}</ol></div>`
-      : `<p class="owner-hub-empty">${overviewUsage ? 'Ebben az időszakban nincs rögzített esemény.' : 'Az aktivitási adatok jelenleg nem elérhetők.'}</p>`;
+      ? `<div class="owner-hub-chart"><div class="owner-hub-chart-scale" aria-hidden="true">${axes}</div><ol aria-label="${en?'Daily events':'Napi eseményszám'}">${bars}</ol></div>`
+      : `<p class="owner-hub-empty">${en?(overviewUsage?'No events were recorded during this period.':'Activity data is unavailable.'):overviewUsage ? 'Ebben az időszakban nincs rögzített esemény.' : 'Az aktivitási adatok jelenleg nem elérhetők.'}</p>`;
     const connected = client.isReady();
     const availableCount = guilds.filter(guild => guild.available !== false).length;
-    const status = [
+    const status = en ? [
+      ['Discord',connected?'Connected':'Unavailable'],
+      ['Latency',connected && runtime.ping>=0?`${formatCount.format(runtime.ping)} ms`:'—'],
+      ['Servers available',`${formatCount.format(availableCount)} / ${formatCount.format(guilds.length)}`]
+    ] : [
       ['Discord kapcsolat', connected ? 'Kapcsolódva' : 'Nem elérhető'],
       ['Válaszidő', connected && runtime.ping >= 0 ? `${formatCount.format(runtime.ping)} ms` : '—'],
       ['Szerverek elérhetősége', `${formatCount.format(availableCount)} / ${formatCount.format(guilds.length)}`]
     ];
-    if (primaryOwner) status.push(['Adattárolás', isPersistentStore() ? 'Tartós' : 'Memóriában']);
+    if (primaryOwner) status.push(en?['Storage',isPersistentStore()?'Persistent':'In memory']:['Adattárolás', isPersistentStore() ? 'Tartós' : 'Memóriában']);
     const statusRows = status.map(([label, value], index) => `<div><dt>${label}</dt><dd>${index === 0 ? `<i class="${connected ? 'connected' : 'unavailable'}" aria-hidden="true"></i>` : ''}${value}</dd></div>`).join('');
     const serverRows = guilds.slice(0, 4).map(guild => {
-      return `<li><a href="/dashboard/guild/${escapeHtml(guild.id)}/control">${guildIcon(guild)}<span><b>${escapeHtml(guild.name)}</b><small>${formatCount.format(guild.memberCount || 0)} tag${pinnedGuilds.has(guild.id) ? ' · kitűzve' : ''}</small></span></a></li>`;
+      return `<li><a href="/dashboard/guild/${escapeHtml(guild.id)}/control">${guildIcon(guild)}<span><b>${escapeHtml(guild.name)}</b><small>${formatCount.format(guild.memberCount || 0)} ${en?'members':'tag'}${pinnedGuilds.has(guild.id) ? (en?' · pinned':' · kitűzve') : ''}</small></span></a></li>`;
     }).join('');
     const quickLinks = [
       ['◫', 'Szerverenkénti aktivitás', '/owner?view=activity'],
@@ -3002,7 +3011,7 @@ ${isBotOwner(session.user.id) ? `<section id="architect" class="card section"><d
         const guild = overviewGuilds.get(String(item.guild_id || item.guildId));
         const date = new Date(item.created_at || item.createdAt);
         const time = Number.isFinite(date.getTime()) ? `<time datetime="${date.toISOString()}">${escapeHtml(dateTime.format(date))}</time>` : '—';
-        const label = auditLabels.get(item.action) || String(item.action || '—').replaceAll('_', ' ');
+        const label = (!en && auditLabels.get(item.action)) || String(item.action || '—').replaceAll('_', ' ');
         return `<tr><td>${escapeHtml(label)}</td><td><a href="/dashboard/guild/${escapeHtml(guild.id)}/control">${escapeHtml(guild.name)}</a></td><td>${time}</td></tr>`;
       }).join('');
     overviewPanel = `<style>
@@ -3061,14 +3070,14 @@ html body.nexa-v153.page-owner-workspace .workspace-content .owner-hub .owner-hu
 @media(max-width:1050px){.owner-hub-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:760px){.owner-hub{grid-template-columns:minmax(0,1fr);gap:10px}.owner-hub-pane{padding:13px}.owner-hub-metric{padding:12px;min-height:99px}.owner-hub-metric h2{margin-right:22px;font-size:12px}.owner-hub-metric>.owner-hub-icon{width:24px;height:24px;font-size:13px;inset:8px 8px auto auto}}
 </style>
-    <div class="owner-hub">
+    ${evolution.enabled()?evolution.ownerSummary({lang:session.language,primaryOwner,guilds,members,pinnedCount,total,usage:overviewUsage,chart,statusRows,serverRows,auditRows}):`    <div class="owner-hub">
       <section class="owner-hub-metrics" aria-label="Szerverhálózat számokban">${metricCards}</section>
       <section class="owner-hub-pane"><header><div><h2>NEXA-aktivitás</h2><p>Az elmúlt 7 naptári nap a látható szervereken</p></div><a href="/owner?view=activity">Részletek</a></header>${chart}</section>
       <section class="owner-hub-pane"><header><h2>Rendszerállapot</h2></header><dl class="owner-hub-status">${statusRows}</dl></section>
       <section class="owner-hub-pane"><header><h2>Szerverek</h2><a href="/owner?view=servers">Összes</a></header>${serverRows ? `<ul class="owner-hub-list">${serverRows}</ul>` : '<p class="owner-hub-empty">Ehhez a fiókhoz nincs látható szerver.</p>'}</section>
       <section class="owner-hub-pane"><header><h2>Gyors elérés</h2></header><ul class="owner-hub-list">${quickLinks}</ul></section>
       <section class="owner-hub-pane owner-hub-audit"><header><h2>Legutóbbi auditbejegyzések</h2>${primaryOwner ? '<a href="/owner?view=audit">Teljes audit</a>' : ''}</header>${auditRows ? `<table class="owner-hub-table"><thead><tr><th scope="col">Művelet</th><th scope="col">Szerver</th><th scope="col">Időpont</th></tr></thead><tbody>${auditRows}</tbody></table>` : '<p class="owner-hub-empty">A látható szerverekhez nincs megjeleníthető bejegyzés.</p>'}</section>
-    </div>`;
+    </div>`}`;
   }
   const panels = {
     overview: overviewPanel,
@@ -3083,6 +3092,11 @@ html body.nexa-v153.page-owner-workspace .workspace-content .owner-hub .owner-hu
 
 function ownerWorkspace(session, saved, view, panel) {
   const primaryOwner = isBotOwner(session.user.id);
+  if(evolution.enabled()){
+    const top=evolution.ownerHeading(session,view,primaryOwner,saved);
+    return layout('Owner Center',`<div class="owner-center-page" data-owner-view="${view}">${top}<div class="owner-center-panel">${panel}</div></div>`,
+      {...session,ownerPage:view}, null, null, 'owner-workspace');
+  }
   const pageTitles = {
     overview: ['Áttekintés', 'Szerverek, kapcsolat és naplózott aktivitás.'],
     activity: ['NEXA-aktivitás', 'A bot naplózott műveletei és a szerverek aktivitása.'],
@@ -4131,11 +4145,16 @@ function settingsPage(guild, config, session, saved = false, options = {}) {
   const banner = guild.banner
     ? `<img class="guild-console-banner" src="https://cdn.discordapp.com/banners/${guildId}/${escapeHtml(guild.banner)}.webp?size=1024" alt="" decoding="async">`
     : '';
+  const relatedLinks=`
+      ${options.showBtk ? `<a class="guild-console-action" href="/dashboard/guild/${guildId}/btk">BTK</a>` : ''}
+      <a class="guild-console-action" href="/dashboard/guild/${guildId}/network/mirror">NEXA MIRROR</a>
+      <a class="guild-console-action" href="/dashboard/guild/${guildId}/emergency-hamburg">Emergency Hamburg</a>
+      <a class="guild-console-action" href="/dashboard/guild/${guildId}/music">${en ? 'Music' : 'Zene'}</a>
+      ${session.user.id === guild.ownerId ? `<a class="guild-console-action" href="/dashboard/guild/${guildId}/rewind">NEXA REWIND</a>
+        <a class="guild-console-action" href="/dashboard/guild/${guildId}/discover">NEXA Discover</a>
+        <a class="guild-console-action" href="/dashboard/guild/${guildId}/network/events">${en ? 'Events' : 'Események'}</a>
+        <a class="guild-console-action" href="/dashboard/guild/${guildId}/partner-consent">${en ? 'Partner messages' : 'Partnermegkeresések'}</a>` : ''}`;
   const content = `<div class="guild-settings view-${view} guild-console" data-dashboard-view="${view}">
-${evolution.enabled()?`<nav aria-label="${en?'Breadcrumb':'Navigációs útvonal'}" class="evolution-path">
-  <a href="/dashboard">${en?'Servers':'Szerverek'}</a><span aria-hidden="true">/</span>
-  <b>${escapeHtml(guild.name)}</b><span aria-hidden="true">/</span>
-  <span aria-current="page">${settingsTitle}</span></nav>`:''}
 <style>
 .evolution-path{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;margin:0 0 14px;color:#b9c9de;overflow-wrap:anywhere}
 .evolution-path a{color:var(--accent,#50e8d1);text-decoration:underline;text-underline-offset:3px}
@@ -4244,7 +4263,7 @@ body.nexa-settings-page .guild-console .settings>section .switch>input:disabled{
 @media (prefers-reduced-motion:reduce){html:has(.guild-console){scroll-behavior:auto}}
 @media (forced-colors:active){body.nexa-settings-page .guild-console .settings>section .switch>input{appearance:auto;width:20px;height:20px}}
 </style>
-<section class="guild-console-intro" aria-label="${en ? 'Server overview' : 'Szerveráttekintés'}">
+${evolution.enabled()?evolution.guildHeading(language,guild,metrics,relatedLinks):`<section class="guild-console-intro" aria-label="${en ? 'Server overview' : 'Szerveráttekintés'}">
   <header class="guild-console-hero">
     ${banner}
     <div class="guild-console-identity">
@@ -4258,18 +4277,11 @@ body.nexa-settings-page .guild-console .settings>section .switch>input:disabled{
       </div>
     </div>
     <div class="guild-console-actions">
-      ${options.showBtk ? `<a class="guild-console-action" href="/dashboard/guild/${guildId}/btk">BTK</a>` : ''}
-      <a class="guild-console-action" href="/dashboard/guild/${guildId}/network/mirror">NEXA MIRROR</a>
-      <a class="guild-console-action" href="/dashboard/guild/${guildId}/emergency-hamburg">Emergency Hamburg</a>
-      <a class="guild-console-action" href="/dashboard/guild/${guildId}/music">${en ? 'Music' : 'Zene'}</a>
-      ${session.user.id === guild.ownerId ? `<a class="guild-console-action" href="/dashboard/guild/${guildId}/rewind">NEXA REWIND</a>
-        <a class="guild-console-action" href="/dashboard/guild/${guildId}/discover">NEXA Discover</a>
-        <a class="guild-console-action" href="/dashboard/guild/${guildId}/network/events">${en ? 'Events' : 'Események'}</a>
-        <a class="guild-console-action" href="/dashboard/guild/${guildId}/partner-consent">${en ? 'Partner messages' : 'Partnermegkeresések'}</a>` : ''}
+      ${relatedLinks}
     </div>
   </header>
   <dl class="guild-console-metrics">${metrics.map(([label, count]) => `<div><dt>${label}</dt><dd>${Number.isFinite(count) ? formatMetric.format(count) : '—'}</dd></div>`).join('')}</dl>
-</section>
+</section>`}
 ${evolution.enabled()?evolution.settingSearch(en?'en':'hu'):''}
 <nav class="guild-console-jump" aria-label="${en ? 'Settings sections' : 'Beállítási szakaszok'}">
   ${sectionLinks.map(([id, label]) => `<a href="#${id}">${label}</a>`).join('')}
@@ -5948,7 +5960,7 @@ async function handleRequest(client, request, response, healthProvider = null, o
   }
 
 
-  const musicMatch = url.pathname.match(/^\/dashboard\/guild\/(\d{16,22})\/music(\/state)?$/);
+  const musicMatch = url.pathname.match(/^\/dashboard\/guild\/(\d{16,22})\/music(\/(?:state|upload))?$/);
   if (musicMatch) {
     const json = Boolean(musicMatch[2]) || (request.method === 'POST' && String(request.headers.accept || '').includes('application/json'));
     const guild = client.guilds.cache.get(musicMatch[1]);
@@ -5973,6 +5985,11 @@ async function handleRequest(client, request, response, healthProvider = null, o
       }
 
       const music = require('./music-web');
+      if (musicMatch[2] === '/upload') {
+        if (request.method !== 'POST') return respondError(405, denied);
+        if (!session.csrf || request.headers['x-nexa-csrf'] !== session.csrf) return respondError(403, denied);
+        return sendJson(response,200,await music.receiveFile(guild,session.user.id,request,readRawBody));
+      }
       if (request.method === 'GET') {
         if (musicMatch[2]) return sendJson(response, 200, await music.state(guild, session.user.id, url.searchParams.get('channelId')));
         const markup = await music.render(guild, { ...session, language: en ? 'en' : 'hu' });

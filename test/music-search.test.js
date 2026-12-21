@@ -107,6 +107,24 @@ test('Discord panel, raw title, slash search and dropdown work through the music
   });
   assert.deepEqual(act.mock.calls[0].arguments.slice(1), [user.id, 'play', { choice: 'bound-choice' }]);
   assert.match(output.content, /Track one/);
+  const yt='https://youtu.be/u01aEH4QhbM';
+  assert.equal(await music.handleMusicMessage({...post,content:yt}),true);
+  assert.deepEqual(act.mock.calls.at(-1).arguments.slice(1),[user.id,'play',{input:yt,channelId:'room'}]);
+  const mod=t.mock.method(require('../src/platform-moderation'),'commandAccess',async()=>{});
+  const modal={
+    ...interaction,isButton:()=>false,isStringSelectMenu:()=>false,isModalSubmit:()=>true,
+    customId:'nexa_music:submit_search:hu',fields:{getTextInputValue:()=>yt}
+  };
+  await music.handleMusicComponent(modal);
+  assert.equal(mod.mock.calls.at(-1).arguments[0].commandName,'play');
+  assert.equal(act.mock.calls.at(-1).arguments[3].input,yt);
+  const file={id:'123456789012345678',name:'test.wav'};
+  let shown;
+  await music.handleMusicComponent({...interaction,isButton:()=>true,customId:'nexa_music:upload:hu',
+    showModal:async value=>{shown=value.toJSON();}});
+  assert.equal(shown.components[0].component.custom_id,'track');
+  await music.handleMusicComponent({...modal,customId:shown.custom_id,fields:{getUploadedFiles:()=>({first:()=>file})}});
+  assert.equal(act.mock.calls.at(-1).arguments[3].file,file);
   search.mock.mockImplementation(async()=>{ throw Object.assign(new Error('No matches'),{status:404}); });
   output=null;
   await music.handleMusicMessage({ ...post, content:'Este csatlakozom.' });
@@ -313,4 +331,17 @@ test('Startup never creates a channel or publishes a new panel after its saved r
   await music.ensureMusicPanel(client);
   assert.equal(edit.mock.callCount(),1);
   assert.equal(posts.length,0);
+});
+
+test('The linked VINI title keeps Froppi and will not auto-play a remix or an unrelated artist',async t=>{
+  const metadata={artist:'VINI',title:'VINI - RASTA G | FROPPI (Official Music Video)'};
+  assert.equal(player.alternativeQuery({status:422,metadata}),'VINI RASTA G FROPPI');
+  const cover={source:'audius',artist:'VINI',title:'Rasta G | Froppi (Remix)'};
+  const other={source:'audius',artist:'Other',title:'VINI - RASTA G | FROPPI'};
+  const exact={source:'audius',artist:'VINI',title:'Rasta G | Froppi'};
+  const hit=t.mock.method(sources,'searchAudius',async()=>[cover,other]);
+  assert.equal(await catalog.recording('test-other','actor',metadata),null);
+  hit.mock.mockImplementation(async()=>[cover,other,exact]);
+  assert.deepEqual(await catalog.recording('test-exact','actor',metadata),exact);
+  assert.equal(hit.mock.calls[0].arguments[0],'vini rasta g froppi');
 });

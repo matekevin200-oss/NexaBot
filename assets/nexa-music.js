@@ -19,6 +19,40 @@ for (const root of document.querySelectorAll('[data-music-root]')) {
   const search = find('input');
   const room = search?.form.querySelector('select[name=channelId]');
   const results = find('results');
+  const stage = find('stage'), expand = find('expand'), upload = find('file'), drop = find('drop');
+  // Keep the same player, controls, live subscriptions and focus when switching views.
+  if (stage && expand && typeof stage.showModal === 'function') {
+    expand.addEventListener('click', () => {
+      if (stage.open) return stage.close();
+      stage.append(playing);
+      setText('stage-label', labels.closeStage);
+      stage.showModal();
+      expand.focus();
+    });
+    stage.addEventListener('close', () => {
+      stage.after(playing);
+      setText('stage-label', labels.stage);
+      expand.focus({preventScroll:true});
+    });
+  } else if (expand) expand.hidden=true;
+  if (drop && upload) {
+    drop.addEventListener('dragover',event=>{
+      event.preventDefault();
+      if (!locked) drop.classList.add('over');
+    });
+    drop.addEventListener('dragleave',()=>drop.classList.remove('over'));
+    drop.addEventListener('drop',event=>{
+      event.preventDefault();
+      drop.classList.remove('over');
+      if (locked || event.dataTransfer?.files.length!==1) return;
+      upload.files=event.dataTransfer.files;
+      upload.dispatchEvent(new Event('change'));
+    });
+    upload.addEventListener('change',()=>{
+      upload.setCustomValidity(upload.files[0]?.size>12*1024*1024 ? labels.large : '');
+      upload.reportValidity();
+    });
+  }
   let locked = false;
   let revision = 0;
   let timer = null;
@@ -97,6 +131,11 @@ for (const root of document.querySelectorAll('[data-music-root]')) {
     if (loop && (editedLoop || document.activeElement !== loop)) loop.value = view.loop;
 
     const tracks = Array.isArray(view.queue) ? view.queue : [];
+    const next = find('next');
+    if (next) {
+      next.hidden = !tracks.length;
+      next.textContent = tracks.length ? labels.next+' · '+tracks[0].title : '';
+    }
     setText('count', String(view.queueLength ?? tracks.length));
     find('queue-empty').hidden = tracks.length > 0;
     const trackKey = JSON.stringify(tracks.map(track => [track.title, track.artist]));
@@ -201,7 +240,14 @@ for (const root of document.querySelectorAll('[data-music-root]')) {
   }
 
   if (volume) volume.addEventListener('input', () => setText('volume-label', `${volume.value}%`));
-  search?.addEventListener('input', () => showResults());
+  function updateSearch() {
+    showResults();
+    const isLink=/^https:\/\//i.test(search.value.trim());
+    const button=search.form.querySelector('button[value=search]');
+    if (button) button.hidden=isLink;
+    search.form.querySelector('button[value=play]')?.classList.toggle('secondary',!isLink);
+  }
+  search?.addEventListener('input',updateSearch);
   room?.addEventListener('change', () => {
     revision++;
     request?.abort();
@@ -221,21 +267,28 @@ for (const root of document.querySelectorAll('[data-music-root]')) {
     const data = new FormData(form);
     const pressed = event.submitter;
     if (pressed?.name) data.set(pressed.name, pressed.value);
-    const action = data.get('action') || (form.querySelector('[data-music-input]') ? 'play' : '');
+    let action = data.get('action') || (form.querySelector('[data-music-input]') ? 'play' : '');
+    if (action==='search' && /^https:\/\//i.test(String(data.get('input')).trim())) action='play';
     if (action) data.set('action', action);
+    const file=action==='upload'?upload?.files[0]:null;
+    if (file) feedback.textContent=labels.uploading;
     if (room && !data.has('channelId')) data.set('channelId', room.value);
     if (action === 'search') {
       showResults();
       feedback.textContent = labels.searching;
     }
+    if (upload) upload.disabled=true;
     if (room) room.disabled = true;
     if (search) search.readOnly = true;
     const disabled = [...root.querySelectorAll('button[type=submit]')].filter(button => !button.disabled);
     for (const button of disabled) button.disabled = true;
     try {
-      const response = await fetch(endpoint, {
-        method: 'POST', credentials: 'same-origin',
-        headers: { Accept: 'application/json' }, body: new URLSearchParams(data)
+      const headers = { Accept:'application/json' };
+      if (file) Object.assign(headers,{'Content-Type':'application/octet-stream',
+        'X-Nexa-CSRF':data.get('csrf'),'X-Nexa-Name':encodeURIComponent(file.name),'X-Nexa-Room':room?.value||''});
+      const response = await fetch(file ? endpoint+'/upload' : endpoint, {
+        method: 'POST', credentials: 'same-origin', redirect:'error',
+        headers, body: file || new URLSearchParams(data)
       });
       if (response.redirected || response.status === 401) throw new Error(labels.forbidden);
       const result = await response.json();
@@ -244,10 +297,11 @@ for (const root of document.querySelectorAll('[data-music-root]')) {
       if (result.results) showResults(result.results);
       if (action === 'play' && !result.results) {
         search.value = '';
-        showResults();
+        updateSearch();
       }
+      if (file) upload.value='';
       feedback.dataset.kind = 'success';
-      feedback.textContent = action === 'play' ? (result.results ? labels.alternatives : labels.added)
+      feedback.textContent = action === 'play' || file ? (result.results ? labels.alternatives : labels.added)
         : ['settings', '247'].includes(action) ? result.message || labels.saved : '';
       failures = 0;
       syncStatus.textContent = '';
@@ -256,6 +310,7 @@ for (const root of document.querySelectorAll('[data-music-root]')) {
       feedback.textContent = error.message || labels.failure;
     } finally {
       for (const button of disabled) button.disabled = false;
+      if (upload) upload.disabled=false;
       if (room) room.disabled = false;
       if (search) search.readOnly = false;
       root.removeAttribute('aria-busy');

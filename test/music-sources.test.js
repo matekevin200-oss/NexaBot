@@ -159,3 +159,54 @@ test('Audius search only exposes public streams and limits signed redirects to t
   await assert.rejects(open({ source: 'audius', url: destination }, {}), { status: 403 });
   assert.equal(calls.length, 6);
 });
+
+test('YouTube playback uses the public audio response for the requested ID, keeps URLs private and rejects other hosts',async t=>{
+  let url='https://v1.googlevideo.com/videoplayback?sig=temporary';
+  let status='OK',id='u01aEH4QhbM',requests=0;
+  t.mock.method(global,'fetch',async (target,init)=>{
+    requests++;
+    assert.equal(new URL(target.url||target).origin,'https://www.youtube.com');
+    assert.equal(init.redirect,'error');
+    return Response.json({playabilityStatus:{status},videoDetails:{videoId:id,title:'VINI - RASTA G | FROPPI',author:'VINI',
+      lengthSeconds:'160',thumbnail:{thumbnails:[]}},streamingData:{expiresInSeconds:'3600',adaptiveFormats:[
+      {itag:251,url,mimeType:'audio/webm; codecs="opus"',bitrate:133000,audioQuality:'AUDIO_QUALITY_MEDIUM',
+        audioSampleRate:'48000',approxDurationMs:'160000'}]}});
+  });
+  let redirect=false;
+  const calls=mockTransport(t,u=>u.pathname==='/oembed'?{body:JSON.stringify({title:'Track',author_name:'Artist'})}:
+    redirect?{status:302,headers:{location:audioUrl}}:{headers:{'content-type':'audio/webm'},body:'audio data'});
+  const play=()=>resolve(YouTube,defaultSettings,{playback:true});
+  const track=await play();
+  assert.equal(track.title,'VINI - RASTA G | FROPPI');
+  assert.equal(track.durationMs,160000);
+  assert.doesNotMatch(JSON.stringify(track),/videoplayback|temporary/);
+  assert.equal(Buffer.concat(await (await open(track)).toArray()).toString(),'audio data');
+  assert.equal(requests,1);
+  redirect=true;
+  await assert.rejects(open(track),{status:422});
+  assert.equal(requests,2,'replay requests fresh media');
+  assert.ok(!calls.includes(audioUrl));
+  status='LOGIN_REQUIRED';
+  await assert.rejects(play(),{status:422});
+  status='OK'; id='abcdefghijk';
+  await assert.rejects(play(),{status:422});
+  id='u01aEH4QhbM';url='https://v1.googlevideo.com.example.org/videoplayback';
+  await assert.rejects(play(),{status:422});
+  const mapped=await resolve(YouTube,{...defaultSettings,sourceLinks:{[YouTube]:audioUrl}},{playback:true});
+  assert.equal(mapped.url,audioUrl);
+  assert.equal(requests,5);
+});
+
+test('Uploaded Discord files are bound to a single attachment, with no public URLs or arbitrary redirects', async t=>{
+  const { upload } = require('../src/music-sources');
+  const file={id:'111111111111111111',name:'Track.mp3',size:23000,contentType:'audio/mpeg',
+    url:'https://cdn.discordapp.com/attachments/222222222222222222/111111111111111111/Track.mp3?private=1'};
+  const track=upload(file);
+  assert.doesNotMatch(JSON.stringify(track),/discordapp|private/);
+  for (const bad of [{id:'123'}, {size:28*1024*1024},{name:'track.html'},{url:audioUrl}]) {
+    assert.throws(()=>upload({...file,...bad}),{status:400});
+  }
+  const calls=mockTransport(t,()=>({status:302,headers:{location:audioUrl}}));
+  await assert.rejects(open(track),{status:422});
+  assert.deepEqual(calls,[file.url]);
+});

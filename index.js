@@ -2751,6 +2751,7 @@ const asset=name=>fs.readFileSync(resolve('assets/nexa-evolution.'+name),'utf8')
 const enabled=theme.enabled;
 let styles;
 const paths={
+  hash:'M5 8h16M3 16h16M10 3 6 21M18 3l-4 18',
   menu:'M3 6h18M3 12h18M3 18h18',
   list:'M4 5h16M4 12h16M4 19h12',grid:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
   music:'M9 17V5l12-2v12M9 17a3 3 0 1 1-3-3h3m12 1a3 3 0 1 1-3-3h3',
@@ -2787,6 +2788,93 @@ function navIcon(key){
     'owner-support':'ticket','owner-partner':'people','owner-membership':'servers',
     'owner-operations':'sliders','owner-releases':'speaker','owner-system':'power'})[key]||'grid');
 }
+// Trusted HTML slots. Escape user data before composing a heading.
+function lead(kicker,heading,detail='',actions='',variant=''){
+  return `<section class="hero n6-lead ${variant}">
+    <div class="n6-copy"><div class="label">${kicker}</div>
+    <h1>${heading}</h1>${detail}${actions?`<div class="flex wrap">${actions}</div>`:''}</div>${logo()}</section>`;
+}
+function figures(label,rows){
+  return `<section class="metrics n6-figures" aria-label="${esc(label)}">${rows.map(([glyph,key,value])=>
+    `<div>${icon(glyph)}<div><span>${esc(key)}</span><strong>${esc(value)}</strong></div></div>`).join('')}</section>`;
+}
+function toolButton(label){
+  return `<button type="button" class="button" data-open-tools aria-controls="workspace-navigation" aria-expanded="false">${icon('grid')} ${esc(label)}</button>`;
+}
+function ownerHeading(session,view,primaryOwner,saved){
+  const t=translate(session.language);
+  const tabs=[
+    ['overview',t('Overview','Áttekintés'),t('Check your servers, recent activity and the Discord connection.','Kövesd a szervereid aktivitását és a bot állapotát.')],
+    ['servers',t('Servers','Szerverek'),t('Find a server, check its status or open its settings.','Keress rá egy szerverre, ellenőrizd az állapotát vagy nyisd meg a beállításait.')],
+    ...(primaryOwner?[
+      ['system',t('System','Rendszer'),t('Check the Discord connection and service availability.','Ellenőrizd a Discord-kapcsolatot és a szolgáltatások elérhetőségét.')],
+      ['access',t('Access','Hozzáférések'),t('Review who can manage NEXA and which servers they can access.','Itt láthatod, ki kezelheti a NEXÁ-t, és mely szerverekhez fér hozzá.')],
+      ['audit',t('Audit log','Eseménynapló'),t('Review recent errors and changes made by owners.','Nézd át a legutóbbi hibákat és a tulajdonosok módosításait.')],
+      ['operations',t('Operations','Műveletek'),t('Manage maintenance, security controls and announcements.','Karbantartás, biztonsági beállítások és közlemények.')]
+    ]:[]),
+    ['activity',t('Activity','Aktivitás'),t('See recorded activity for the servers you manage.','Nézd meg a kezelt szervereid naplózott aktivitását.')]
+  ];
+  const [,title,description]=tabs.find(item=>item[0]===view);
+  const display=esc(session.user.global_name||session.user.username);
+  const start=view==='overview';
+  const heading=start && display?`${t('Welcome,','Üdvözlünk,')} <em>${display}</em>`:esc(title);
+  const tools=toolButton(t('All tools','Összes eszköz'));
+  const actions=start?`<a class="button primary" href="/owner?view=servers">${t('Manage servers','Szerverek kezelése')} ${icon('arrow')}</a>${tools}`:tools;
+  const top=lead('<a href="/owner">Owner Center</a> &nbsp; / &nbsp; NEXA',heading,`<p>${description}</p>`,actions,start?'n6-welcome':'');
+  const more=[
+    ...(themeActions(session.user.id).length?[['/owner/themes','Theme Center']]:[]),
+    ...(primaryOwner?[['/owner/home-servers',t('Promotions','Szerverhirdetések')]]:[])
+  ];
+  return `${top}<nav aria-label="Owner Center" class="n6-tabs">${tabs.map(([key,label])=>
+    `<a href="/owner?view=${key}"${key===view?' aria-current="page"':''}>${label}</a>`).join('')}${more.map(([href,label])=>`<a href="${href}">${label}</a>`).join('')}</nav>
+    ${saved?`<div class="notice" role="status">${t('Owner settings saved.','A tulajdonosi beállítás mentve.')}</div>`:''}`;
+}
+function guildHeading(language,guild,metrics,links){
+  const t=translate(language),online=guild.available!==false;
+  const trail=`<nav class="evolution-path" aria-label="${t('Breadcrumb','Navigációs útvonal')}"><a href="/dashboard">${t('Servers','Szerverek')}</a><span aria-hidden="true">/</span><span aria-current="page">${t('All settings','Összes beállítás')}</span></nav>`;
+  const detail=`<p class="n6-connection"><i class="dot" data-online="${online}"></i>${online?t('Discord connected','Discord-kapcsolat aktív'):t('Discord unavailable','A Discord nem érhető el')}</p>`;
+  const actions=`<a class="button primary" href="#find-setting">${icon('search')} ${t('Find a setting','Beállítás keresése')}</a>
+    ${toolButton(t('Server tools','Szervereszközök'))}`;
+  return lead(trail,esc(guild.name),detail,actions)+figures(t('Server overview','Szerveráttekintés'),metrics.map(([label,count],i)=>
+    [['people','hash','shield','grid'][i],label,Number.isFinite(count)?count.toLocaleString(language):'—']))+
+    `<nav class="n6-links-row" aria-label="${t('Related tools','Kapcsolódó eszközök')}">${links}</nav>`;
+}
+function musicHeading(language,guild){
+  return lead(`<a href="/dashboard/guild/${esc(guild.id)}/control">${esc(guild.name)}</a> &nbsp; / &nbsp; ${translate(language)('Music','Zene')}`,'NEXA <em>Music Center</em>');
+}
+
+function ownerSummary({lang,primaryOwner,guilds,members,pinnedCount,total,usage,chart,statusRows,serverRows,auditRows}){
+  const t=translate(lang),num=n=>n.toLocaleString(lang);
+  const counters=figures(t('Server network','Szerverhálózat'),[
+    ['servers',t('Visible servers','Látható szerverek'),num(guilds.length)],
+    ['people',t('Memberships','Szervertagságok'),num(members)],
+    ['star',t('Pinned servers','Kitűzött szerverek'),num(pinnedCount)],
+    ['signal',t('Events · 7 days','Események · 7 nap'),usage?num(total):'—']
+  ]);
+  const link=(href,label)=>`<a class="text-link" href="${href}">${label} ${icon('arrow')}</a>`;
+  const quick=[
+    ...(primaryOwner?[
+      ['people','/owner?view=access',t('Access control','Hozzáférések')],
+      ['servers','/owner/network/servers',t('Server membership','Szervertagság')],
+    ]:[]),
+    ['signal','/owner/diagnostics',t('Diagnostics','Rendszerellenőrzés')],
+    ['ticket','/owner/support',t('Support requests','Segítségkérések')],
+    ...(process.env.CLIENT_ID?[['external',esc(config.inviteUrl()),t('Add to Discord','Bot meghívása')]]:[])
+  ];
+  return `${counters}<div class="n6-summary">
+    <section><header><h2>${t('Activity','Aktivitás')}</h2>${link('/owner?view=activity',t('Details','Részletek'))}</header>
+      <p>${t('Events recorded on visible servers over the last 7 days.','A látható szervereken naplózott események az elmúlt 7 napban.')}</p>${chart}</section>
+    <section><header><h2>${t('System status','Rendszerállapot')}</h2>${primaryOwner?link('/owner?view=system',t('System','Rendszer')):''}</header>
+      <dl class="owner-hub-status">${statusRows}</dl></section>
+    <section><header><h2>${t('Servers','Szerverek')}</h2>${link('/owner?view=servers',t('View all','Összes'))}</header>
+      ${serverRows?`<ul class="owner-hub-list">${serverRows}</ul>`:`<p>${t('No servers are visible to this account.','Ehhez a fiókhoz nincs látható szerver.')}</p>`}</section>
+    <section><header><h2>${t('Quick links','Gyors elérés')}</h2></header>
+      <ul class="owner-hub-list">${quick.map(([id,href,text])=>`<li><a href="${href}">${icon(id)}${text}${icon('arrow')}</a></li>`).join('')}</ul></section>
+    <section><header><h2>${t('Recent changes','Legutóbbi módosítások')}</h2>${primaryOwner?link('/owner?view=audit',t('Audit log','Napló')):''}</header>
+    ${auditRows?`<table class="owner-hub-table"><thead><tr><th scope="col">${t('Action','Művelet')}</th><th scope="col">${t('Server','Szerver')}</th><th scope="col">${t('Time','Időpont')}</th></tr></thead><tbody>${auditRows}</tbody></table>`:
+    `<p>${t('No recent changes on your visible servers.','Nincs friss bejegyzés a látható szervereken.')}</p>`}</section></div>`;
+}
+
 function reference(lang,kind,title,description,actions){
   const t=translate(lang);
   const heading=title.startsWith('NEXA ')?`NEXA <em>${esc(title.slice(5))}</em>`:esc(title);
@@ -2819,6 +2907,7 @@ function surface({title,content,session,lang,path,activePage,tools,guildName,own
       <div><small>${label}</small><strong>${esc(name)}</strong></div>
       <button class="n6-close-menu" type="button" aria-label="${t('Close menu','Menü bezárása')}">×</button></div>
     ${tools}
+    ${ownerView && process.env.CLIENT_ID?`<a class="side-link" href="${esc(config.inviteUrl())}">${icon('external')}${t('Add to Discord','Bot meghívása')}</a>`:''}
     <div class="side-label">${t('Account','Fiók')}</div>
     <a class="side-link" href="/profile">${icon('person')}${t('Profile','Profil')}</a>
     <a class="side-link" href="/notifications">${icon('bell')}${t('Notifications','Értesítések')}</a>
@@ -2831,11 +2920,12 @@ function surface({title,content,session,lang,path,activePage,tools,guildName,own
   const brand=brandTitle?`<div class="n6-server-label">${brandTitle}</div>`:'';
   const body=`${sidebar}<div class="n6-content workspace-content nexa-v153 ${ownerView?'owner-mode':''} ${isGuildSettingsPage?'nexa-settings-page':''} page-${esc(activePage)}">
     ${brand}${heading}${content}</div>`;
-  const after=`<dialog id="n5-palette" aria-label="${search}"><div class="n5-tools"><h2>${search}</h2>
+  const illustration=content.includes('class="hero n6-')?'':`<template id="n6-illustration" data-context="${esc(ownerView?'Owner Center':guildName||'NEXA')}">${logo()}</template>`;
+  const after=`${illustration}<dialog id="n5-palette" aria-label="${search}"><div class="n5-tools"><h2>${search}</h2>
     <button type="button" aria-label="${t('Close','Bezárás')}" data-n5-search-close>×</button></div>
     <input type="search" aria-label="${search}"><div class="n5-search-results" data-search-results></div></dialog>
-    <script src="/assets/nexa-dashboard.js?v=n6-workspace" defer></script>
-    <script src="/assets/nexa-next.js?v=n6-workspace" defer></script>`;
+    <script src="/assets/nexa-dashboard.js?v=n6-workspace3" defer></script>
+    <script src="/assets/nexa-next.js?v=n6-workspace3" defer></script>`;
   const simple=['commands','guide','terms','privacy','platform'].includes(activePage);
   const moduleCSS=simple?'':`@scope (.n6-content) {
     ${parts.base}
@@ -2861,13 +2951,13 @@ function page(lang,path,session,title,body,surface=null) {
   return `<!doctype html><html lang="${lang}" style="--ink:${esc(active.background)};--mint:${esc(active.accent)}"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="${esc(active.background)}"><title>${esc(title)} · NEXA</title>
-<style>${styles}${surface?.css||''}</style><script src="/assets/nexa-evolution.js?v=site2" defer></script></head>
+<style>${styles}${surface?.css||''}</style><script src="/assets/nexa-evolution.js?v=site3" defer></script></head>
 <body class="n6${surface?' n6-site':''}${surface?.sidebar?' n6-console':''}" data-mode="off"${session?` data-session-user="${esc(session.user.id)}"`:''}>
 <a href="#main" class="skip">${t('Skip to content','Ugrás a tartalomra')}</a>
 <div class="progress"></div><header class="shell mast"><div class="flex">${menu}<a class="brand" href="/">${mark}NEXA</a></div>
 <nav aria-label="${t('Main navigation','Fő navigáció')}">${home?`<a href="#demo">${t('Try it','Kipróbálás')}</a><a href="#updates">${t('Updates','Frissítések')}</a>`:''}
-${owner?`<a href="/owner"${path==='/owner'||path.startsWith('/owner?')?' aria-current="page"':''}>Owner Center</a>`:''}
-${owner && themeActions(session.user.id).length && path!=='/owner/themes'?'<a href="/owner/themes">Theme Center</a>':''}
+${owner?`<a href="/owner"${path==='/owner'||path.startsWith('/owner?')||(path.startsWith('/owner/') && path!=='/owner/themes')?' aria-current="page"':''}>Owner Center</a>`:''}
+${owner && themeActions(session.user.id).length?`<a href="/owner/themes"${current('/owner/themes')}>Theme Center</a>`:''}
 <a href="/commands"${current('/commands')}>${t('Commands','Parancsok')}</a>
 ${!home?`<a href="/tudaskozpont"${current('/tudaskozpont')}>${t('Guides','Tudásközpont')}</a>`:''}
 <a href="${esc(require('./support-hub').invite())}">Support ${icon('external')}</a></nav>
@@ -2950,7 +3040,8 @@ async function picker(client,session,guilds,search='') {
       ${prefs?`<button data-star aria-pressed="${!!row?.favorite}" aria-label="${t('Favorite','Kedvenc')} · ${name}">${icon('star')}</button>`:''}</li>`;
   }).join('');
   return page(lang,'/dashboard',session,t('Servers','Szerverek'),`<section class="workspace" id="picker" data-csrf="${esc(session.csrf)}">
-    <p class="label">${t('Dashboard','Kezelőfelület')} / DISCORD</p><h1>${t('Your servers','Szervereim')}</h1>
+    ${lead(`${t('Dashboard','Kezelőfelület')} &nbsp; / &nbsp; DISCORD`,t('Your <em>servers</em>','Szervereim'),
+      `<p>${t('Choose a server to open its settings.','Válassz szervert a beállítások megnyitásához.')}</p>`)}
     <div class="toolbar"><div class="flex wrap"><button data-sort="all" aria-pressed="true">${t('All','Összes')}</button>
       ${prefs?`<button data-sort="favorite" aria-pressed="false">${t('Favorites','Kedvencek')}</button>
       <button data-sort="recent" aria-pressed="false">${t('Recent','Legutóbbiak')}</button>`:''}</div>
@@ -2966,8 +3057,8 @@ function editor(session) {
   const button=(action,en,hu,cls='')=>`<button type="button" class="${cls}" data-action="${action}">${t(en,hu)}</button>`;
   const field=(id,label,type='text',extra='')=>`<label>${label}<input type="${type}" name="${id}" ${extra}></label>`;
   return page(lang,'/owner/themes',session,'Theme Center',`<section class="workspace" id="studio" data-csrf="${esc(session.csrf)}">
-    <p class="label"><a href="/owner">Owner Center</a> / NEXA</p>
-    <div class="toolbar"><h1>Theme Center</h1><div class="badge"><i class="dot"></i><b id="active"></b></div></div>
+    ${lead('<a href="/owner">Owner Center</a> &nbsp; / &nbsp; NEXA','Theme <em>Center</em>',
+      `<div class="badge"><i class="dot"></i>${t('Active theme','Aktív téma')} · <b id="active"></b></div>`)}
     <div id="notice" role="status" aria-live="polite"></div>
     <div class="studio"><form id="edit" autocomplete="off"><fieldset id="ready" disabled>
     <div class="toolbar"><label class="grow">${t('Theme','Téma')}<select name="theme"></select></label>
@@ -3069,7 +3160,7 @@ async function route(client,request,response,url,session,h) {
   }
   return true;
 }
-module.exports={enabled,surface,navIcon,reference,commandList,settingSearch,route,login,home,picker,opened,stats,editor};
+module.exports={enabled,surface,ownerHeading,ownerSummary,guildHeading,musicHeading,navIcon,reference,commandList,settingSearch,route,login,home,picker,opened,stats,editor};
 
 },
 "src/ai.js": function(module, exports, require) {
@@ -12234,25 +12325,28 @@ async function refreshSupport(root){
 function wireSidebar(){
   const toggle=qs('[data-sidebar-toggle]'), sidebar=qs('.sidebar');
   if(toggle&&sidebar){
-    let backdrop=null;
+    const triggers=[toggle,...qsa('[data-open-tools]')];
+    let backdrop=null, opener=toggle;
+    const expanded=value=>triggers.forEach(button=>button.setAttribute('aria-expanded',String(value)));
     const close=(restoreFocus=false)=>{
       if(!sidebar.classList.contains('open'))return;
       sidebar.classList.remove('open');
-      toggle.setAttribute('aria-expanded','false');
+      expanded(false);
       backdrop?.remove();
       backdrop=null;
-      if(restoreFocus)toggle.focus();
+      if(restoreFocus)opener.focus();
     };
-    toggle.addEventListener('click',()=>{
+    triggers.forEach(button=>button.addEventListener('click',()=>{
       if(sidebar.classList.contains('open'))return close(true);
+      opener=button;
       sidebar.classList.add('open');
-      toggle.setAttribute('aria-expanded','true');
+      expanded(true);
       backdrop=document.createElement('div');
       backdrop.className='sidebar-backdrop';
       backdrop.addEventListener('click',()=>close(true));
       document.body.append(backdrop);
       qs('button, select, input, a',sidebar)?.focus();
-    });
+    }));
     document.addEventListener('keydown',event=>{
       if(!sidebar.classList.contains('open'))return;
       if(event.key==='Escape')close(true);
@@ -14685,18 +14779,20 @@ ${isBotOwner(session.user.id) ? `<section id="architect" class="card section"><d
   serversPanel = serversPanel.replace(/href="\/owner"/g, 'href="/owner?view=servers"');
   let overviewPanel = '';
   if (view === 'overview') {
-    const formatCount = new Intl.NumberFormat('hu-HU');
+    const en=evolution.enabled() && session.language==='en';
+    const locale=en?'en-GB':'hu-HU';
+    const formatCount = new Intl.NumberFormat(locale);
     const chartCounts = new Map((overviewUsage?.rows || []).map(row => [row.day, Number(row.total)]));
     const days = overviewDays.map(day => ({ day, count: chartCounts.get(day) || 0 }));
     const total = days.reduce((sum, item) => sum + item.count, 0);
     const maximum = Math.max(4, Math.ceil(Math.max(...days.map(item => item.count)) / 4) * 4);
-    const dateTime = new Intl.DateTimeFormat('hu-HU', {
+    const dateTime = new Intl.DateTimeFormat(locale, {
       timeZone: 'Europe/Budapest', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'
     });
-    const dateLabel = new Intl.DateTimeFormat('hu-HU', {
+    const dateLabel = new Intl.DateTimeFormat(locale, {
       timeZone: 'Europe/Budapest', month: 'short', day: 'numeric'
     });
-    const weekDay = new Intl.DateTimeFormat('hu-HU', {
+    const weekDay = new Intl.DateTimeFormat(locale, {
       timeZone: 'Europe/Budapest', weekday: 'short'
     });
     const pinnedCount = guilds.filter(guild => pinnedGuilds.has(guild.id)).length;
@@ -14708,23 +14804,27 @@ ${isBotOwner(session.user.id) ? `<section id="architect" class="card section"><d
     ].map(([icon, label, value, detail]) => `<article class="owner-hub-metric"><span class="owner-hub-icon" aria-hidden="true">${icon}</span><h2>${label}</h2><strong>${value}</strong><p>${detail}</p></article>`).join('');
     const bars = days.map(({ day, count }) => {
       const date = new Date(`${day}T12:00:00Z`);
-      return `<li aria-label="${escapeHtml(dateLabel.format(date))}, ${formatCount.format(count)} esemény"><span class="owner-hub-bar-plot" aria-hidden="true"><i style="--bar:${(count / maximum * 100).toFixed(2)}%"></i></span><span class="owner-hub-bar-caption" aria-hidden="true">${escapeHtml(weekDay.format(date))}<b>${formatCount.format(count)}</b></span></li>`;
+      return `<li aria-label="${escapeHtml(dateLabel.format(date))}, ${formatCount.format(count)} ${en?'events':'esemény'}"><span class="owner-hub-bar-plot" aria-hidden="true"><i style="--bar:${(count / maximum * 100).toFixed(2)}%"></i></span><span class="owner-hub-bar-caption" aria-hidden="true">${escapeHtml(weekDay.format(date))}<b>${formatCount.format(count)}</b></span></li>`;
     }).join('');
     const axes = [maximum, maximum * .75, maximum * .5, maximum * .25, 0].map(count => `<span>${formatCount.format(count)}</span>`).join('');
     const chart = overviewUsage && total > 0
-      ? `<div class="owner-hub-chart"><div class="owner-hub-chart-scale" aria-hidden="true">${axes}</div><ol aria-label="Napi eseményszám">${bars}</ol></div>`
-      : `<p class="owner-hub-empty">${overviewUsage ? 'Ebben az időszakban nincs rögzített esemény.' : 'Az aktivitási adatok jelenleg nem elérhetők.'}</p>`;
+      ? `<div class="owner-hub-chart"><div class="owner-hub-chart-scale" aria-hidden="true">${axes}</div><ol aria-label="${en?'Daily events':'Napi eseményszám'}">${bars}</ol></div>`
+      : `<p class="owner-hub-empty">${en?(overviewUsage?'No events were recorded during this period.':'Activity data is unavailable.'):overviewUsage ? 'Ebben az időszakban nincs rögzített esemény.' : 'Az aktivitási adatok jelenleg nem elérhetők.'}</p>`;
     const connected = client.isReady();
     const availableCount = guilds.filter(guild => guild.available !== false).length;
-    const status = [
+    const status = en ? [
+      ['Discord',connected?'Connected':'Unavailable'],
+      ['Latency',connected && runtime.ping>=0?`${formatCount.format(runtime.ping)} ms`:'—'],
+      ['Servers available',`${formatCount.format(availableCount)} / ${formatCount.format(guilds.length)}`]
+    ] : [
       ['Discord kapcsolat', connected ? 'Kapcsolódva' : 'Nem elérhető'],
       ['Válaszidő', connected && runtime.ping >= 0 ? `${formatCount.format(runtime.ping)} ms` : '—'],
       ['Szerverek elérhetősége', `${formatCount.format(availableCount)} / ${formatCount.format(guilds.length)}`]
     ];
-    if (primaryOwner) status.push(['Adattárolás', isPersistentStore() ? 'Tartós' : 'Memóriában']);
+    if (primaryOwner) status.push(en?['Storage',isPersistentStore()?'Persistent':'In memory']:['Adattárolás', isPersistentStore() ? 'Tartós' : 'Memóriában']);
     const statusRows = status.map(([label, value], index) => `<div><dt>${label}</dt><dd>${index === 0 ? `<i class="${connected ? 'connected' : 'unavailable'}" aria-hidden="true"></i>` : ''}${value}</dd></div>`).join('');
     const serverRows = guilds.slice(0, 4).map(guild => {
-      return `<li><a href="/dashboard/guild/${escapeHtml(guild.id)}/control">${guildIcon(guild)}<span><b>${escapeHtml(guild.name)}</b><small>${formatCount.format(guild.memberCount || 0)} tag${pinnedGuilds.has(guild.id) ? ' · kitűzve' : ''}</small></span></a></li>`;
+      return `<li><a href="/dashboard/guild/${escapeHtml(guild.id)}/control">${guildIcon(guild)}<span><b>${escapeHtml(guild.name)}</b><small>${formatCount.format(guild.memberCount || 0)} ${en?'members':'tag'}${pinnedGuilds.has(guild.id) ? (en?' · pinned':' · kitűzve') : ''}</small></span></a></li>`;
     }).join('');
     const quickLinks = [
       ['◫', 'Szerverenkénti aktivitás', '/owner?view=activity'],
@@ -14753,7 +14853,7 @@ ${isBotOwner(session.user.id) ? `<section id="architect" class="card section"><d
         const guild = overviewGuilds.get(String(item.guild_id || item.guildId));
         const date = new Date(item.created_at || item.createdAt);
         const time = Number.isFinite(date.getTime()) ? `<time datetime="${date.toISOString()}">${escapeHtml(dateTime.format(date))}</time>` : '—';
-        const label = auditLabels.get(item.action) || String(item.action || '—').replaceAll('_', ' ');
+        const label = (!en && auditLabels.get(item.action)) || String(item.action || '—').replaceAll('_', ' ');
         return `<tr><td>${escapeHtml(label)}</td><td><a href="/dashboard/guild/${escapeHtml(guild.id)}/control">${escapeHtml(guild.name)}</a></td><td>${time}</td></tr>`;
       }).join('');
     overviewPanel = `<style>
@@ -14812,14 +14912,14 @@ html body.nexa-v153.page-owner-workspace .workspace-content .owner-hub .owner-hu
 @media(max-width:1050px){.owner-hub-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:760px){.owner-hub{grid-template-columns:minmax(0,1fr);gap:10px}.owner-hub-pane{padding:13px}.owner-hub-metric{padding:12px;min-height:99px}.owner-hub-metric h2{margin-right:22px;font-size:12px}.owner-hub-metric>.owner-hub-icon{width:24px;height:24px;font-size:13px;inset:8px 8px auto auto}}
 </style>
-    <div class="owner-hub">
+    ${evolution.enabled()?evolution.ownerSummary({lang:session.language,primaryOwner,guilds,members,pinnedCount,total,usage:overviewUsage,chart,statusRows,serverRows,auditRows}):`    <div class="owner-hub">
       <section class="owner-hub-metrics" aria-label="Szerverhálózat számokban">${metricCards}</section>
       <section class="owner-hub-pane"><header><div><h2>NEXA-aktivitás</h2><p>Az elmúlt 7 naptári nap a látható szervereken</p></div><a href="/owner?view=activity">Részletek</a></header>${chart}</section>
       <section class="owner-hub-pane"><header><h2>Rendszerállapot</h2></header><dl class="owner-hub-status">${statusRows}</dl></section>
       <section class="owner-hub-pane"><header><h2>Szerverek</h2><a href="/owner?view=servers">Összes</a></header>${serverRows ? `<ul class="owner-hub-list">${serverRows}</ul>` : '<p class="owner-hub-empty">Ehhez a fiókhoz nincs látható szerver.</p>'}</section>
       <section class="owner-hub-pane"><header><h2>Gyors elérés</h2></header><ul class="owner-hub-list">${quickLinks}</ul></section>
       <section class="owner-hub-pane owner-hub-audit"><header><h2>Legutóbbi auditbejegyzések</h2>${primaryOwner ? '<a href="/owner?view=audit">Teljes audit</a>' : ''}</header>${auditRows ? `<table class="owner-hub-table"><thead><tr><th scope="col">Művelet</th><th scope="col">Szerver</th><th scope="col">Időpont</th></tr></thead><tbody>${auditRows}</tbody></table>` : '<p class="owner-hub-empty">A látható szerverekhez nincs megjeleníthető bejegyzés.</p>'}</section>
-    </div>`;
+    </div>`}`;
   }
   const panels = {
     overview: overviewPanel,
@@ -14834,6 +14934,11 @@ html body.nexa-v153.page-owner-workspace .workspace-content .owner-hub .owner-hu
 
 function ownerWorkspace(session, saved, view, panel) {
   const primaryOwner = isBotOwner(session.user.id);
+  if(evolution.enabled()){
+    const top=evolution.ownerHeading(session,view,primaryOwner,saved);
+    return layout('Owner Center',`<div class="owner-center-page" data-owner-view="${view}">${top}<div class="owner-center-panel">${panel}</div></div>`,
+      {...session,ownerPage:view}, null, null, 'owner-workspace');
+  }
   const pageTitles = {
     overview: ['Áttekintés', 'Szerverek, kapcsolat és naplózott aktivitás.'],
     activity: ['NEXA-aktivitás', 'A bot naplózott műveletei és a szerverek aktivitása.'],
@@ -15882,11 +15987,16 @@ function settingsPage(guild, config, session, saved = false, options = {}) {
   const banner = guild.banner
     ? `<img class="guild-console-banner" src="https://cdn.discordapp.com/banners/${guildId}/${escapeHtml(guild.banner)}.webp?size=1024" alt="" decoding="async">`
     : '';
+  const relatedLinks=`
+      ${options.showBtk ? `<a class="guild-console-action" href="/dashboard/guild/${guildId}/btk">BTK</a>` : ''}
+      <a class="guild-console-action" href="/dashboard/guild/${guildId}/network/mirror">NEXA MIRROR</a>
+      <a class="guild-console-action" href="/dashboard/guild/${guildId}/emergency-hamburg">Emergency Hamburg</a>
+      <a class="guild-console-action" href="/dashboard/guild/${guildId}/music">${en ? 'Music' : 'Zene'}</a>
+      ${session.user.id === guild.ownerId ? `<a class="guild-console-action" href="/dashboard/guild/${guildId}/rewind">NEXA REWIND</a>
+        <a class="guild-console-action" href="/dashboard/guild/${guildId}/discover">NEXA Discover</a>
+        <a class="guild-console-action" href="/dashboard/guild/${guildId}/network/events">${en ? 'Events' : 'Események'}</a>
+        <a class="guild-console-action" href="/dashboard/guild/${guildId}/partner-consent">${en ? 'Partner messages' : 'Partnermegkeresések'}</a>` : ''}`;
   const content = `<div class="guild-settings view-${view} guild-console" data-dashboard-view="${view}">
-${evolution.enabled()?`<nav aria-label="${en?'Breadcrumb':'Navigációs útvonal'}" class="evolution-path">
-  <a href="/dashboard">${en?'Servers':'Szerverek'}</a><span aria-hidden="true">/</span>
-  <b>${escapeHtml(guild.name)}</b><span aria-hidden="true">/</span>
-  <span aria-current="page">${settingsTitle}</span></nav>`:''}
 <style>
 .evolution-path{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;margin:0 0 14px;color:#b9c9de;overflow-wrap:anywhere}
 .evolution-path a{color:var(--accent,#50e8d1);text-decoration:underline;text-underline-offset:3px}
@@ -15995,7 +16105,7 @@ body.nexa-settings-page .guild-console .settings>section .switch>input:disabled{
 @media (prefers-reduced-motion:reduce){html:has(.guild-console){scroll-behavior:auto}}
 @media (forced-colors:active){body.nexa-settings-page .guild-console .settings>section .switch>input{appearance:auto;width:20px;height:20px}}
 </style>
-<section class="guild-console-intro" aria-label="${en ? 'Server overview' : 'Szerveráttekintés'}">
+${evolution.enabled()?evolution.guildHeading(language,guild,metrics,relatedLinks):`<section class="guild-console-intro" aria-label="${en ? 'Server overview' : 'Szerveráttekintés'}">
   <header class="guild-console-hero">
     ${banner}
     <div class="guild-console-identity">
@@ -16009,18 +16119,11 @@ body.nexa-settings-page .guild-console .settings>section .switch>input:disabled{
       </div>
     </div>
     <div class="guild-console-actions">
-      ${options.showBtk ? `<a class="guild-console-action" href="/dashboard/guild/${guildId}/btk">BTK</a>` : ''}
-      <a class="guild-console-action" href="/dashboard/guild/${guildId}/network/mirror">NEXA MIRROR</a>
-      <a class="guild-console-action" href="/dashboard/guild/${guildId}/emergency-hamburg">Emergency Hamburg</a>
-      <a class="guild-console-action" href="/dashboard/guild/${guildId}/music">${en ? 'Music' : 'Zene'}</a>
-      ${session.user.id === guild.ownerId ? `<a class="guild-console-action" href="/dashboard/guild/${guildId}/rewind">NEXA REWIND</a>
-        <a class="guild-console-action" href="/dashboard/guild/${guildId}/discover">NEXA Discover</a>
-        <a class="guild-console-action" href="/dashboard/guild/${guildId}/network/events">${en ? 'Events' : 'Események'}</a>
-        <a class="guild-console-action" href="/dashboard/guild/${guildId}/partner-consent">${en ? 'Partner messages' : 'Partnermegkeresések'}</a>` : ''}
+      ${relatedLinks}
     </div>
   </header>
   <dl class="guild-console-metrics">${metrics.map(([label, count]) => `<div><dt>${label}</dt><dd>${Number.isFinite(count) ? formatMetric.format(count) : '—'}</dd></div>`).join('')}</dl>
-</section>
+</section>`}
 ${evolution.enabled()?evolution.settingSearch(en?'en':'hu'):''}
 <nav class="guild-console-jump" aria-label="${en ? 'Settings sections' : 'Beállítási szakaszok'}">
   ${sectionLinks.map(([id, label]) => `<a href="#${id}">${label}</a>`).join('')}
@@ -17699,7 +17802,7 @@ async function handleRequest(client, request, response, healthProvider = null, o
   }
 
 
-  const musicMatch = url.pathname.match(/^\/dashboard\/guild\/(\d{16,22})\/music(\/state)?$/);
+  const musicMatch = url.pathname.match(/^\/dashboard\/guild\/(\d{16,22})\/music(\/(?:state|upload))?$/);
   if (musicMatch) {
     const json = Boolean(musicMatch[2]) || (request.method === 'POST' && String(request.headers.accept || '').includes('application/json'));
     const guild = client.guilds.cache.get(musicMatch[1]);
@@ -17724,6 +17827,11 @@ async function handleRequest(client, request, response, healthProvider = null, o
       }
 
       const music = require('./music-web');
+      if (musicMatch[2] === '/upload') {
+        if (request.method !== 'POST') return respondError(405, denied);
+        if (!session.csrf || request.headers['x-nexa-csrf'] !== session.csrf) return respondError(403, denied);
+        return sendJson(response,200,await music.receiveFile(guild,session.user.id,request,readRawBody));
+      }
       if (request.method === 'GET') {
         if (musicMatch[2]) return sendJson(response, 200, await music.state(guild, session.user.id, url.searchParams.get('channelId')));
         const markup = await music.render(guild, { ...session, language: en ? 'en' : 'hu' });
@@ -30143,11 +30251,71 @@ module.exports = {
 };
 
 },
+"src/music-youtube.js": function(module, exports, require) {
+'use strict';
+
+// Only public, directly playable audio. Never evaluate remote player code,
+// supply credentials or save a temporary media link to the queue/database.
+async function publicAudio(id) {
+  if (!/^[\w-]{11}$/.test(id)) return null;
+  try {
+    const { Innertube } = await import('youtubei.js');
+    const signal = AbortSignal.timeout(6000);
+    const api = await Innertube.create({
+      generate_session_locally: true, retrieve_player: false, retrieve_innertube_config: false,
+      fetch: async (target, options) => {
+        const url = new URL(target.url || target);
+        if (url.origin !== 'https://www.youtube.com' || url.pathname !== '/youtubei/v1/player') throw Error('Unsupported request');
+        const response = await fetch(target, { ...options, redirect: 'error', signal });
+        if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) {
+          await response.body?.cancel();
+          throw Error('Player unavailable');
+        }
+        let bytes = 0;
+        const chunks = [];
+        for await (const chunk of response.body) {
+          if ((bytes += chunk.length) > 2 * 1024 * 1024) throw Error('Player response too large');
+          chunks.push(chunk);
+        }
+        return new Response(Buffer.concat(chunks), { headers: { 'content-type': 'application/json' } });
+      }
+    });
+    const data = await api.getBasicInfo(id, { client: 'ANDROID' });
+    const video = data.basic_info;
+    if (video.id !== id || data.playability_status?.status !== 'OK' || video.is_private || video.is_live ||
+        video.is_upcoming || video.is_unlisted || video.has_ypc_metadata) return null;
+    const formats = (data.streaming_data?.adaptive_formats || []).filter(f =>
+      f.url && !f.cipher && !f.signature_cipher && !f.drm_families?.length && !f.drm_track_type &&
+      !f.fair_play_key_uri && f.has_audio && !f.has_video && !f.is_type_otf &&
+      (!f.audio_track || f.audio_track.audio_is_default) &&
+      /^audio\/(?:webm|mp4)(?:;|$)/i.test(f.mime_type) && permitted(new URL(f.url)));
+    const best = formats.sort((a,b) => b.bitrate - a.bitrate)[0];
+    if (!best) return null;
+    return { url: best.url, title: video.title, artist: video.author, durationMs: best.approx_duration_ms };
+  } catch {
+    // Includes geographic restrictions, login requirements and timeouts.
+    return null;
+  }
+}
+
+function permitted(url) {
+  return url.protocol === 'https:' && !url.port && !url.username && !url.password &&
+    url.hostname.endsWith('.googlevideo.com') && url.pathname === '/videoplayback';
+}
+module.exports = { publicAudio, permitted };
+
+},
 "src/music-sources.js": function(module, exports, require) {
 const dns = require('node:dns/promises');
 const https = require('node:https');
 const { isIP } = require('node:net');
 
+const youtube = require('./music-youtube');
+const youtubeVideo = Symbol('youtubeVideo');
+const pendingMedia = new WeakMap();
+const uploadedMedia = new WeakMap();
+const localMedia = new WeakMap();
+const MAX_UPLOAD = 12 * 1024 * 1024;
 const permitHosts = Symbol('musicAllowedHosts');
 const audiusStream = Symbol('audiusStream');
 const AUDIUS_API = 'https://api.audius.co/v1/tracks/';
@@ -30452,7 +30620,48 @@ function fallbackTitle(url) {
   return cleanLabel(title.replace(AUDIO_EXTENSIONS, '').replace(/_/gu, ' ')) || url.hostname;
 }
 
-async function resolve(input, settings = {}) {
+function localAudio({ bytes, name }) {
+  // Permit self-contained audio formats. FFmpeg is still restricted to pipe I/O.
+  const signature = Buffer.isBuffer(bytes) ? bytes.toString('latin1',0,12) : '';
+  const audio = /^(ID3|OggS|fLaC|RIFF....WAVE|....ftyp|\x1a\x45\xdf\xa3|\xff[\xe0-\xff])/s.test(signature);
+  if (!audio || bytes.length < 32 || bytes.length > MAX_UPLOAD || !AUDIO_EXTENSIONS.test(name)) {
+    throw new MusicSourceError(415,'Choose a valid audio file up to 12 MB.','Válassz érvényes hangfájlt, legfeljebb 12 MB méretben.');
+  }
+  const track = { source:'local', title:cleanLabel(name.replace(AUDIO_EXTENSIONS,'')) || 'Audio',
+    artist:null, durationMs:null, artworkUrl:null };
+  localMedia.set(track,bytes);
+  return track;
+}
+function localSize(track) { return localMedia.get(track)?.length || 0; }
+
+function upload(file) {
+  const size = Number(file?.size);
+  const title = cleanLabel(file?.name);
+  const target = safeUrl(file?.url);
+  const match = target.pathname.match(/^\/(?:ephemeral-)?attachments\/\d{16,22}\/(\d{16,22})\/[^/]+$/);
+  if (target.hostname !== 'cdn.discordapp.com' || !match || match[1] !== file.id ||
+      !Number.isSafeInteger(size) || size <= 0 || size > 25 * 1024 * 1024 ||
+      !AUDIO_EXTENSIONS.test(title) || !AUDIO_EXTENSIONS.test(target.pathname) ||
+      (file.contentType && !validAudioType(file.contentType, target))) {
+    throw new MusicSourceError(400, 'Choose one Discord audio file up to 25 MB, such as MP3, WAV or OGG.',
+      'Egy legfeljebb 25 MB-os hangfájlt válassz, például MP3, WAV vagy OGG formátumban.');
+  }
+  const track = { source: 'upload', title: title.replace(AUDIO_EXTENSIONS, ''), artist: null, artworkUrl: null, durationMs: null };
+  uploadedMedia.set(track, target);
+  return track;
+}
+
+function missingAudio(label, metadata) {
+  const name = [metadata.title, metadata.artist].map(providerMessageLabel).filter(Boolean).join(' · ');
+  const suffix = name ? '\n' + name : '';
+  const error = new MusicSourceError(422,
+    label + ' did not provide playable audio. Try an audio file on the music panel or a server-approved audio link.' + suffix,
+    'A ' + label + ' nem adott lejátszható hangot. Próbálj hangfájlt a zenepanelen vagy a szerveren engedélyezett hanglinket.' + suffix);
+  error.metadata = metadata;
+  return error;
+}
+
+async function resolve(input, settings = {}, { playback = false } = {}) {
   const target = safeUrl(input);
   const reference = providerReference(target);
   const hosts = allowedDomains(settings);
@@ -30461,17 +30670,23 @@ async function resolve(input, settings = {}) {
   if (reference) {
     const label = reference.provider === 'youtube' ? 'YouTube' : 'Spotify';
     const mapping = settings.sourceLinks && Object.hasOwn(settings.sourceLinks, reference.canonical) ? settings.sourceLinks[reference.canonical] : undefined;
+    if (!mapping && playback && reference.provider === 'youtube') {
+      const media = await youtube.publicAudio(reference.id);
+      if (media) {
+        const track = {
+          source: 'youtube', title: cleanLabel(media.title) || 'YouTube · ' + reference.id,
+          artist: cleanLabel(media.artist) || null, artworkUrl: `https://i.ytimg.com/vi/${reference.id}/hqdefault.jpg`,
+          durationMs: Number.isFinite(media.durationMs) && media.durationMs > 0 ? media.durationMs : null,
+          [youtubeVideo]: reference.id
+        };
+        pendingMedia.set(track, { url: media.url, until: Date.now() + 60_000 });
+        return track;
+      }
+    }
     const details = await providerMetadata(reference).catch(() => null);
     metadata = { title: details?.title || label + ' · ' + reference.id, artist: details?.artist || null,
       artworkUrl: details?.artworkUrl || null, durationMs: details?.durationMs ?? null };
-    if (!mapping) {
-      const detailsText = [details?.title, details?.artist].map(providerMessageLabel).filter(Boolean).join(' · ');
-      const detailLine = detailsText ? '\n' + detailsText : '';
-      const error = new MusicSourceError(422, label + ': this link provides metadata only. Configure a licensed audio source for it on this server.' + detailLine,
-        label + ': ez a link metaadatot ad. A lejátszáshoz rendelj hozzá jogtisztán használható hangforrást a szerveren.' + detailLine);
-      error.metadata = metadata;
-      throw error;
-    }
+    if (!mapping) throw missingAudio(label, metadata);
     audio = safeUrl(mapping);
   }
   if (YOUTUBE_HOSTS.has(audio.hostname) || SPOTIFY_HOSTS.has(audio.hostname) || !hosts.has(audio.hostname)) throw forbiddenHost();
@@ -30486,15 +30701,41 @@ function validAudioType(header, url) {
 }
 
 async function open(track, settings) {
+  if (localMedia.has(track)) return require('node:stream').Readable.from([localMedia.get(track)]);
   const stream = track?.[audiusStream];
-  const target = stream ? new URL(stream.id + '/stream?app_name=NexaBot', AUDIUS_API) : safeUrl(track?.url);
-  const hosts = settings === undefined ? track?.[permitHosts] : allowedDomains(settings);
-  const approved = stream
-    ? url => audiusTarget(url, target, stream.cid)
-    : url => hosts?.has(url.hostname) && !YOUTUBE_HOSTS.has(url.hostname) && !SPOTIFY_HOSTS.has(url.hostname);
-  const { response, url } = await openResponse(target, approved, { Accept: 'audio/*, application/ogg, application/octet-stream' });
+  const video = track?.[youtubeVideo];
+  const attachment = uploadedMedia.get(track);
+  let target, approved;
+  if (video) {
+    const cached = pendingMedia.get(track);
+    pendingMedia.delete(track);
+    const media = cached?.until > Date.now() ? cached : await youtube.publicAudio(video);
+    if (!media) throw missingAudio('YouTube', track);
+    target = safeUrl(media.url);
+    approved = youtube.permitted;
+  } else if (attachment) {
+    target = attachment;
+    approved = url => url.href === attachment.href;
+  } else if (stream) {
+    target = new URL(stream.id + '/stream?app_name=NexaBot', AUDIUS_API);
+    approved = url => audiusTarget(url, target, stream.cid);
+  } else {
+    target = safeUrl(track?.url);
+    const hosts = settings === undefined ? track?.[permitHosts] : allowedDomains(settings);
+    approved = url => hosts?.has(url.hostname) && !YOUTUBE_HOSTS.has(url.hostname) && !SPOTIFY_HOSTS.has(url.hostname);
+  }
+  let response, url;
+  try {
+    ({response,url} = await openResponse(target, approved, { Accept: 'audio/*, application/ogg, application/octet-stream' }));
+  } catch (error) {
+    if (video) throw missingAudio('YouTube', track);
+    if (attachment) throw new MusicSourceError(422,'The Discord file expired or is unavailable. Send it again.',
+      'A Discord-fájl lejárt vagy nem érhető el. Töltsd fel újra.');
+    throw error;
+  }
   if (!validAudioType(response.headers['content-type'], url)) {
     response.destroy();
+    if (video) throw missingAudio('YouTube', track);
     throw new MusicSourceError(415, 'Use a direct, approved audio file or radio stream. HTML and playlists cannot be played.',
       'Közvetlen, engedélyezett hangfájlt vagy rádióstreamet adj meg. A weboldal és a lejátszási lista nem játszható le.');
   }
@@ -30504,7 +30745,7 @@ async function open(track, settings) {
   return response;
 }
 
-module.exports = { resolve, open, searchAudius, audiusArt, sanitizeSourceSettings, normalizeSettings, isPublicAddress, MusicSourceError };
+module.exports = { resolve, open, upload, localAudio, localSize, MAX_UPLOAD, searchAudius, audiusArt, sanitizeSourceSettings, normalizeSettings, isPublicAddress, MusicSourceError };
 
 },
 "src/music-search.js": function(module, exports, require) {
@@ -30618,6 +30859,21 @@ async function lookup(guildId,query) {
   return ranked(query,tracks).map(track=>track.source==='audius'?{...track}:track);
 }
 
+// Automatically substitute only the same artist AND the complete recording
+// title. Covers, mixes, similarly named artists and loose matches need a pick.
+async function recording(guildId, userId, metadata) {
+  const title = normalize((metadata?.title || '').replace(/[\[(](?:official\s+)?(?:(?:music|lyric|lyrics)\s+)?(?:video|audio|lyrics|visualizer|klip)[\])]/giu, ' '));
+  const artist = normalize((metadata?.artist || '').replace(/\s*-\s*Topic$/i, ''));
+  const name = title.startsWith(artist+' ') ? title.slice(artist.length+1) : title;
+  if (!artist || name.length < 2 || !title || isLink(metadata.title) || isLink(metadata.artist) ||
+      /@|(?:\d[ ().+-]*){10,}/.test(metadata.artist+metadata.title) ||
+      require('./ai').looksSensitive(metadata.artist+' '+metadata.title)) return null;
+  if (!searches.consume(guildId+':'+userId).allowed || !guildSearches.consume(guildId).allowed) return null;
+  const tracks = await lookup(guildId, artist+' '+name);
+  return tracks.find(track => track.source==='audius' && normalize(track.artist || '')===artist &&
+    [name,artist+' '+name].includes(normalize(track.title))) || null;
+}
+
 async function find(guildId, userId, input, plainMessage = false) {
   const text = typeof input === 'string' ? input.replace(/\s+/gu, ' ').trim() : '';
   if (text.length < 2 || text.length > 200 || isLink(text)) {
@@ -30678,7 +30934,7 @@ function claim(id, guildId, userId) {
   return entry;
 }
 
-module.exports = { find, offer, claim, isLink, explicitRequest };
+module.exports = { recording, find, offer, claim, isLink, explicitRequest };
 
 },
 "src/music-companion.js": function(module, exports, require) {
@@ -31181,12 +31437,13 @@ function decodedMetadata(header) {
   return { ...tags, durationMs };
 }
 
-function openDecoder(input, onFailure, onMetadata) {
+function openDecoder(input, onFailure, onMetadata, isFile) {
   const args = [
     '-nostdin', '-hide_banner', '-nostats', '-loglevel', 'info',
     '-probesize', '2000000', '-analyzeduration', '5000000', '-threads', '1',
     '-protocol_whitelist', 'pipe', '-format_whitelist', 'mp3,ogg,wav,flac,aac,matroska,webm,mov,mp4,m4a,3gp,3g2,mj2',
     '-i', 'pipe:0', '-map', '0:a:0', '-vn', '-sn', '-dn',
+    ...(isFile ? ['-t','1800'] : []),
     '-threads', '1', '-f', 's16le', '-ar', '48000', '-ac', '2', 'pipe:1'
   ];
   const child = spawn(ffmpeg || 'ffmpeg', args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
@@ -31273,12 +31530,12 @@ async function startTrack(state, track) {
     }), metadata => {
       if (!resource || state.resource !== resource || state.current !== track) return;
       if (metadata.durationMs !== null && track.durationMs == null) track.durationMs = metadata.durationMs;
-      if (track.source === 'direct') {
+      if (track.source === 'direct' || track.source === 'upload') {
         if (metadata.title) track.title = metadata.title;
         if (metadata.artist && !track.artist) track.artist = metadata.artist;
       }
       changed(state);
-    });
+    }, track.source==='local' || track.source==='upload');
     resource = voice.createAudioResource(decoder.output, { inputType: voice.StreamType.Raw, inlineVolume: true });
     resource.volume.setVolume(state.settings.volume / 100);
     state.resource = resource;
@@ -31294,7 +31551,7 @@ async function startTrack(state, track) {
 }
 
 function remember(state, track) {
-  if (!track) return;
+  if (!track || track.source==='local' || track.source==='upload') return;
   state.history.push(track);
   if (state.history.length > MAX_HISTORY) state.history.shift();
 }
@@ -31475,9 +31732,29 @@ async function addTrack(state, member, input) {
   if (!state.current && runningDecoders >= MAX_DECODERS) {
     throw failure(503, 'The music service is at capacity. Try again shortly.', 'A zenelejátszó megtelt. Próbáld újra rövidesen.');
   }
-  const track = input.track || await sources.resolve(input.input, state.settings);
+  let track = input.track;
+  if (input.audio) track = sources.localAudio(input.audio);
+  else if (input.file) track = sources.upload(input.file);
+  if (!track) {
+    try { track = await sources.resolve(input.input, state.settings, { playback: true }); }
+    catch (error) {
+      if (error.status !== 422 || !alternativeQuery(error)) throw error;
+      track = await catalog.recording(state.guild.id, member.id, error.metadata).catch(() => null);
+      if (!track) throw error;
+    }
+  }
   state.manualLeave = false;
   await connect(state, room);
+  if (track.source==='local') {
+    // All reservations happen synchronously after joining, across both players.
+    let bytes = sources.localSize(track);
+    for (const room of sessions.values()) {
+      bytes += sources.localSize(room.current);
+      for (const queued of room.queue) bytes += sources.localSize(queued);
+    }
+    if (bytes > 36 * 1024 * 1024) throw failure(429,'Local audio queue is full. Try again after a track ends.',
+      'A hangfájlok várólistája megtelt. Próbáld újra egy szám végén.');
+  }
   state.queue.push(track);
   if (!state.current) {
     try {
@@ -31668,7 +31945,8 @@ function alternativeQuery(error) {
   const title=error.metadata.title.replace(/[\[(](?:official\s+)?(?:(?:music|lyric|lyrics)\s+)?(?:video|audio|lyrics|visualizer|klip)[\])]/giu,' ').replace(/\s+/g,' ').trim();
   const artist=error.metadata.artist?.replace(/\s*-\s*Topic$/i,'').trim();
   const term=artist && !title.toLowerCase().includes(artist.toLowerCase()) && !title.includes(' - ') ? artist+' '+title : title;
-  return title.length>=2 && term.length<=200 && !catalog.isLink(term) ? term : null;
+  const cleaned=term.replace(/\s+[|｜]\s+/g,' ').replace(/\s+[-–—]\s+/g,' ').replace(/\s+/g,' ').trim();
+  return title.length>=2 && cleaned.length<=200 && !catalog.isLink(cleaned) ? cleaned : null;
 }
 
 async function act(guild, actorId, action, input = {}) {
@@ -31701,7 +31979,7 @@ async function act(guild, actorId, action, input = {}) {
       }
       if (action === 'settings') await editSettings(state, member, input);
       else if (action === '247') await configureAlwaysOn(state, member, input);
-      else if (action === 'play') await addTrack(state, member, { channelId, track: selection?.track, input: input.input });
+      else if (action === 'play') await addTrack(state, member, { channelId, track: selection?.track, input: input.input, file: input.file, audio: input.audio });
       else if (action === 'join') {
         const room = await playbackRoom(state, member, input.channelId);
         state.manualLeave = false;
@@ -31832,7 +32110,8 @@ const STYLE = `<style>
 .nexa-music .music-titlebar,.nexa-music .music-actions,.nexa-music .music-inline{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
 .nexa-music .music-titlebar{justify-content:space-between}
 .nexa-music .music-timeline:not([hidden]){display:flex;align-items:center;gap:12px;margin:6px 0 12px;color:#d9e3ff;font-size:.86rem;font-variant-numeric:tabular-nums}
-.nexa-music .music-timeline progress{display:block;width:100%;min-width:0;height:7px;accent-color:#7fdafa}
+.nexa-music .music-timeline span{white-space:nowrap;flex:none}
+.nexa-music .music-timeline progress{display:block;flex:1;width:auto;min-width:0;height:7px;accent-color:#7fdafa}
 .nexa-music .music-now{display:grid;grid-template-columns:clamp(68px,13vw,118px) minmax(0,1fr);align-items:center;gap:14px}
 .nexa-music .music-now h2{color:#f7f8ff;font-size:clamp(19px,4vw,30px);line-height:1.2}
 .nexa-music .music-art{aspect-ratio:1;border:1px solid #5366a0;background:linear-gradient(145deg,#293656,#534997);border-radius:13px;overflow:hidden;display:grid;place-items:center;font-size:clamp(29px,6vw,48px);font-weight:600;color:#d9deff}
@@ -31881,6 +32160,45 @@ const STYLE = `<style>
 .nexa-music details[open]>summary{margin-bottom:10px}
 .nexa-music [hidden]{display:none!important}
 @media(max-width:720px){.nexa-music .music-grid,.nexa-music .music-controls{grid-template-columns:1fr}}
+.music-drop{padding:18px;border:1px dashed var(--music-accent);background:var(--soft,#ffffff07);border-radius:11px;cursor:pointer}
+.nexa-music .music-drop :is(strong,span){display:block}
+.music-drop strong{color:var(--music-ink);font-size:16px}
+.music-drop input{width:100%;margin-top:12px}
+.music-drop input::file-selector-button{padding:6px 12px;border:none;border-radius:6px;background:var(--music-accent);color:#06150f;margin-right:10px;cursor:pointer}
+.music-drop.over{outline:2px solid var(--music-accent)}
+.nexa-music .music-next{font-size:14px;color:var(--music-muted)}
+.music-stage{width:100vw;max-width:none;height:100dvh;max-height:none;inset:0;margin:0;padding:clamp(16px,5vw,70px);border:0;
+  background:radial-gradient(ellipse at 30% center,color-mix(in srgb,var(--music-accent) 10%,transparent),transparent 65%),var(--ink,#0b1425);color:var(--music-ink)}
+.music-stage[open]{display:grid;align-items:safe center;justify-items:center;overflow:auto;overscroll-behavior:contain}
+.music-stage::backdrop{background:var(--ink,#0b1425)}
+body:has(.music-stage[open]){overflow:hidden}
+.nexa-music .music-stage .music-hero{width:min(100%,1020px);gap:clamp(14px,3.8vh,40px)}
+.music-stage .music-now{grid-template-columns:min(32vw,44vh,360px) minmax(0,1fr);gap:clamp(16px,5vw,62px)}
+.music-stage .music-art{position:relative;isolation:isolate}
+.music-stage .music-art::before{content:'';position:absolute;inset:0;z-index:-1;background:repeating-radial-gradient(circle,#111e2c 0 2px,#ffffff26 2px 3px),conic-gradient(#102033,#375468,#102033,#375468,#102033)}
+.music-stage .music-art>:is(img,span){position:absolute;inset:17%;width:66%;height:66%;border-radius:50%;overflow:hidden;display:grid;place-items:center}
+.music-stage .music-art img{object-fit:cover}
+.music-art [data-music-art-empty] img{filter:hue-rotate(-34deg) saturate(.82)}
+.music-stage .music-next{font-size:16px}
+.music-stage .music-facts{margin-top:20px;gap:14px 36px}
+.music-stage .music-facts dd{font-size:19px;color:var(--music-ink)}
+@layer evolution{
+  .n6 .n6-content .music-stage .music-hero{background:none!important;padding:0!important;border:0!important;box-shadow:none!important}
+  .n6 .n6-content .music-stage .music-hero .music-art{border-radius:50%!important;border-color:var(--line)!important;box-shadow:0 12px 40px #01071670!important}
+  .n6 .n6-content .music-stage .music-hero .music-now h2{font-size:clamp(27px,4.4vw,63px)!important;letter-spacing:-.05em!important}
+  .n6 .n6-content .music-stage .music-hero .music-now p{font-size:clamp(16px,2.4vw,27px)!important;margin:8px 0!important;color:var(--mint)!important}
+}
+@media(max-width:680px){
+  .music-stage .music-now{grid-template-columns:1fr;text-align:center}
+  .music-stage .music-art{width:min(55vw,28vh);margin:auto}
+  .music-stage .music-facts{justify-content:center;margin-top:12px}
+  .music-stage .music-inline{width:100%;justify-content:space-between}
+  .music-stage .music-titlebar>.label{display:none}
+}
+@keyframes nexa-record{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:no-preference){
+  body[data-mode=auto] .music-stage[open] [data-status=playing] .music-art::before{animation:nexa-record 14s linear infinite}
+}
 @media(prefers-reduced-motion:reduce){.nexa-music *{animation:none!important;transition:none!important}}
 </style>`;
 
@@ -31968,6 +32286,31 @@ function approvedLinks(value) {
   return links;
 }
 
+let receiving = 0;
+async function receiveFile(guild, actorId, request, readRawBody) {
+  const { MAX_UPLOAD } = require('./music-sources');
+  const length = Number(request.headers['content-length']);
+  if (!Number.isSafeInteger(length) || length < 32 || length > MAX_UPLOAD) {
+    throw failure(413,'Choose an audio file up to 12 MB.','Legfeljebb 12 MB-os hangfájlt válassz.');
+  }
+  const channelId = request.headers['x-nexa-room'] || undefined;
+  let name;
+  try { name = decodeURIComponent(request.headers['x-nexa-name'] || ''); } catch {}
+  if (!name || name.length>240 || /[\x00-\x1f\\/]/.test(name) || (channelId && !SNOWFLAKE.test(channelId)) ||
+      request.headers['content-type'] !== 'application/octet-stream') {
+    throw failure(400,'Invalid music upload.','Érvénytelen hangfeltöltés.');
+  }
+  if (receiving >= 2) throw failure(429,'Another upload is in progress. Try again shortly.',
+    'Másik feltöltés folyamatban. Próbáld újra hamarosan.');
+  receiving++;
+  try {
+    const bytes=await readRawBody(request,MAX_UPLOAD);
+    if (bytes.length!==length) throw failure(400,'Incomplete audio file.','Hiányos hangfájl.');
+    await player.act(guild,actorId,'play',{channelId,audio:{name,bytes}});
+    return state(guild,actorId,channelId);
+  } finally { receiving--; }
+}
+
 async function mutate(guild, actorId, form) {
   const action = form.get('action');
   if (!ACTIONS.has(action)) throw failure(400, 'Unknown music action.', 'Ismeretlen zenei művelet.');
@@ -32049,7 +32392,10 @@ async function render(guild, session, { readOnly = false } = {}) {
   const labels = {
     states, empty: t('Nincs aktív zeneszám', 'Nothing playing'), emptyQueue: t('A várólista üres.', 'The queue is empty.'),
     results: t('Audius · Válassz számot a lejátszáshoz', 'Audius · Pick a track to play'),
-    alternatives: t('A linkhez nincs beállított hang. Válassz az Audius találatai közül.', 'No audio is configured for this link. Choose an Audius result.'),
+    alternatives: t('A link hangja nem érhető el. Válassz az Audius találatai közül.', 'Audio from this link is unavailable. Choose an Audius result.'),
+    uploading:t('Hangfájl küldése a lejátszónak…','Sending audio to the player…'),
+    large:t('Legfeljebb 12 MB-os hangfájlt válassz.','Choose an audio file up to 12 MB.'),
+    next:t('Következik','Up next'), stage:t('Színpad','Stage'), closeStage:t('Vissza a lejátszóhoz','Back to player'),
     searching: t('Zeneszámok keresése…', 'Searching for tracks…'), play: t('Lejátszás', 'Play'),
     added: t('A számot hozzáadtam a lejátszáshoz.', 'Track added to playback.'),
     saved: t('Beállítások mentve.', 'Settings saved.'), failure: t('A művelet nem sikerült.', 'The action failed.'),
@@ -32068,7 +32414,19 @@ async function render(guild, session, { readOnly = false } = {}) {
     ${form()}<label class="music-field">${t('Számcím, előadó vagy hangforrás linkje', 'Track, artist or audio URL')}<input type="search" name="input" placeholder="${t('Milyen zenét hallgatnál?', 'What would you like to hear?')}" maxlength="1000" required data-music-input></label>
     <label class="music-field">${t('Hangcsatorna', 'Voice channel')}${channelSelect(channels, '', t('Saját hangcsatorna', 'Your voice channel'))}</label>
     <div class="music-actions">${submit(t('Keresés','Search'), 'search', false)}${submit(t('Lejátszás', 'Play'), 'play')}${submit(t('Csatlakozás', 'Join voice'), 'join', true, ' formnovalidate')}</div>
+    <small>${t('YouTube-linkhez válaszd a Lejátszás gombot. Ha nincs elérhető hang, saját fájlt is hozzáadhatsz.',
+      'Choose Play for a YouTube link. If audio is unavailable, add your own file below.')}</small>
     <div class="music-results" data-music-results aria-live="polite" hidden></div>
+    </form>
+    ${form('upload')}
+      <label class="music-drop" data-music-drop>
+        <strong>${t('Húzd ide a saját zenédet','Drop your own audio here')}</strong>
+        <span>MP3 · M4A · WAV · OGG · FLAC · 12 MB</span>
+        <input type="file" accept=".mp3,.m4a,.wav,.ogg,.flac,.aac,.opus,.webm" required data-music-file>
+      </label>
+      <small>${t('Csak megosztható fájlt válassz. A fájl neve látható lehet a zenepanelen. A NEXA a hangot csak a lejátszáshoz tartja memóriában.',
+        'Use audio you may share. Its filename may appear on the music panel. NEXA keeps the audio in memory only for playback.')}</small>
+      ${submit(t('Fájl lejátszása','Play file'),null)}
     </form>
     ${invite ? '<a class="btn secondary" href="' + esc(invite) + '">' + t('Második NEXA bot meghívása', 'Invite second NEXA bot') + '</a>' : ''}
     <div class="music-controls">
@@ -32107,11 +32465,15 @@ async function render(guild, session, { readOnly = false } = {}) {
       <textarea name="sourceLinks" rows="4" maxlength="12000">${esc(Object.entries(settings.sourceLinks || {}).map(([page, audio]) => `${page} | ${audio}`).join('\n'))}</textarea>
       <small>${t('Soronként egy Spotify- vagy YouTube-link és a hozzá tartozó közvetlen HTTPS hang URL, | jellel elválasztva.', 'Use one Spotify or YouTube URL and its direct HTTPS audio URL per line, separated by |.')}</small>
     </label>${submit(t('Beállítások mentése', 'Save settings'), null)}</form></details></section>` : '';
-  return `${STYLE}<section class="nexa-music" aria-label="NEXA Music Center" data-music-root data-endpoint="${route}" data-labels="${esc(JSON.stringify(labels))}">
+  const web=require('./evolution-web');
+  const lead=web.enabled()?web.musicHeading(language,guild):'';
+  return `${STYLE}${lead}<section class="nexa-music" aria-label="NEXA Music Center" data-music-root data-endpoint="${route}" data-labels="${esc(JSON.stringify(labels))}">
+    <dialog class="music-stage" data-music-stage aria-label="NEXA Stage"></dialog>
     <section class="music-hero" data-music-playing data-status="${view.status}">
-      <div class="music-titlebar"><h1>NEXA Music Center</h1><span class="music-state" data-music-state>${esc(states[view.status])}</span></div>
+      <div class="music-titlebar">${lead?`<span class="label">${t('Lejátszó','Player')}</span>`:'<h1>NEXA Music Center</h1>'}<div class="music-inline"><span class="music-state" data-music-state>${esc(states[view.status])}</span>
+        <button type="button" class="btn secondary" data-music-expand aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg><span data-music-stage-label>${labels.stage}</span></button></div></div>
       <div class="music-now"><div class="music-art">
-        <span aria-hidden="true" data-music-art-empty${view.current?.artworkUrl ? ' hidden' : ''}>♫</span>
+        <span aria-hidden="true" data-music-art-empty${view.current?.artworkUrl ? ' hidden' : ''}>${lead?'<img alt="" src="/assets/nexa-start-mark.webp">':'♫'}</span>
         <img alt="" decoding="async" referrerpolicy="no-referrer" data-music-art${view.current?.artworkUrl ? ` src="${esc(view.current.artworkUrl)}"` : ' hidden'}>
       </div><div>
         <h2 data-music-title>${esc(view.current?.title || labels.empty)}</h2>
@@ -32124,15 +32486,16 @@ async function render(guild, session, { readOnly = false } = {}) {
         <progress data-music-progress aria-label="${t('Lejátszási idő','Playback progress')}" max="${view.current?.durationMs||1}" value="${view.elapsedMs}"></progress>
         <span data-music-total>${lengthText(view.current?.durationMs)}</span>
       </div>${playToolbar}
+      <p class="music-next" data-music-next${view.queue.length?'':' hidden'}>${view.queue.length?labels.next+' · '+esc(view.queue[0].title):''}</p>
       <p class="music-muted" data-music-feedback role="status" aria-live="polite"></p>
       <p class="music-muted" data-music-sync role="status" aria-live="polite"></p>
     </section>
     <div class="music-grid">${add}${queue}</div>
     ${alwaysOn || policy ? `<div class="music-grid">${alwaysOn}${policy}</div>` : ''}
-  </section><script src="/assets/nexa-music.js?v=n6" defer></script>`;
+  </section><script src="/assets/nexa-music.js?v=stage2" defer></script>`;
 }
 
-module.exports = { render, state, mutate };
+module.exports = { render, state, mutate, receiveFile };
 
 },
 "src/music.js": function(module, exports, require) {
@@ -32140,7 +32503,7 @@ module.exports = { render, state, mutate };
 
 const {
   ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelType, EmbedBuilder,
-  InteractionContextType, LabelBuilder, MessageFlags, ModalBuilder, PermissionFlagsBits,
+  InteractionContextType, FileUploadBuilder, LabelBuilder, MessageFlags, ModalBuilder, PermissionFlagsBits,
   SlashCommandBuilder, StringSelectMenuBuilder, TextInputBuilder, TextInputStyle, escapeMarkdown
 } = require('discord.js');
 const { localeFor } = require('./i18n');
@@ -32386,7 +32749,8 @@ function musicPanel(guild, language = 'hu', state = {}) {
     button('shuffle', t('Keverés', 'Shuffle'), '🔀', ButtonStyle.Secondary, !queued),
     button('loop', t('Ismétlés', 'Loop'), '🔁', visible.some(room=>room.loop && room.loop!=='off') ? ButtonStyle.Primary : ButtonStyle.Secondary),
     button('queue', t('Várólista', 'Queue'), '📜'),
-    button('search', t('Zenekeresés', 'Search music'), '🔎', ButtonStyle.Success)
+    button('search', t('Cím vagy link', 'Title or link'), '🔎', ButtonStyle.Success),
+    button('upload', t('Hangfájl', 'Audio file'), '🎵')
   );
   const audio = new ActionRowBuilder().addComponents(
     button('volume_down','−10%', '🔉'),
@@ -32400,8 +32764,8 @@ function musicPanel(guild, language = 'hu', state = {}) {
       'Choose **Now playing** to see a private view of your voice channel.'))];
   embeds[0].addFields({
     name: t('Zenekeresés', 'Search music'),
-    value: t('Lépj be egy hangcsatornába, majd írd ide a címet vagy az előadót. A gombok a saját hangcsatornádat vezérlik.',
-      'Join voice, then type a title or artist here. The buttons control your own voice channel.')
+    value: t('Lépj be egy hangcsatornába, majd adj meg egy címet vagy YouTube-linket. A Hangfájl gombbal saját zenét is indíthatsz.',
+      'Join voice, then enter a title or YouTube link. Use Audio file to play your own music.')
   });
   return { embeds, components: [playback, preferences, audio], allowedMentions: { parse: [] } };
 }
@@ -32697,10 +33061,16 @@ async function linkAlternatives(interaction,error,language,t,channelId) {
   if (query) {
     const result=await searchReply(interaction.guild,interaction.user.id,query,language,{channelId}).catch(()=>null);
     if (result) return {...result, content:t(
-      'A linkhez nincs beállított hangforrás. Ezek hasonló Audius-találatok. Válaszd ki, melyiket indítsam.',
-      'This link has no configured audio. Pick a similar recording from Audius below.')};
+      'A link hangja nem érhető el. Ezek hasonló Audius-találatok. Válaszd ki, melyiket indítsam.',
+      'Audio from this link is unavailable. Pick a similar recording from Audius below.')};
   }
-  return replyPayload(errorMessage(error,t));
+  const response=replyPayload(errorMessage(error,t));
+  if (error.status===422 && error.metadata) {
+    response.components=[new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setStyle(ButtonStyle.Primary).setCustomId(PREFIX+'upload:'+language)
+        .setLabel(t('Hangfájl lejátszása','Play audio file')))];
+  }
+  return response;
 }
 
 async function handleMusicMessage(message) {
@@ -32709,6 +33079,20 @@ async function handleMusicMessage(message) {
   const panel = panelBindings.get(guild.id);
   if (!panel || panel.message.channelId !== message.channelId || /^nexabot-(?:ticket|web-support)\|/i.test(message.channel?.topic || '')) return;
   const text = message.content?.trim();
+  // Only an explicit video link in the bound music channel can start playback.
+  // Never send links or incidental chat to the title classifier.
+  const link = text?.match(/^(?:(?:play|tedd be|rakd be|játszd le)\s+)?<?(https:\/\/(?:(?:www\.|m\.|music\.)?youtube\.com|youtu\.be)\/[^\s<>]+)>?$/iu);
+  if (link && !message.reference?.messageId && link[1].length <= 1000) {
+    try {
+      await music.act(guild,author.id,'play',{input:link[1],channelId:member.voice.channelId});
+    } catch (error) {
+      const t=translate(panel.language);
+      const note=error.status===422 ? t('A link hangja nem érhető el. Próbáld a Hangfájl gombot.', 'Audio from this link is unavailable. Try Audio file.') :
+        t('Ezt a linket nem tudtam elindítani. A panelen privátban láthatod a részleteket.', 'Could not play this link. Use the panel to see details privately.');
+      await message.reply({content:note,allowedMentions:{parse:[],repliedUser:false}});
+    }
+    return true;
+  }
   if (!text || text.length < 2 || text.length > 200 || /^[!/.#?]/.test(text) || /[\r\n]|<@|@everyone|@here|https?:\/\//i.test(text)) return;
   const requested = explicitRequest(text);
   if (!requested && (message.reference?.messageId || isAcknowledgement(text))) return;
@@ -32755,12 +33139,19 @@ async function handleMusicCommand(interaction) {
   }
 }
 
+function uploadModal(language,t) {
+  return new ModalBuilder().setCustomId(PREFIX+'submit_file:'+language).setTitle(t('Hangfájl lejátszása','Play audio file'))
+    .addLabelComponents(new LabelBuilder().setLabel(t('Saját hangfájl · max. 25 MB','Your audio file · 25 MB max'))
+      .setDescription(t('A hangcsatornában mindenki hallja. Csak megosztható fájlt tölts fel.','Everyone in voice can hear it. Upload only files you may share.'))
+      .setFileUploadComponent(new FileUploadBuilder().setCustomId('track').setRequired(true).setMinValues(1).setMaxValues(1)));
+}
+
 function legacyModal(action, language, t) {
   return new ModalBuilder().setCustomId(`${PREFIX}${action === 'search' ? 'submit_search' : 'submit_url'}:${language}`)
     .setTitle(action === 'search' ? t('Zenekeresés', 'Find music') : t('Lejátszás linkről', 'Play from link'))
-    .addLabelComponents(new LabelBuilder().setLabel(action === 'search' ? t('Szám vagy előadó', 'Track or artist') : t('Forráshivatkozás', 'Source link'))
+    .addLabelComponents(new LabelBuilder().setLabel(action === 'search' ? t('Cím, előadó vagy YouTube-link', 'Title, artist or YouTube link') : t('Forráshivatkozás', 'Source link'))
       .setTextInputComponent(new TextInputBuilder().setCustomId('value').setStyle(TextInputStyle.Short)
-        .setMinLength(2).setMaxLength(action === 'search' ? 200 : 500).setRequired(true)));
+        .setMinLength(2).setMaxLength(1000).setRequired(true)));
 }
 
 async function checkPolicy(interaction, action) {
@@ -32816,6 +33207,10 @@ async function handleMusicComponent(interaction) {
     await interaction.reply({ ...replyPayload(t('A NEXA zenepanelje a /zene panel paranccsal helyezhető ki.', 'Use /music panel to publish a NEXA music panel.')), flags: EPHEMERAL });
     return true;
   }
+  if (interaction.isButton() && ['v2_upload','upload'].includes(name)) {
+    await interaction.showModal(uploadModal(language,t));
+    return true;
+  }
   if (interaction.isButton() && ['v2_search', 'search', 'url'].includes(name)) {
     await interaction.showModal(legacyModal(modern ? 'search' : name, language, t));
     return true;
@@ -32831,15 +33226,22 @@ async function handleMusicComponent(interaction) {
       output = actionReply('play', state, t);
     } else if (interaction.isStringSelectMenu() && name === 'channel') {
       output = await rememberLegacyVoice(interaction, t);
-    } else if (interaction.isModalSubmit() && name === 'submit_search') {
-      output = await searchReply(interaction.guild, interaction.user.id, interaction.fields.getTextInputValue('value'), language,
-        { channelId: selectedVoice(interaction) });
-    } else if (interaction.isModalSubmit() && name === 'submit_url') {
+    } else if (interaction.isModalSubmit() && name === 'submit_file') {
       await checkPolicy(interaction, 'play');
-      const state = await music.act(interaction.guild, interaction.user.id, 'play', {
-        input: interaction.fields.getTextInputValue('value').trim(), channelId: selectedVoice(interaction)
-      });
+      const file = interaction.fields.getUploadedFiles('track',true)?.first();
+      if (!file) throw userError(t,'Válassz hangfájlt.','Select an audio file.');
+      const state = await music.act(interaction.guild, interaction.user.id, 'play', {file, channelId:selectedVoice(interaction)});
       output = actionReply('play', state, t);
+    } else if (interaction.isModalSubmit() && ['submit_url','submit_search'].includes(name)) {
+      const input=interaction.fields.getTextInputValue('value').trim();
+      const channelId=selectedVoice(interaction);
+      if (name==='submit_search' && !/^<?https:\/\//i.test(input)) {
+        output = await searchReply(interaction.guild,interaction.user.id,input,language,{channelId});
+      } else {
+        await checkPolicy(interaction, 'play');
+        const state = await music.act(interaction.guild,interaction.user.id,'play',{input:input.replace(/^<(.+)>$/,'$1'),channelId});
+        output = actionReply('play',state,t);
+      }
     } else if (interaction.isButton()) {
       // Older bot-authored panels use the same permission and voice checks as slash commands.
       const action = modern ? name.slice(3) : name;

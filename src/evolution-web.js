@@ -11,6 +11,7 @@ const asset=name=>fs.readFileSync(resolve('assets/nexa-evolution.'+name),'utf8')
 const enabled=theme.enabled;
 let styles;
 const paths={
+  hash:'M5 8h16M3 16h16M10 3 6 21M18 3l-4 18',
   menu:'M3 6h18M3 12h18M3 18h18',
   list:'M4 5h16M4 12h16M4 19h12',grid:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
   music:'M9 17V5l12-2v12M9 17a3 3 0 1 1-3-3h3m12 1a3 3 0 1 1-3-3h3',
@@ -47,6 +48,93 @@ function navIcon(key){
     'owner-support':'ticket','owner-partner':'people','owner-membership':'servers',
     'owner-operations':'sliders','owner-releases':'speaker','owner-system':'power'})[key]||'grid');
 }
+// Trusted HTML slots. Escape user data before composing a heading.
+function lead(kicker,heading,detail='',actions='',variant=''){
+  return `<section class="hero n6-lead ${variant}">
+    <div class="n6-copy"><div class="label">${kicker}</div>
+    <h1>${heading}</h1>${detail}${actions?`<div class="flex wrap">${actions}</div>`:''}</div>${logo()}</section>`;
+}
+function figures(label,rows){
+  return `<section class="metrics n6-figures" aria-label="${esc(label)}">${rows.map(([glyph,key,value])=>
+    `<div>${icon(glyph)}<div><span>${esc(key)}</span><strong>${esc(value)}</strong></div></div>`).join('')}</section>`;
+}
+function toolButton(label){
+  return `<button type="button" class="button" data-open-tools aria-controls="workspace-navigation" aria-expanded="false">${icon('grid')} ${esc(label)}</button>`;
+}
+function ownerHeading(session,view,primaryOwner,saved){
+  const t=translate(session.language);
+  const tabs=[
+    ['overview',t('Overview','Áttekintés'),t('Check your servers, recent activity and the Discord connection.','Kövesd a szervereid aktivitását és a bot állapotát.')],
+    ['servers',t('Servers','Szerverek'),t('Find a server, check its status or open its settings.','Keress rá egy szerverre, ellenőrizd az állapotát vagy nyisd meg a beállításait.')],
+    ...(primaryOwner?[
+      ['system',t('System','Rendszer'),t('Check the Discord connection and service availability.','Ellenőrizd a Discord-kapcsolatot és a szolgáltatások elérhetőségét.')],
+      ['access',t('Access','Hozzáférések'),t('Review who can manage NEXA and which servers they can access.','Itt láthatod, ki kezelheti a NEXÁ-t, és mely szerverekhez fér hozzá.')],
+      ['audit',t('Audit log','Eseménynapló'),t('Review recent errors and changes made by owners.','Nézd át a legutóbbi hibákat és a tulajdonosok módosításait.')],
+      ['operations',t('Operations','Műveletek'),t('Manage maintenance, security controls and announcements.','Karbantartás, biztonsági beállítások és közlemények.')]
+    ]:[]),
+    ['activity',t('Activity','Aktivitás'),t('See recorded activity for the servers you manage.','Nézd meg a kezelt szervereid naplózott aktivitását.')]
+  ];
+  const [,title,description]=tabs.find(item=>item[0]===view);
+  const display=esc(session.user.global_name||session.user.username);
+  const start=view==='overview';
+  const heading=start && display?`${t('Welcome,','Üdvözlünk,')} <em>${display}</em>`:esc(title);
+  const tools=toolButton(t('All tools','Összes eszköz'));
+  const actions=start?`<a class="button primary" href="/owner?view=servers">${t('Manage servers','Szerverek kezelése')} ${icon('arrow')}</a>${tools}`:tools;
+  const top=lead('<a href="/owner">Owner Center</a> &nbsp; / &nbsp; NEXA',heading,`<p>${description}</p>`,actions,start?'n6-welcome':'');
+  const more=[
+    ...(themeActions(session.user.id).length?[['/owner/themes','Theme Center']]:[]),
+    ...(primaryOwner?[['/owner/home-servers',t('Promotions','Szerverhirdetések')]]:[])
+  ];
+  return `${top}<nav aria-label="Owner Center" class="n6-tabs">${tabs.map(([key,label])=>
+    `<a href="/owner?view=${key}"${key===view?' aria-current="page"':''}>${label}</a>`).join('')}${more.map(([href,label])=>`<a href="${href}">${label}</a>`).join('')}</nav>
+    ${saved?`<div class="notice" role="status">${t('Owner settings saved.','A tulajdonosi beállítás mentve.')}</div>`:''}`;
+}
+function guildHeading(language,guild,metrics,links){
+  const t=translate(language),online=guild.available!==false;
+  const trail=`<nav class="evolution-path" aria-label="${t('Breadcrumb','Navigációs útvonal')}"><a href="/dashboard">${t('Servers','Szerverek')}</a><span aria-hidden="true">/</span><span aria-current="page">${t('All settings','Összes beállítás')}</span></nav>`;
+  const detail=`<p class="n6-connection"><i class="dot" data-online="${online}"></i>${online?t('Discord connected','Discord-kapcsolat aktív'):t('Discord unavailable','A Discord nem érhető el')}</p>`;
+  const actions=`<a class="button primary" href="#find-setting">${icon('search')} ${t('Find a setting','Beállítás keresése')}</a>
+    ${toolButton(t('Server tools','Szervereszközök'))}`;
+  return lead(trail,esc(guild.name),detail,actions)+figures(t('Server overview','Szerveráttekintés'),metrics.map(([label,count],i)=>
+    [['people','hash','shield','grid'][i],label,Number.isFinite(count)?count.toLocaleString(language):'—']))+
+    `<nav class="n6-links-row" aria-label="${t('Related tools','Kapcsolódó eszközök')}">${links}</nav>`;
+}
+function musicHeading(language,guild){
+  return lead(`<a href="/dashboard/guild/${esc(guild.id)}/control">${esc(guild.name)}</a> &nbsp; / &nbsp; ${translate(language)('Music','Zene')}`,'NEXA <em>Music Center</em>');
+}
+
+function ownerSummary({lang,primaryOwner,guilds,members,pinnedCount,total,usage,chart,statusRows,serverRows,auditRows}){
+  const t=translate(lang),num=n=>n.toLocaleString(lang);
+  const counters=figures(t('Server network','Szerverhálózat'),[
+    ['servers',t('Visible servers','Látható szerverek'),num(guilds.length)],
+    ['people',t('Memberships','Szervertagságok'),num(members)],
+    ['star',t('Pinned servers','Kitűzött szerverek'),num(pinnedCount)],
+    ['signal',t('Events · 7 days','Események · 7 nap'),usage?num(total):'—']
+  ]);
+  const link=(href,label)=>`<a class="text-link" href="${href}">${label} ${icon('arrow')}</a>`;
+  const quick=[
+    ...(primaryOwner?[
+      ['people','/owner?view=access',t('Access control','Hozzáférések')],
+      ['servers','/owner/network/servers',t('Server membership','Szervertagság')],
+    ]:[]),
+    ['signal','/owner/diagnostics',t('Diagnostics','Rendszerellenőrzés')],
+    ['ticket','/owner/support',t('Support requests','Segítségkérések')],
+    ...(process.env.CLIENT_ID?[['external',esc(config.inviteUrl()),t('Add to Discord','Bot meghívása')]]:[])
+  ];
+  return `${counters}<div class="n6-summary">
+    <section><header><h2>${t('Activity','Aktivitás')}</h2>${link('/owner?view=activity',t('Details','Részletek'))}</header>
+      <p>${t('Events recorded on visible servers over the last 7 days.','A látható szervereken naplózott események az elmúlt 7 napban.')}</p>${chart}</section>
+    <section><header><h2>${t('System status','Rendszerállapot')}</h2>${primaryOwner?link('/owner?view=system',t('System','Rendszer')):''}</header>
+      <dl class="owner-hub-status">${statusRows}</dl></section>
+    <section><header><h2>${t('Servers','Szerverek')}</h2>${link('/owner?view=servers',t('View all','Összes'))}</header>
+      ${serverRows?`<ul class="owner-hub-list">${serverRows}</ul>`:`<p>${t('No servers are visible to this account.','Ehhez a fiókhoz nincs látható szerver.')}</p>`}</section>
+    <section><header><h2>${t('Quick links','Gyors elérés')}</h2></header>
+      <ul class="owner-hub-list">${quick.map(([id,href,text])=>`<li><a href="${href}">${icon(id)}${text}${icon('arrow')}</a></li>`).join('')}</ul></section>
+    <section><header><h2>${t('Recent changes','Legutóbbi módosítások')}</h2>${primaryOwner?link('/owner?view=audit',t('Audit log','Napló')):''}</header>
+    ${auditRows?`<table class="owner-hub-table"><thead><tr><th scope="col">${t('Action','Művelet')}</th><th scope="col">${t('Server','Szerver')}</th><th scope="col">${t('Time','Időpont')}</th></tr></thead><tbody>${auditRows}</tbody></table>`:
+    `<p>${t('No recent changes on your visible servers.','Nincs friss bejegyzés a látható szervereken.')}</p>`}</section></div>`;
+}
+
 function reference(lang,kind,title,description,actions){
   const t=translate(lang);
   const heading=title.startsWith('NEXA ')?`NEXA <em>${esc(title.slice(5))}</em>`:esc(title);
@@ -79,6 +167,7 @@ function surface({title,content,session,lang,path,activePage,tools,guildName,own
       <div><small>${label}</small><strong>${esc(name)}</strong></div>
       <button class="n6-close-menu" type="button" aria-label="${t('Close menu','Menü bezárása')}">×</button></div>
     ${tools}
+    ${ownerView && process.env.CLIENT_ID?`<a class="side-link" href="${esc(config.inviteUrl())}">${icon('external')}${t('Add to Discord','Bot meghívása')}</a>`:''}
     <div class="side-label">${t('Account','Fiók')}</div>
     <a class="side-link" href="/profile">${icon('person')}${t('Profile','Profil')}</a>
     <a class="side-link" href="/notifications">${icon('bell')}${t('Notifications','Értesítések')}</a>
@@ -91,11 +180,12 @@ function surface({title,content,session,lang,path,activePage,tools,guildName,own
   const brand=brandTitle?`<div class="n6-server-label">${brandTitle}</div>`:'';
   const body=`${sidebar}<div class="n6-content workspace-content nexa-v153 ${ownerView?'owner-mode':''} ${isGuildSettingsPage?'nexa-settings-page':''} page-${esc(activePage)}">
     ${brand}${heading}${content}</div>`;
-  const after=`<dialog id="n5-palette" aria-label="${search}"><div class="n5-tools"><h2>${search}</h2>
+  const illustration=content.includes('class="hero n6-')?'':`<template id="n6-illustration" data-context="${esc(ownerView?'Owner Center':guildName||'NEXA')}">${logo()}</template>`;
+  const after=`${illustration}<dialog id="n5-palette" aria-label="${search}"><div class="n5-tools"><h2>${search}</h2>
     <button type="button" aria-label="${t('Close','Bezárás')}" data-n5-search-close>×</button></div>
     <input type="search" aria-label="${search}"><div class="n5-search-results" data-search-results></div></dialog>
-    <script src="/assets/nexa-dashboard.js?v=n6-workspace" defer></script>
-    <script src="/assets/nexa-next.js?v=n6-workspace" defer></script>`;
+    <script src="/assets/nexa-dashboard.js?v=n6-workspace3" defer></script>
+    <script src="/assets/nexa-next.js?v=n6-workspace3" defer></script>`;
   const simple=['commands','guide','terms','privacy','platform'].includes(activePage);
   const moduleCSS=simple?'':`@scope (.n6-content) {
     ${parts.base}
@@ -121,13 +211,13 @@ function page(lang,path,session,title,body,surface=null) {
   return `<!doctype html><html lang="${lang}" style="--ink:${esc(active.background)};--mint:${esc(active.accent)}"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="${esc(active.background)}"><title>${esc(title)} · NEXA</title>
-<style>${styles}${surface?.css||''}</style><script src="/assets/nexa-evolution.js?v=site2" defer></script></head>
+<style>${styles}${surface?.css||''}</style><script src="/assets/nexa-evolution.js?v=site3" defer></script></head>
 <body class="n6${surface?' n6-site':''}${surface?.sidebar?' n6-console':''}" data-mode="off"${session?` data-session-user="${esc(session.user.id)}"`:''}>
 <a href="#main" class="skip">${t('Skip to content','Ugrás a tartalomra')}</a>
 <div class="progress"></div><header class="shell mast"><div class="flex">${menu}<a class="brand" href="/">${mark}NEXA</a></div>
 <nav aria-label="${t('Main navigation','Fő navigáció')}">${home?`<a href="#demo">${t('Try it','Kipróbálás')}</a><a href="#updates">${t('Updates','Frissítések')}</a>`:''}
-${owner?`<a href="/owner"${path==='/owner'||path.startsWith('/owner?')?' aria-current="page"':''}>Owner Center</a>`:''}
-${owner && themeActions(session.user.id).length && path!=='/owner/themes'?'<a href="/owner/themes">Theme Center</a>':''}
+${owner?`<a href="/owner"${path==='/owner'||path.startsWith('/owner?')||(path.startsWith('/owner/') && path!=='/owner/themes')?' aria-current="page"':''}>Owner Center</a>`:''}
+${owner && themeActions(session.user.id).length?`<a href="/owner/themes"${current('/owner/themes')}>Theme Center</a>`:''}
 <a href="/commands"${current('/commands')}>${t('Commands','Parancsok')}</a>
 ${!home?`<a href="/tudaskozpont"${current('/tudaskozpont')}>${t('Guides','Tudásközpont')}</a>`:''}
 <a href="${esc(require('./support-hub').invite())}">Support ${icon('external')}</a></nav>
@@ -210,7 +300,8 @@ async function picker(client,session,guilds,search='') {
       ${prefs?`<button data-star aria-pressed="${!!row?.favorite}" aria-label="${t('Favorite','Kedvenc')} · ${name}">${icon('star')}</button>`:''}</li>`;
   }).join('');
   return page(lang,'/dashboard',session,t('Servers','Szerverek'),`<section class="workspace" id="picker" data-csrf="${esc(session.csrf)}">
-    <p class="label">${t('Dashboard','Kezelőfelület')} / DISCORD</p><h1>${t('Your servers','Szervereim')}</h1>
+    ${lead(`${t('Dashboard','Kezelőfelület')} &nbsp; / &nbsp; DISCORD`,t('Your <em>servers</em>','Szervereim'),
+      `<p>${t('Choose a server to open its settings.','Válassz szervert a beállítások megnyitásához.')}</p>`)}
     <div class="toolbar"><div class="flex wrap"><button data-sort="all" aria-pressed="true">${t('All','Összes')}</button>
       ${prefs?`<button data-sort="favorite" aria-pressed="false">${t('Favorites','Kedvencek')}</button>
       <button data-sort="recent" aria-pressed="false">${t('Recent','Legutóbbiak')}</button>`:''}</div>
@@ -226,8 +317,8 @@ function editor(session) {
   const button=(action,en,hu,cls='')=>`<button type="button" class="${cls}" data-action="${action}">${t(en,hu)}</button>`;
   const field=(id,label,type='text',extra='')=>`<label>${label}<input type="${type}" name="${id}" ${extra}></label>`;
   return page(lang,'/owner/themes',session,'Theme Center',`<section class="workspace" id="studio" data-csrf="${esc(session.csrf)}">
-    <p class="label"><a href="/owner">Owner Center</a> / NEXA</p>
-    <div class="toolbar"><h1>Theme Center</h1><div class="badge"><i class="dot"></i><b id="active"></b></div></div>
+    ${lead('<a href="/owner">Owner Center</a> &nbsp; / &nbsp; NEXA','Theme <em>Center</em>',
+      `<div class="badge"><i class="dot"></i>${t('Active theme','Aktív téma')} · <b id="active"></b></div>`)}
     <div id="notice" role="status" aria-live="polite"></div>
     <div class="studio"><form id="edit" autocomplete="off"><fieldset id="ready" disabled>
     <div class="toolbar"><label class="grow">${t('Theme','Téma')}<select name="theme"></select></label>
@@ -329,4 +420,4 @@ async function route(client,request,response,url,session,h) {
   }
   return true;
 }
-module.exports={enabled,surface,navIcon,reference,commandList,settingSearch,route,login,home,picker,opened,stats,editor};
+module.exports={enabled,surface,ownerHeading,ownerSummary,guildHeading,musicHeading,navIcon,reference,commandList,settingSearch,route,login,home,picker,opened,stats,editor};

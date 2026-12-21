@@ -15,6 +15,14 @@
 - **Discord.** A közös megjelenítőt használó kártyák színei és a globális botaktivitás követik a témát. A nyilvántartott ticket-, rang-, reakció-, JátékosVC-, szolgálati és TGF-panelek eredeti üzenetén csak a szín változik. A szinkron ellenőrzi a csatornát, a szerzőt és a panel típusát. Megőrzi a gombokat és a szöveget, tiltja az említéseket. Szolgálati és TGF-paneleknél a regisztráció a funkció bekapcsolásától, illetve a meglévő TGF-panel telepítési ellenőrzésekor történik. A régi, nyilvántartás nélküli üzenetekhez nincs üzenettörténet-keresés.
 - **Hibatűrés.** A web 12 másodpercenként frissít a látható lapokon, a bot 15 másodpercenként legfeljebb három panelt dolgoz fel sorban. Az aktivitás 30 másodpercenként frissül. Az adatbázis megőrzi a munkasort, a megszakadt foglalásokat és az eredeti színeket. A felület összesített állapotot és a kezelő által látható szerverek legfeljebb 20 legutóbbi hibáját mutatja. Az újrapróbálás kizárólag hibás tételeket vesz elő. Az egyidejű, elavult módosításokat a rendszer elutasítja.
 
+## Owner Center és NEXA Stage
+
+Az Owner Center áttekintése a kezdőlap fejlécét, illusztrációját, tipográfiáját és számsorát használja. Az adatok a kezelő számára látható szerverekből származnak. Az **Összes eszköz** vagy a menüikon nyitja a korábbi oldalsávot. A szerverbeállítások, a szerverválasztó, a Theme Center és a többi eszköz azonos szélességen, a közzétett webes témával jelenik meg.
+
+A zene működését a README ismerteti. A `youtubei.js` névtelenül, a videó azonosítójával kér csak közvetlen hangot. Nem futtat távoli lejátszókódot. Nem kell hozzá YouTube-fiók vagy új titok. A külső szolgáltató megtagadhatja a hozzáférést. A próba ilyenkor az elérhető előadó és cím alapján az Audiusra vált. A hasonló verziók kiválasztása a kérdezőé.
+
+A webes fájl a `POST /dashboard/guild/:id/music/upload` végpontra érkezik. A szerver tagságot, jogosultságot, CSRF-t, méretet, fájlformátumot és hangcsatornát ellenőriz. Egyszerre két webes feltöltés lehet folyamatban. A lejátszók összesen 36 MiB-ot használhatnak a lejátszott és sorban álló webes fájlokhoz. Ezek a hangok nem kerülnek lemezre, adatbázisba vagy az előzményekbe. A Discord saját feltöltéseinek megőrzését a Discord szabályozza. A webes feltöltések újraindításkor elvesznek.
+
 ## Jogosultságok és üzemeltetés
 
 | Jogosultság | Engedélyezett művelet |
@@ -57,7 +65,7 @@ Az első engedélyezett induláskor a bot a meglévő adatbázis-kapcsolattal, k
 
 Ez a másolat a beállításokat védi, a teljes adatbázis időpont szerinti visszaállítását a fizetős Render Postgres szolgáltatás biztosítja. A külön teljes exportot igénylő környezetekhez alább szerepel a kézi útvonal. Ha már megtörtént a kézi migráció, az indulás csak ellenőrzi a sémát.
 
-## Csak a webes felület frissítése
+## A web és a Music Center frissítése
 
 A `394c97a` verzióról frissítve nincs új környezeti változó vagy adatbázis-migráció. A Render a `main` ágról indítja a telepítést. Az indításkor a Node újraépíti az `index.js`-t. Ellenőrizd a `/health` választ, a `/commands` keresőt és bejelentkezve a szerverválasztót. Ha gond van a felülettel, a Renderen állítsd vissza a `394c97a` kiadást az adatbázis és az aktív téma módosítása nélkül. A lenti migráció az Evolution első telepítéséhez tartozik.
 
@@ -92,10 +100,12 @@ node scripts/evolution-db.cjs status
 
 ## Ellenőrzések
 
-- Az `npm test` 48 + 45 korábbi és 10 új tesztje sikeres. A JátékosVC-, PNG-banner- és csomagellenőrzés is átment. Az új tesztek külön futtathatók a `node --test test/evolution.test.js` paranccsal.
+- Az `npm test` 109 tesztje sikeres. A JátékosVC-, PNG-banner- és csomagellenőrzés is átment. Az új tesztek külön futtathatók a `node --test test/evolution.test.js` paranccsal.
 - A `test/evolution.test.js` helyi HTTP-szervert, Chromiumot, PGlite-ot és a projekt Discord-panelépítőit használja. A Discord API, a belépés külső válaszai és az üzenetszerkesztések szimuláltak. Ellenőrzött nézetek 390, 820 és 1280 képponton, magyar és angol felülettel, kikapcsolt és csökkentett mozgással.
 - A tesztek ellenőrzik a jogosulatlan módosításokat, a CSRF-védelmet, a szerverhatárokat, a kedvencek elkülönítését, a privát feltöltéseket, a karácsonyi időzítés határait, az adatbázis újraolvasását, az ütközéseket, a zárolásokat, a gombok megőrzését és a visszaállítást.
 - Külön helyi PostgreSQL 17 próbán sikerült a mentés, a fel- és visszamigrálás, az ismételt futtatás és a mentés visszatöltése egy másik adatbázisba. A visszatöltött mintában egy korábbi tulajdonosi rekord és két témaverzió volt. A külön indítási próba ellenőrizte a párhuzamos telepítést, a beállításmentést és az üres panelsort is. Éles adatot a teszt nem használt.
+
+- A Music Center tesztjeiben a Chromium valódi HTTP-kéréssel próbálja ki a fájlküldést és a Színpad nézetet. A külső YouTube-válaszokat és a Discord hangkapcsolatot a teszt helyettesíti. A helyi hangpróba valódi WAV-mintát vezet át az FFmpeg és az Opus feldolgozásán.
 
 ## Még hiányzik
 

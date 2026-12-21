@@ -54,10 +54,16 @@ async function rmsAtVolume(pcm, level) {
 
 test('the installed FFmpeg and Discord Opus pipeline process actual waveforms and apply independent volume', async () => {
   assert.ok(ffmpeg, 'FFmpeg binary was installed by npm ci.');
+  const { localAudio,open }=require('../src/music-sources');
+  const track=localAudio({name:'Audio.wav',bytes:sineWave()});
+  assert.equal(track.title,'Audio');
+  assert.doesNotMatch(JSON.stringify(track),/RIFF|Buffer|bytes/);
+  const bytes=Buffer.concat(await (await open(track)).toArray());
+  assert.deepEqual(bytes,sineWave());
   const result = spawnSync(ffmpeg, [
     '-nostdin', '-hide_banner', '-loglevel', 'error', '-protocol_whitelist', 'pipe', '-format_whitelist', 'wav',
     '-i', 'pipe:0', '-map', '0:a:0', '-f', 's16le', '-ar', '48000', '-ac', '2', 'pipe:1'
-  ], { input: sineWave(), timeout: 10_000 });
+  ], { input: bytes, timeout: 10_000 });
   assert.ifError(result.error);
   assert.equal(result.status, 0, String(result.stderr));
   assert.equal(result.stdout.length, 14_400 * 4);

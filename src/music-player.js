@@ -443,12 +443,13 @@ function decodedMetadata(header) {
   return { ...tags, durationMs };
 }
 
-function openDecoder(input, onFailure, onMetadata) {
+function openDecoder(input, onFailure, onMetadata, isFile) {
   const args = [
     '-nostdin', '-hide_banner', '-nostats', '-loglevel', 'info',
     '-probesize', '2000000', '-analyzeduration', '5000000', '-threads', '1',
     '-protocol_whitelist', 'pipe', '-format_whitelist', 'mp3,ogg,wav,flac,aac,matroska,webm,mov,mp4,m4a,3gp,3g2,mj2',
     '-i', 'pipe:0', '-map', '0:a:0', '-vn', '-sn', '-dn',
+    ...(isFile ? ['-t','1800'] : []),
     '-threads', '1', '-f', 's16le', '-ar', '48000', '-ac', '2', 'pipe:1'
   ];
   const child = spawn(ffmpeg || 'ffmpeg', args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
@@ -535,12 +536,12 @@ async function startTrack(state, track) {
     }), metadata => {
       if (!resource || state.resource !== resource || state.current !== track) return;
       if (metadata.durationMs !== null && track.durationMs == null) track.durationMs = metadata.durationMs;
-      if (track.source === 'direct') {
+      if (track.source === 'direct' || track.source === 'upload') {
         if (metadata.title) track.title = metadata.title;
         if (metadata.artist && !track.artist) track.artist = metadata.artist;
       }
       changed(state);
-    });
+    }, track.source==='local' || track.source==='upload');
     resource = voice.createAudioResource(decoder.output, { inputType: voice.StreamType.Raw, inlineVolume: true });
     resource.volume.setVolume(state.settings.volume / 100);
     state.resource = resource;
@@ -556,7 +557,7 @@ async function startTrack(state, track) {
 }
 
 function remember(state, track) {
-  if (!track) return;
+  if (!track || track.source==='local' || track.source==='upload') return;
   state.history.push(track);
   if (state.history.length > MAX_HISTORY) state.history.shift();
 }
@@ -737,9 +738,29 @@ async function addTrack(state, member, input) {
   if (!state.current && runningDecoders >= MAX_DECODERS) {
     throw failure(503, 'The music service is at capacity. Try again shortly.', 'A zenelejátszó megtelt. Próbáld újra rövidesen.');
   }
-  const track = input.track || await sources.resolve(input.input, state.settings);
+  let track = input.track;
+  if (input.audio) track = sources.localAudio(input.audio);
+  else if (input.file) track = sources.upload(input.file);
+  if (!track) {
+    try { track = await sources.resolve(input.input, state.settings, { playback: true }); }
+    catch (error) {
+      if (error.status !== 422 || !alternativeQuery(error)) throw error;
+      track = await catalog.recording(state.guild.id, member.id, error.metadata).catch(() => null);
+      if (!track) throw error;
+    }
+  }
   state.manualLeave = false;
   await connect(state, room);
+  if (track.source==='local') {
+    // All reservations happen synchronously after joining, across both players.
+    let bytes = sources.localSize(track);
+    for (const room of sessions.values()) {
+      bytes += sources.localSize(room.current);
+      for (const queued of room.queue) bytes += sources.localSize(queued);
+    }
+    if (bytes > 36 * 1024 * 1024) throw failure(429,'Local audio queue is full. Try again after a track ends.',
+      'A hangfájlok várólistája megtelt. Próbáld újra egy szám végén.');
+  }
   state.queue.push(track);
   if (!state.current) {
     try {
@@ -930,7 +951,8 @@ function alternativeQuery(error) {
   const title=error.metadata.title.replace(/[\[(](?:official\s+)?(?:(?:music|lyric|lyrics)\s+)?(?:video|audio|lyrics|visualizer|klip)[\])]/giu,' ').replace(/\s+/g,' ').trim();
   const artist=error.metadata.artist?.replace(/\s*-\s*Topic$/i,'').trim();
   const term=artist && !title.toLowerCase().includes(artist.toLowerCase()) && !title.includes(' - ') ? artist+' '+title : title;
-  return title.length>=2 && term.length<=200 && !catalog.isLink(term) ? term : null;
+  const cleaned=term.replace(/\s+[|｜]\s+/g,' ').replace(/\s+[-–—]\s+/g,' ').replace(/\s+/g,' ').trim();
+  return title.length>=2 && cleaned.length<=200 && !catalog.isLink(cleaned) ? cleaned : null;
 }
 
 async function act(guild, actorId, action, input = {}) {
@@ -963,7 +985,7 @@ async function act(guild, actorId, action, input = {}) {
       }
       if (action === 'settings') await editSettings(state, member, input);
       else if (action === '247') await configureAlwaysOn(state, member, input);
-      else if (action === 'play') await addTrack(state, member, { channelId, track: selection?.track, input: input.input });
+      else if (action === 'play') await addTrack(state, member, { channelId, track: selection?.track, input: input.input, file: input.file, audio: input.audio });
       else if (action === 'join') {
         const room = await playbackRoom(state, member, input.channelId);
         state.manualLeave = false;

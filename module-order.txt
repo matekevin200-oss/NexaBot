@@ -68,6 +68,7 @@ src/runtime.js
 src/security.js
 src/setup.js
 src/shifts.js
+src/music-youtube.js
 src/music-sources.js
 src/music-search.js
 src/music-companion.js

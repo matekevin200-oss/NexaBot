@@ -108,6 +108,21 @@ async function lookup(guildId,query) {
   return ranked(query,tracks).map(track=>track.source==='audius'?{...track}:track);
 }
 
+// Automatically substitute only the same artist AND the complete recording
+// title. Covers, mixes, similarly named artists and loose matches need a pick.
+async function recording(guildId, userId, metadata) {
+  const title = normalize((metadata?.title || '').replace(/[\[(](?:official\s+)?(?:(?:music|lyric|lyrics)\s+)?(?:video|audio|lyrics|visualizer|klip)[\])]/giu, ' '));
+  const artist = normalize((metadata?.artist || '').replace(/\s*-\s*Topic$/i, ''));
+  const name = title.startsWith(artist+' ') ? title.slice(artist.length+1) : title;
+  if (!artist || name.length < 2 || !title || isLink(metadata.title) || isLink(metadata.artist) ||
+      /@|(?:\d[ ().+-]*){10,}/.test(metadata.artist+metadata.title) ||
+      require('./ai').looksSensitive(metadata.artist+' '+metadata.title)) return null;
+  if (!searches.consume(guildId+':'+userId).allowed || !guildSearches.consume(guildId).allowed) return null;
+  const tracks = await lookup(guildId, artist+' '+name);
+  return tracks.find(track => track.source==='audius' && normalize(track.artist || '')===artist &&
+    [name,artist+' '+name].includes(normalize(track.title))) || null;
+}
+
 async function find(guildId, userId, input, plainMessage = false) {
   const text = typeof input === 'string' ? input.replace(/\s+/gu, ' ').trim() : '';
   if (text.length < 2 || text.length > 200 || isLink(text)) {
@@ -168,4 +183,4 @@ function claim(id, guildId, userId) {
   return entry;
 }
 
-module.exports = { find, offer, claim, isLink, explicitRequest };
+module.exports = { recording, find, offer, claim, isLink, explicitRequest };

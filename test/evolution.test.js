@@ -307,6 +307,7 @@ test('Bilingual web in Chromium uses OAuth, CSRF, live previews and user-scoped 
     assert.equal(await page.locator('.mast .brand').count(),1);
     assert.equal(await page.locator('footer.shell #motion').count(),1);
     assert.equal(await page.locator('main h1').count(),1,path);
+    assert.equal(await page.locator('main .hero .art img').count(),1,path);
     for(const width of [1280,820,390])await size(width,name);
   }
   await surface('/commands?lang=hu','[data-command-search]','commands');
@@ -361,6 +362,17 @@ test('Bilingual web in Chromium uses OAuth, CSRF, live previews and user-scoped 
   assert.equal(await page.locator('[data-server]:visible').getAttribute('data-server'),south);
   assert.equal((await db.query('SELECT count(*)::int AS n FROM nexa6_server_preferences WHERE user_id=$1',[operator])).rows[0].n,0);
   await surface('/profile?lang=hu','.profile-hero','profile');
+  await surface('/owner?lang=hu','.n6-welcome','owner');
+  assert.equal(await page.textContent('main h1 em'),'Test account');
+  assert.equal(await page.locator('.n6-figures strong').count(),4);
+  assert.equal(await page.getAttribute('.n6-tabs [aria-current]','href'),'/owner?view=overview');
+  await size(1440,'owner');
+  assert.equal(await page.isVisible('#workspace-navigation'),false);
+  assert.equal(await page.locator('main').evaluate(el=>el.offsetWidth),1160);
+  await page.click('[data-open-tools]');
+  await page.waitForSelector('#workspace-navigation.open');
+  await page.keyboard.press('Escape');
+  assert.ok(await page.evaluate(()=>document.activeElement.matches('[data-open-tools]')));
   await surface('/owner?view=access&lang=hu','.nx-access','access');
   assert.equal(new URL(await page.getAttribute('.header-end [lang=en]','href'),base).searchParams.get('return'),'/owner?view=access');
   await page.click('[data-sidebar-toggle]');
@@ -396,6 +408,35 @@ test('Bilingual web in Chromium uses OAuth, CSRF, live previews and user-scoped 
   assert.equal(await page.locator('html').getAttribute('lang'),'hu');
   assert.match(await page.textContent('[data-music-toggle]'),/Szünet/);
   assert.equal(await page.locator('[data-music-toggle] svg').count(),1);
+  await page.click('[data-music-expand]');
+  await page.waitForSelector('dialog[open] [data-music-playing]');
+  for(const width of [320,390,1280]){
+    await size(width,'stage');
+    assert.ok(await page.locator('[data-music-stage]').evaluate(el=>el.scrollWidth<=el.clientWidth));
+  }
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('[data-music-root] > [data-music-playing]');
+  assert.equal(await page.locator('[data-music-playing]').count(),1);
+  await page.fill('[data-music-input]','https://youtu.be/u01aEH4QhbM');
+  assert.ok(await page.locator('button[value=search]').isHidden());
+  await page.fill('[data-music-input]','track');
+  assert.ok(await page.locator('button[value=search]').isVisible());
+  // The HTTP request and the media gate are real. No Discord voice session in CI.
+  const media=require('../src/music-sources');
+  const sent=[];
+  const play=t.mock.method(require('../src/music-player'),'act',async (guild,user,action,input)=>{
+    sent.push([guild.id,user,action,media.localAudio(input.audio).title,input.audio.bytes.length]);
+  });
+  const sample=Buffer.alloc(64);
+  sample.write('ID3');
+  await page.locator('[data-music-file]').setInputFiles({name:'Saját hang.mp3',mimeType:'audio/mpeg',buffer:sample});
+  const uploadResponse=page.waitForResponse(r=>r.url().endsWith('/music/upload'));
+  await page.locator('[data-music-form]:has([data-music-file]) button[type=submit]').click();
+  const uploadResult=await uploadResponse;
+  assert.equal(uploadResult.status(),200);
+  assert.deepEqual(sent,[[north,owner,'play','Saját hang',64]]);
+  await page.waitForSelector('[data-music-feedback][data-kind=success]');
+  play.mock.restore();
   await surface('/dashboard/guild/'+north+'/next/permissions?lang=hu','.n5-tabs','permissions');
   assert.ok(await page.locator('.n5-tabs a').evaluateAll(tabs=>tabs.every(a=>a.offsetHeight<80)));
   await page.goto(base+'/owner/themes');
