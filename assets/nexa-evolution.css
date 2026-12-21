@@ -1,5 +1,5 @@
 *{box-sizing:border-box}
-:root{color-scheme:dark;--ink:#091526;--mint:#50e8d1;--text:#f2f7fc;--muted:#aabed0;--line:#c2d8e52b;--panel:#a6cfff09;--sans:Inter,"Segoe UI",Arial,sans-serif}
+:root{color-scheme:dark;--ink:#030b21;--mint:#53caff;--text:#f2f7fc;--muted:#aabed0;--line:#c2d8e52b;--panel:#a6cfff09;--sans:Inter,"Segoe UI",Arial,sans-serif}
 html{scroll-padding-top:18px}
 body{margin:0;background:var(--ink);color:var(--text);font:16px/1.55 var(--sans);min-height:100svh;display:flex;flex-direction:column}
 ::selection{background:var(--mint);color:#061521}
@@ -273,4 +273,43 @@ body[data-mode=auto] .effects[data-fx=sparks] i{animation-name:firework;animatio
 @media(max-width:399px){
   .n6-lead .button{padding:10px 9px;font-size:12px}
   .n6-lead .button.primary svg{display:none}
+}
+
+/* Shared profile palette. The same accent drives the public site, studio and console. */
+body.n6{
+  --beam:color-mix(in srgb,var(--mint) 42%,#0927be);
+  --line:color-mix(in srgb,var(--mint) 18%,#accbff10);
+  --text:#f4f8ff;--muted:#acbfde;
+  background-image:radial-gradient(ellipse 66% 550px at 89% -120px,color-mix(in srgb,var(--beam) 29%,transparent),transparent),
+    radial-gradient(ellipse 45% 630px at 0% 50%,color-mix(in srgb,var(--beam) 9%,transparent),transparent);
+  background-attachment:fixed;
+}
+.n6 .mast{position:relative}
+.n6 .mast:after{content:"";position:absolute;inset:auto 0 -1px 0;height:1px;
+  background:linear-gradient(90deg,transparent 2%,var(--mint) 21%,var(--beam) 40%,transparent 84%);box-shadow:0 0 16px var(--beam)}
+.n6 .brand{font-weight:900;letter-spacing:.13em;font-size:22px;gap:12px}
+.n6 .brand svg,.symbol svg{filter:drop-shadow(0 0 9px color-mix(in srgb,var(--beam) 62%,transparent))}
+.n6 .mast a[aria-current]{color:var(--mint)}
+.n6 .art{margin:0;width:100%;isolation:isolate;overflow:clip;
+  background:radial-gradient(ellipse 48% 54% at center,color-mix(in srgb,var(--beam) 44%,transparent),transparent);
+  mask-image:radial-gradient(ellipse 51% 56%,#000 85%,transparent)}
+.n6 .art img:not(.custom-art){filter:drop-shadow(0 6px 16px #01103090);mix-blend-mode:normal;mask-image:none;
+  object-fit:contain;aspect-ratio:3/2;padding:11% 22%;position:relative;z-index:1}
+.n6 .art:before,.n6 .art:after{content:"";position:absolute;left:-18%;top:30%;width:134%;height:44%;border-radius:50%;
+  border-bottom:2px solid var(--mint);box-shadow:0 3px 4px var(--beam),0 6px 12px var(--beam);transform:rotate(-17deg)}
+.n6 .art:after{top:26%;transform:rotate(-22deg);opacity:.5;border-width:1px}
+.n6 .art:has(.custom-art):before,.n6 .art:has(.custom-art):after{display:none}
+.n6 .shine{z-index:2}
+.n6 .art .year-clock{z-index:3}
+.n6 .primary{background:linear-gradient(120deg,color-mix(in srgb,var(--mint) 57%,white),var(--mint));box-shadow:0 4px 24px color-mix(in srgb,var(--beam) 23%,transparent)}
+.n6 .primary:hover{filter:brightness(1.09)}
+.n6 .servers li:not([hidden]){padding-inline:14px;border:1px solid var(--line);border-radius:14px;margin:10px 0;background:var(--panel)}
+.n6 .servers li:has(a:is(:hover,:focus-visible)){border-color:var(--mint)}
+.n6 .servers li>[data-star]{flex-shrink:0}
+.n6 .servers a{padding:16px 0}
+#preview[data-view=desktop] .symbol svg{width:80px;height:80px}
+@media(max-width:730px){.n6 .servers li:not([hidden]){padding-inline:8px}.n6 .brand{gap:7px;font-size:18px}}
+@media(max-width:760px){
+  .n6 .n6-lead .art{width:min(100%,92px);margin:-18px 0 0 auto}
+  .n6 .n6-welcome .art{width:min(110%,128px);margin:-6px 0 0 auto}
 }

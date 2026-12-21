@@ -31,7 +31,7 @@ const paths={
   play:'M6 3l15 9-15 9Z'
 };
 const icon=id=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[id]}"/></svg>`;
-const mark=`<svg viewBox="0 0 36 36" aria-hidden="true"><path fill="currentColor" d="M3 32V4h7l16 17V4h7v28h-7L10 15v17Z"/><path fill="#fff" opacity=".8" d="M3 4h7l16 17 7 11h-7L10 15Z"/></svg>`;
+const mark=`<svg viewBox="0 0 360 316" aria-hidden="true"><image href="/assets/nexa-prism.svg" width="360" height="316"/></svg>`;
 function stats(client) {
   const online=client.isReady?.()===true,settings=config.getOwnerSettings();
   const guilds=[...client.guilds.cache.values()].filter(g=>!guildHiddenFromUser(settings,g.id,null,g.ownerId));
@@ -155,8 +155,10 @@ function settingSearch(lang){
   const t=translate(lang),label=t('Find a setting','Beállítás keresése');
   return `<div class="n6-lookup n6-setting-search" hidden>
     <label class="search">${icon('search')}<input type="search" id="find-setting" autocomplete="off"
-      placeholder="${label}" aria-label="${label}"></label>
-    <output for="find-setting" data-setting-count aria-live="polite"></output></div>`;
+      placeholder="${t('Search settings, e.g. voice XP','Keresés a beállításokban, pl. hang XP')}" aria-label="${label}"
+      role="combobox" aria-controls="setting-results" aria-expanded="false" aria-autocomplete="list"></label>
+    <output for="find-setting" data-setting-count aria-live="polite"></output>
+    <div id="setting-results" role="listbox" aria-label="${label}" hidden></div></div>`;
 }
 function surface({title,content,session,lang,path,activePage,tools,guildName,ownerView,isGuildSettingsPage,parts,partner,brandLogo,productName,branding}){
   const t=translate(lang),name=ownerView?'Owner Center':guildName||t('Workspace','Munkaterület');
@@ -184,8 +186,8 @@ function surface({title,content,session,lang,path,activePage,tools,guildName,own
   const after=`${illustration}<dialog id="n5-palette" aria-label="${search}"><div class="n5-tools"><h2>${search}</h2>
     <button type="button" aria-label="${t('Close','Bezárás')}" data-n5-search-close>×</button></div>
     <input type="search" aria-label="${search}"><div class="n5-search-results" data-search-results></div></dialog>
-    <script src="/assets/nexa-dashboard.js?v=n6-workspace3" defer></script>
-    <script src="/assets/nexa-next.js?v=n6-workspace3" defer></script>`;
+    <script src="/assets/nexa-dashboard.js?v=n6-workspace4" defer></script>
+    <script src="/assets/nexa-next.js?v=n6-workspace4" defer></script>`;
   const simple=['commands','guide','terms','privacy','platform'].includes(activePage);
   const moduleCSS=simple?'':`@scope (.n6-content) {
     ${parts.base}
@@ -198,7 +200,7 @@ function surface({title,content,session,lang,path,activePage,tools,guildName,own
   return page(lang,path,session,title,body,{sidebar:!!sidebar,after,partner,css:workspaceStyles+moduleCSS});
 }
 function page(lang,path,session,title,body,surface=null) {
-  const t=translate(lang), other=lang==='hu'?'en':'hu', active=theme.current()||theme.presets[0];
+  const t=translate(lang), other=lang==='hu'?'en':'hu', active=theme.webTheme();
   const home=!surface && path==='/',picker=!surface && path==='/dashboard',login=!surface && path==='/login';
   const owner=session && config.isOwnerUser(session.user.id);
   const dashboard=session?'/dashboard':'/login';
@@ -210,8 +212,8 @@ function page(lang,path,session,title,body,surface=null) {
     aria-label="${t('Profile','Profil')}">${icon('person')}</a>`:'';
   return `<!doctype html><html lang="${lang}" style="--ink:${esc(active.background)};--mint:${esc(active.accent)}"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="${esc(active.background)}"><title>${esc(title)} · NEXA</title>
-<style>${styles}${surface?.css||''}</style><script src="/assets/nexa-evolution.js?v=site3" defer></script></head>
+<link rel="icon" href="/assets/nexa-prism.svg" type="image/svg+xml"><meta name="theme-color" content="${esc(active.background)}"><title>${esc(title)} · NEXA</title>
+<style>${styles}${surface?.css||''}</style><script src="/assets/nexa-evolution.js?v=site4" defer></script></head>
 <body class="n6${surface?' n6-site':''}${surface?.sidebar?' n6-console':''}" data-mode="off"${session?` data-session-user="${esc(session.user.id)}"`:''}>
 <a href="#main" class="skip">${t('Skip to content','Ugrás a tartalomra')}</a>
 <div class="progress"></div><header class="shell mast"><div class="flex">${menu}<a class="brand" href="/">${mark}NEXA</a></div>
@@ -220,7 +222,7 @@ ${owner?`<a href="/owner"${path==='/owner'||path.startsWith('/owner?')||(path.st
 ${owner && themeActions(session.user.id).length?`<a href="/owner/themes"${current('/owner/themes')}>Theme Center</a>`:''}
 <a href="/commands"${current('/commands')}>${t('Commands','Parancsok')}</a>
 ${!home?`<a href="/tudaskozpont"${current('/tudaskozpont')}>${t('Guides','Tudásközpont')}</a>`:''}
-<a href="${esc(require('./support-hub').invite())}">Support ${icon('external')}</a></nav>
+${session?`<a href="/support"${current('/support')}>Support</a>`:`<a href="${esc(require('./support-hub').invite())}">Support ${icon('external')}</a>`}</nav>
 <div class="flex header-end">
 ${surface && session?`<button class="n6-find" data-n5-search-open aria-label="${t('Search','Keresés')}" title="Ctrl + K">${icon('search')}</button>`:''}
 ${session && !picker?account:''}
@@ -241,7 +243,7 @@ ${session?`<a href="/notifications">${t('Notifications','Értesítések')}</a><a
 </div></footer>${surface?.after||''}</body></html>`;
 }
 function logo() {
-  return `<div class="art" aria-hidden="true"><img src="/assets/nexa-start-mark.webp" alt="" width="1140" height="760"><div class="shine"></div><div class="effects"></div></div>`;
+  return `<div class="art" aria-hidden="true"><img src="/assets/nexa-prism.svg" alt="" width="1140" height="760"><div class="shine"></div><div class="effects"></div></div>`;
 }
 async function home(client,session,lang,promoted) {
   const t=translate(lang), data=stats(client);
@@ -318,7 +320,7 @@ function editor(session) {
   const field=(id,label,type='text',extra='')=>`<label>${label}<input type="${type}" name="${id}" ${extra}></label>`;
   return page(lang,'/owner/themes',session,'Theme Center',`<section class="workspace" id="studio" data-csrf="${esc(session.csrf)}">
     ${lead('<a href="/owner">Owner Center</a> &nbsp; / &nbsp; NEXA','Theme <em>Center</em>',
-      `<div class="badge"><i class="dot"></i>${t('Active theme','Aktív téma')} · <b id="active"></b></div>`)}
+      `<div class="badge"><i class="dot"></i>Web · <b id="web-active"></b> / Discord · <b id="active"></b></div>`)}
     <div id="notice" role="status" aria-live="polite"></div>
     <div class="studio"><form id="edit" autocomplete="off"><fieldset id="ready" disabled>
     <div class="toolbar"><label class="grow">${t('Theme','Téma')}<select name="theme"></select></label>
@@ -344,12 +346,18 @@ function editor(session) {
       'Mintaelőnézet. Az aktiválás a NEXA színeit, a webes effekteket és a bot aktivitását módosítja. A szerverek nevei és rangjai megmaradnak.')}</p>
     </div></div>
     <form id="manage"><fieldset disabled id="controls">
+    ${publish?`<section class="block split" id="web-appearance"><div><h2>${t('Website','Webes megjelenés')}</h2>
+      <p>${t('Apply the saved design to every web page. Discord panels, trials and bot activity stay unchanged.',
+        'A mentett téma minden weboldalra érvényes. A Discord-paneleket, szerverpróbákat és a bot aktivitását ez a gomb nem módosítja.')}</p>
+      <small id="web-mode"></small></div><div class="flex wrap">
+      ${button('web','Apply to entire website','Alkalmazás a teljes weben','primary')}
+      ${button('follow','Follow global theme','Globális téma követése')}</div></section>`:''}
     ${test?`<section class="block split"><div><h2>${t('Server trial','Szerverpróba')}</h2><p>${t('Apply the saved colors only to NEXA cards and registered panels on this server.',
     'A mentett színek csak a kiválasztott szerver NEXA-kártyáin és regisztrált paneljein jelennek meg.')}</p></div><div>
     <label>${t('Test server','Tesztszerver')}<select name="guild"></select></label><div class="flex wrap">${button('test','Apply trial','Próba indítása')}${button('untest','End trial','Próba befejezése')}</div></div></section>`:''}
     ${publish?`<section class="block split"><div><h2>${t('Global theme','Globális téma')}</h2>
-      <p>${t('Scheduled themes replace the base temporarily. A manual override stays on until you resume the calendar.',
-        'Az időzített témák átmenetileg felváltják az alaptémát. A kézi felülbírálás a naptár folytatásáig érvényes.')}</p>
+      <p>${t('Setting a global base or override reconnects the website to the global theme. Scheduled themes replace the base temporarily. A manual override stays on until you resume the calendar.',
+        'Az alaptéma beállítása és a kézi felülbírálás újra összekapcsolja a webet a globális témával. Az időzített témák átmenetileg felváltják az alaptémát. A kézi felülbírálás a naptár folytatásáig érvényes.')}</p>
       <small id="base"></small></div><div class="flex wrap">
       ${button('publish','Set global base','Globális alaptéma beállítása','primary')}
       ${button('manual','Override calendar','Naptár felülbírálása')+button('resume','Resume calendar','Naptár folytatása')}</div></section>
@@ -378,7 +386,7 @@ async function route(client,request,response,url,session,h) {
   const actor=session?.user.id;
   try {
     if (path==='/evolution/public' && request.method==='GET') {
-      h.sendJson(response,200,{stats:stats(client),theme:theme.current()});
+      h.sendJson(response,200,{stats:stats(client),theme:theme.webTheme()});
       return true;
     }
     if (!actor) throw {status:401,reason:'session'};

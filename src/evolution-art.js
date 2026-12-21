@@ -62,7 +62,7 @@ async function serve(request,response,url,session,h) {
     h.sendJson(response,201,{id});return true;
   }
   if(download && request.method==='GET'){
-    const id=download[1],active=require('./evolution-theme').current()?.artwork||{};
+    const id=download[1],active=require('./evolution-theme').webTheme()?.artwork||{};
     const publicFile=['logo','background','font'].some(slot=>active[slot]===id);
     if(!publicFile && !themeActions(actor).length)invalid('missing',404);
     const asset=(await query('SELECT slot,pixels FROM nexa6_assets WHERE id::text=$1',[id])).rows[0];

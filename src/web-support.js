@@ -2,7 +2,8 @@ const { isTicketStaff,withTicketLease }=require('./ticket-operations');
 const crypto = require('node:crypto');
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelType, MessageFlags, ModalBuilder, TextInputBuilder, TextInputStyle, PermissionFlagsBits } = require('discord.js');
 const { SUPPORT_GUILD_ID } = require('./constants');
-const { dbQuery, isBotOwner, getGuildConfig } = require('./config');
+const config=require('./config');
+const { isBotOwner, getGuildConfig }=config;
 const { recordAudit, recordError } = require('./telemetry');
 const { safeChannelName, baseEmbed } = require('./utils');
 const { ticketOptions,priorityValue } = require('./workflow-options');
@@ -13,7 +14,7 @@ const SUPPORT_PRIORITIES = new Set(['low', 'normal', 'high', 'urgent']);
 const SUPPORT_STATUSES = new Set(['open', 'pending', 'closed']);
 const SUPPORT_SLA_HOURS = Object.freeze({ urgent: 1, high: 4, normal: 24, low: 48 });
 async function query(sql, values = []) {
-  const result = await dbQuery(sql, values);
+  const result = await config.dbQuery(sql, values);
   if (!result) throw new Error('A ticketadatbázis nem érhető el. Próbáld újra később.');
   return result;
 }
@@ -50,13 +51,34 @@ function normalizePriority(value) {
   return SUPPORT_PRIORITIES.has(value) ? value : 'normal';
 }
 
-async function listWebTickets(userId) {
-  const result = await query(
-    "SELECT * FROM nexabot_web_support_tickets WHERE user_id = $1 AND status NOT IN('deleted','deleting') ORDER BY updated_at DESC LIMIT 50",
-    [userId]
-  );
-  return result?.rows || [];
+// Bind the viewer before applying filters. The result contains no conversations or notes.
+async function ticketInbox(userId, params, owner = false, guildId = null) {
+  const values = [];
+  const bind = value => { values.push(value); return '$' + values.length; };
+  const staff = !guildId && owner && isBotOwner(userId);
+  const where = guildId ? ['guild_id='+bind(guildId), 'owner_id='+bind(userId)] :
+    staff ? ["status<>'deleted'"] : ['user_id='+bind(userId), "status NOT IN('deleted','deleting')"];
+  const status = SUPPORT_STATUSES.has(params.get('status')) ? params.get('status') : '';
+  const priority = !guildId && SUPPORT_PRIORITIES.has(params.get('priority')) ? params.get('priority') : '';
+  const search = (params.get('q')||'').trim().slice(0,100);
+  if (priority) where.push('priority='+bind(priority));
+  const fields = ['id::text','subject',...(staff?['username','user_id','assigned_name']:[])];
+  where.push(...require('./platform-tickets').searchTerms(search,fields,bind));
+  const page = Math.max(1,Math.min(100000,parseInt(params.get('page'),10)||1));
+  const table = guildId ? 'nexabot_tickets' : 'nexabot_web_support_tickets';
+  const base = `FROM ${table} WHERE ${where.join(' AND ')}`;
+  const totals = await query(`SELECT status, count(*)::int AS total ${base} GROUP BY status`,[...values]);
+  const counts = Object.fromEntries(totals.rows.map(r=>[r.status,Number(r.total)]));
+  const total = totals.rows.reduce((sum,r)=>sum+Number(r.total),0);
+  const pages = Math.max(1,Math.ceil((status?counts[status]||0:total)/25));
+  const current = Math.min(page,pages);
+  const sort = staff ? "CASE priority WHEN 'urgent' THEN 1 WHEN 'high' THEN 2 WHEN 'normal' THEN 3 ELSE 4 END," : '';
+  const columns = guildId ? 'created_at AS updated_at' : 'updated_at,category,priority,username,assigned_name';
+  const rows = await query(`SELECT id,subject,status,${columns} ${base} ${status?'AND status='+bind(status):''}
+    ORDER BY ${sort} ${guildId?'created_at':'updated_at'} DESC,id DESC LIMIT 25 OFFSET ${bind((current-1)*25)}`,values);
+  return {rows:rows.rows,counts,total,status,priority,search,page:current,pages};
 }
+
 
 async function getWebTicket(ticketId, userId, owner = false, before = null) {
   if(before!=null&&!/^\d{1,20}$/.test(String(before)))throw new Error('Érvénytelen üzenetlapozás.');
@@ -71,16 +93,6 @@ async function getWebTicket(ticketId, userId, owner = false, before = null) {
     [ticketId,before]
   );
   return { ticket: { ...ticket, metrics: ticketMetrics(ticket) }, historyPage:before!=null, messages: messages?.rows || [], previous: messages.rows.length===500?String(messages.rows[0].id):null };
-}
-
-async function listAllWebTickets({ status = '', priority = '', search = '' } = {}) {
-  const values = [];
-  const where = ["status<>'deleted'"];
-  if (SUPPORT_STATUSES.has(status)) { values.push(status); where.push(`status=$${values.length}`); }
-  if (SUPPORT_PRIORITIES.has(priority)) { values.push(priority); where.push(`priority=$${values.length}`); }
-  if (search) { values.push(`%${String(search).slice(0, 100)}%`); where.push(`(subject ILIKE $${values.length} OR username ILIKE $${values.length} OR CAST(id AS TEXT) ILIKE $${values.length})`); }
-  const result = await query(`SELECT * FROM nexabot_web_support_tickets${where.length ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY CASE priority WHEN 'urgent' THEN 1 WHEN 'high' THEN 2 WHEN 'normal' THEN 3 ELSE 4 END, updated_at DESC LIMIT 250`, values);
-  return result?.rows || [];
 }
 
 async function ensureSupportDestination(guild) {
@@ -404,6 +416,6 @@ async function captureDiscordSupportReply(message) {
   await query(`INSERT INTO nexabot_web_notifications(user_id,type,title,body,link) VALUES($1,'support',$2,$3,$4)`,[match[2],`NEXA Support #${match[1]}`,content.slice(0,300),`/support/${match[1]}`]);
 }
 
-module.exports = { requestWebHuman, replyEmbed, postSupportControls, ticketMetrics, repairWebTicket, requireOperator, listWebTickets, listAllWebTickets, getWebTicket, createWebTicket, addWebReply, manageWebTicket, handleDiscordSupportInteraction, supportControls, addInternalNote, rateWebTicket, listNotifications, markNotificationsRead, captureDiscordSupportReply, normalizePriority };
+module.exports = { requestWebHuman, replyEmbed, postSupportControls, ticketMetrics, repairWebTicket, requireOperator, ticketInbox, getWebTicket, createWebTicket, addWebReply, manageWebTicket, handleDiscordSupportInteraction, supportControls, addInternalNote, rateWebTicket, listNotifications, markNotificationsRead, captureDiscordSupportReply, normalizePriority };
 
 module.exports.deleteWebTicket=deleteWebTicket;

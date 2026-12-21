@@ -6,7 +6,7 @@ const {themeAccess,themeActions,ownerCanSeeGuild}=require('./access-policy');
 
 const enabled=()=>process.env.NEXA_EVOLUTION_ENABLED==='1';
 const presets=[
-  ['original','Original','#50e8d1','#091526','lines'],
+  ['original','NEXA Blue','#53caff','#030b21','lines'],
   ['christmas','Christmas','#8ff0b2','#092822','snow'],
   ['halloween','Halloween','#ffac54','#20162c','mist'],
   ['newyear','New Year','#f8d887','#16192e','sparks'],
@@ -108,6 +108,12 @@ function resolve(settings,at=Date.now(),guildId=null) {
 function current(guildId=null) {
   return enabled()?resolve(cached.settings,Date.now(),guildId):null;
 }
+// Old installations can have a Discord override. Give the web its own default
+// without writing to that override, panel jobs, guild trials or the calendar.
+function webTheme(settings=cached.settings) {
+  if(settings.web===null)return resolve(settings)||presets[0];
+  return settings.web||presets[0];
+}
 function remember(row) {
   const state={revision:row.revision,settings:{...empty(),...row.settings}};
   if (state.revision>=cached.revision) cached=state;
@@ -149,10 +155,10 @@ async function read(client,actor) {
       ORDER BY revision DESC LIMIT 10`)).rows;
   }
   return {revision,rights,guilds,jobs,failures,history,active:resolve(settings),manual:!!settings.manual,
-    calendar:settings.calendar,base:settings.base,styles:presets.map(p=>settings.drafts[p.key]||p),presets,effects};
+    web:webTheme(settings),followsGlobal:settings.web===null,calendar:settings.calendar,base:settings.base,styles:presets.map(p=>settings.drafts[p.key]||p),presets,effects};
 }
 const rightsByAction={
-  save:'edit',copy:'edit',reset:'edit',test:'test',untest:'test',publish:'publish',manual:'publish',
+  web:'publish',follow:'publish',save:'edit',copy:'edit',reset:'edit',test:'test',untest:'test',publish:'publish',manual:'publish',
   resume:'publish',schedule:'publish',remove:'publish',restore:'publish',rollback:'publish',retry:'publish'
 };
 async function change(client,actor,input) {
@@ -179,8 +185,10 @@ async function change(client,actor,input) {
       if (operation==='test') next.tests[input.guild]=snapshot;
       else delete next.tests[input.guild];
       break;
-    case 'publish': next.base=snapshot;next.manual=null;break;
-    case 'manual': next.manual=snapshot;break;
+    case 'web': next.web=snapshot;break;
+    case 'follow': next.web=null;break;
+    case 'publish': next.base=snapshot;next.manual=null;next.web=null;break;
+    case 'manual': next.manual=snapshot;next.web=null;break;
     case 'resume': next.manual=null;break;
     case 'schedule': next.calendar.push(schedule(input,snapshot,next.calendar));break;
     case 'remove':
@@ -234,4 +242,4 @@ function start(client) {
   timer.unref();
   return timer;
 }
-module.exports={enabled,presets,effects,schedule,resolve,current,refresh,read,change,start};
+module.exports={webTheme,enabled,presets,effects,schedule,resolve,current,refresh,read,change,start};

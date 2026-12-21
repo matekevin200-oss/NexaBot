@@ -4,7 +4,7 @@ BEGIN
   IF EXISTS (SELECT 1 FROM nexa6_panel_jobs WHERE desired IS NOT NULL OR state <> 'done') THEN
     RAISE EXCEPTION 'Restore panel styles and wait for synchronization before rollback';
   END IF;
-  IF EXISTS (SELECT 1 FROM nexa6_theme WHERE settings->>'base' IS NOT NULL OR settings->>'manual' IS NOT NULL
+  IF EXISTS (SELECT 1 FROM nexa6_theme WHERE settings->>'web' IS NOT NULL OR settings->>'base' IS NOT NULL OR settings->>'manual' IS NOT NULL
     OR coalesce(settings->'tests','{}'::jsonb) <> '{}'::jsonb
     OR coalesce(settings->'calendar','[]'::jsonb) <> '[]'::jsonb) THEN
     RAISE EXCEPTION 'Clear live themes, trials and schedules before rollback';
