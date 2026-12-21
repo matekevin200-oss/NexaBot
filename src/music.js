@@ -2,7 +2,7 @@
 
 const {
   ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelType, EmbedBuilder,
-  InteractionContextType, LabelBuilder, MessageFlags, ModalBuilder, PermissionFlagsBits,
+  InteractionContextType, FileUploadBuilder, LabelBuilder, MessageFlags, ModalBuilder, PermissionFlagsBits,
   SlashCommandBuilder, StringSelectMenuBuilder, TextInputBuilder, TextInputStyle, escapeMarkdown
 } = require('discord.js');
 const { localeFor } = require('./i18n');
@@ -248,7 +248,8 @@ function musicPanel(guild, language = 'hu', state = {}) {
     button('shuffle', t('Keverés', 'Shuffle'), '🔀', ButtonStyle.Secondary, !queued),
     button('loop', t('Ismétlés', 'Loop'), '🔁', visible.some(room=>room.loop && room.loop!=='off') ? ButtonStyle.Primary : ButtonStyle.Secondary),
     button('queue', t('Várólista', 'Queue'), '📜'),
-    button('search', t('Zenekeresés', 'Search music'), '🔎', ButtonStyle.Success)
+    button('search', t('Cím vagy link', 'Title or link'), '🔎', ButtonStyle.Success),
+    button('upload', t('Hangfájl', 'Audio file'), '🎵')
   );
   const audio = new ActionRowBuilder().addComponents(
     button('volume_down','−10%', '🔉'),
@@ -262,8 +263,8 @@ function musicPanel(guild, language = 'hu', state = {}) {
       'Choose **Now playing** to see a private view of your voice channel.'))];
   embeds[0].addFields({
     name: t('Zenekeresés', 'Search music'),
-    value: t('Lépj be egy hangcsatornába, majd írd ide a címet vagy az előadót. A gombok a saját hangcsatornádat vezérlik.',
-      'Join voice, then type a title or artist here. The buttons control your own voice channel.')
+    value: t('Lépj be egy hangcsatornába, majd adj meg egy címet vagy YouTube-linket. A Hangfájl gombbal saját zenét is indíthatsz.',
+      'Join voice, then enter a title or YouTube link. Use Audio file to play your own music.')
   });
   return { embeds, components: [playback, preferences, audio], allowedMentions: { parse: [] } };
 }
@@ -559,10 +560,16 @@ async function linkAlternatives(interaction,error,language,t,channelId) {
   if (query) {
     const result=await searchReply(interaction.guild,interaction.user.id,query,language,{channelId}).catch(()=>null);
     if (result) return {...result, content:t(
-      'A linkhez nincs beállított hangforrás. Ezek hasonló Audius-találatok. Válaszd ki, melyiket indítsam.',
-      'This link has no configured audio. Pick a similar recording from Audius below.')};
+      'A link hangja nem érhető el. Ezek hasonló Audius-találatok. Válaszd ki, melyiket indítsam.',
+      'Audio from this link is unavailable. Pick a similar recording from Audius below.')};
   }
-  return replyPayload(errorMessage(error,t));
+  const response=replyPayload(errorMessage(error,t));
+  if (error.status===422 && error.metadata) {
+    response.components=[new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setStyle(ButtonStyle.Primary).setCustomId(PREFIX+'upload:'+language)
+        .setLabel(t('Hangfájl lejátszása','Play audio file')))];
+  }
+  return response;
 }
 
 async function handleMusicMessage(message) {
@@ -571,6 +578,20 @@ async function handleMusicMessage(message) {
   const panel = panelBindings.get(guild.id);
   if (!panel || panel.message.channelId !== message.channelId || /^nexabot-(?:ticket|web-support)\|/i.test(message.channel?.topic || '')) return;
   const text = message.content?.trim();
+  // Only an explicit video link in the bound music channel can start playback.
+  // Never send links or incidental chat to the title classifier.
+  const link = text?.match(/^(?:(?:play|tedd be|rakd be|játszd le)\s+)?<?(https:\/\/(?:(?:www\.|m\.|music\.)?youtube\.com|youtu\.be)\/[^\s<>]+)>?$/iu);
+  if (link && !message.reference?.messageId && link[1].length <= 1000) {
+    try {
+      await music.act(guild,author.id,'play',{input:link[1],channelId:member.voice.channelId});
+    } catch (error) {
+      const t=translate(panel.language);
+      const note=error.status===422 ? t('A link hangja nem érhető el. Próbáld a Hangfájl gombot.', 'Audio from this link is unavailable. Try Audio file.') :
+        t('Ezt a linket nem tudtam elindítani. A panelen privátban láthatod a részleteket.', 'Could not play this link. Use the panel to see details privately.');
+      await message.reply({content:note,allowedMentions:{parse:[],repliedUser:false}});
+    }
+    return true;
+  }
   if (!text || text.length < 2 || text.length > 200 || /^[!/.#?]/.test(text) || /[\r\n]|<@|@everyone|@here|https?:\/\//i.test(text)) return;
   const requested = explicitRequest(text);
   if (!requested && (message.reference?.messageId || isAcknowledgement(text))) return;
@@ -617,12 +638,19 @@ async function handleMusicCommand(interaction) {
   }
 }
 
+function uploadModal(language,t) {
+  return new ModalBuilder().setCustomId(PREFIX+'submit_file:'+language).setTitle(t('Hangfájl lejátszása','Play audio file'))
+    .addLabelComponents(new LabelBuilder().setLabel(t('Saját hangfájl · max. 25 MB','Your audio file · 25 MB max'))
+      .setDescription(t('A hangcsatornában mindenki hallja. Csak megosztható fájlt tölts fel.','Everyone in voice can hear it. Upload only files you may share.'))
+      .setFileUploadComponent(new FileUploadBuilder().setCustomId('track').setRequired(true).setMinValues(1).setMaxValues(1)));
+}
+
 function legacyModal(action, language, t) {
   return new ModalBuilder().setCustomId(`${PREFIX}${action === 'search' ? 'submit_search' : 'submit_url'}:${language}`)
     .setTitle(action === 'search' ? t('Zenekeresés', 'Find music') : t('Lejátszás linkről', 'Play from link'))
-    .addLabelComponents(new LabelBuilder().setLabel(action === 'search' ? t('Szám vagy előadó', 'Track or artist') : t('Forráshivatkozás', 'Source link'))
+    .addLabelComponents(new LabelBuilder().setLabel(action === 'search' ? t('Cím, előadó vagy YouTube-link', 'Title, artist or YouTube link') : t('Forráshivatkozás', 'Source link'))
       .setTextInputComponent(new TextInputBuilder().setCustomId('value').setStyle(TextInputStyle.Short)
-        .setMinLength(2).setMaxLength(action === 'search' ? 200 : 500).setRequired(true)));
+        .setMinLength(2).setMaxLength(1000).setRequired(true)));
 }
 
 async function checkPolicy(interaction, action) {
@@ -678,6 +706,10 @@ async function handleMusicComponent(interaction) {
     await interaction.reply({ ...replyPayload(t('A NEXA zenepanelje a /zene panel paranccsal helyezhető ki.', 'Use /music panel to publish a NEXA music panel.')), flags: EPHEMERAL });
     return true;
   }
+  if (interaction.isButton() && ['v2_upload','upload'].includes(name)) {
+    await interaction.showModal(uploadModal(language,t));
+    return true;
+  }
   if (interaction.isButton() && ['v2_search', 'search', 'url'].includes(name)) {
     await interaction.showModal(legacyModal(modern ? 'search' : name, language, t));
     return true;
@@ -693,15 +725,22 @@ async function handleMusicComponent(interaction) {
       output = actionReply('play', state, t);
     } else if (interaction.isStringSelectMenu() && name === 'channel') {
       output = await rememberLegacyVoice(interaction, t);
-    } else if (interaction.isModalSubmit() && name === 'submit_search') {
-      output = await searchReply(interaction.guild, interaction.user.id, interaction.fields.getTextInputValue('value'), language,
-        { channelId: selectedVoice(interaction) });
-    } else if (interaction.isModalSubmit() && name === 'submit_url') {
+    } else if (interaction.isModalSubmit() && name === 'submit_file') {
       await checkPolicy(interaction, 'play');
-      const state = await music.act(interaction.guild, interaction.user.id, 'play', {
-        input: interaction.fields.getTextInputValue('value').trim(), channelId: selectedVoice(interaction)
-      });
+      const file = interaction.fields.getUploadedFiles('track',true)?.first();
+      if (!file) throw userError(t,'Válassz hangfájlt.','Select an audio file.');
+      const state = await music.act(interaction.guild, interaction.user.id, 'play', {file, channelId:selectedVoice(interaction)});
       output = actionReply('play', state, t);
+    } else if (interaction.isModalSubmit() && ['submit_url','submit_search'].includes(name)) {
+      const input=interaction.fields.getTextInputValue('value').trim();
+      const channelId=selectedVoice(interaction);
+      if (name==='submit_search' && !/^<?https:\/\//i.test(input)) {
+        output = await searchReply(interaction.guild,interaction.user.id,input,language,{channelId});
+      } else {
+        await checkPolicy(interaction, 'play');
+        const state = await music.act(interaction.guild,interaction.user.id,'play',{input:input.replace(/^<(.+)>$/,'$1'),channelId});
+        output = actionReply('play',state,t);
+      }
     } else if (interaction.isButton()) {
       // Older bot-authored panels use the same permission and voice checks as slash commands.
       const action = modern ? name.slice(3) : name;

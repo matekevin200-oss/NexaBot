@@ -1,17 +1,27 @@
-# NEXA 6.0 Evolution · első fejlesztési szakasz
+# NEXA 6.0 Evolution · közös webes felület
 
-**Állapot** – Tesztelhető fejlesztői változat a `51a5a0f` alapverzióhoz. Alapból kikapcsolt webes és témakezelési funkciókkal. A kiadás és a globális témaváltás egymástól független. A termékterv 6.0-s elnevezése mellett a projekt belső csomagverziója egyelőre megmaradt.
+**Állapot** – A közös webes felület a `394c97a` kiadást bővíti. Az Evolution felületet a `NEXA_EVOLUTION_ENABLED=1` kapcsoló engedélyezi. A kiadás és a globális témaváltás egymástól független. A termékterv 6.0-s elnevezése mellett a projekt belső csomagverziója egyelőre megmaradt.
 
 ## Mi működik
 
 - **Közös hozzáférés.** A szerverválasztó, a webes kezelőoldalak és a platform megtekintési ellenőrzése ugyanazt a szerverlistát és rejtési szabályt használják a delegált kezelőknél. A főtulajdonos az `/owner?view=access` oldalon külön engedélyezheti a szerkesztést, a szerverpróbát és a globális közzétételt. A delegálás megszüntetése törli az illető témajogait is.
 - **Web.** Új kezdőlap, Discord-belépés, kereshető szerverválasztó, felhasználónkénti kedvencek és legutóbbi szerverek. Alapnyelv az angol, választható magyar. A szerver üzeneteinek nyelve külön beállítás. A vezérlőoldal navigációs útvonallal, mentetlen módosítások jelzésével és az azonosítható hibás mezők melletti magyarázattal bővült.
+- **Egységes megjelenés.** A szerverbeállítások, az Owner Center, a profil, a zene, a közösségi és a nyilvános oldalak a kezdőlap fejlécét, navigációját és témáját használják. A lejátszó a weben választott nyelvet követi. A Discordon beállított szervernyelv és a meglévő rangok változatlanok.
+- **Keresés.** A `Ctrl+K` vagy `⌘K` a kezelőoldalakon megnyitja az elérhető oldalak keresőjét. A szerverbeállításoknál a mezőfeliratokra is kereshetsz ékezet nélkül. Az Enter az első találathoz ugrik. Az alsó sávban a felfelé mutató nyíl visszavisz a keresőhöz. A `/commands` oldalon név vagy kategória alapján kereshetsz.
 - **Adatok.** A főoldal az elérhető nyilvános szerverek összesített tagságát mutatja. Ugyanaz a személy több szerveren is tag lehet. A válaszidőgrafikon a Discord átjáró méréseiből épül. A kipróbálható ticket mintaadatokkal működik. A statisztikai lekérések a teljes forgalmi keretbe számítanak bele, a mentési keret külön marad.
 - **Theme Center.** Az `/owner/themes` oldalon 11 téma, szín- és kontrasztellenőrzés, effektek, intenzitás, aktivitásszöveg, másolás a Custom témába és piszkozatok érhetők el. Van asztali és mobil webes minta, Discord-profil-, ticket- és streamkártya-előnézet. A mozgás kikapcsolható, az energiatakarékos mód a böngésző beállításait is követi.
 - **Feltöltés.** A logó, háttér, avatar és banner PNG lehet, a betűtípus WOFF2. Fájlonként legfeljebb 2 MiB engedélyezett. A képek oldalanként 2048, összesen 2 097 152 képpontig, váltottsorosság nélkül tölthetők fel. A kiszolgáló újrakódolja a PNG-ket. A feltöltés azonnal tárhelyet foglal, a témából leválasztott fájlok a visszaállításhoz megmaradnak. A tárhelykeret 64 MiB. Nyilvánosan csak az aktív webes logó, háttér és betűtípus kérhető le.
 - **Időzítés.** A mentett téma másolata kerül a naptárba, a szerverpróbába és az aktív változatba. A piszkozat további szerkesztése ezeket érintetlenül hagyja. A sorrend szerverpróba, kézi felülbírálás, időzített téma, alaptéma, majd a szerver saját színei. A próbát külön le kell állítani. A naptár legfeljebb 32 időszakot tartalmazhat egy közös IANA-időzónában. A kezdő perc beletartozik az időszakba, a záró perc már kívül esik rajta. Az éven átívelő ismétlést kezeli, ütközést és február 29-i éves határt elutasít. Óraátállításkor a helyi falióra szerinti perc számít. Az újévi visszaszámlálás a látogató helyi óráját használja.
 - **Discord.** A közös megjelenítőt használó kártyák színei és a globális botaktivitás követik a témát. A nyilvántartott ticket-, rang-, reakció-, JátékosVC-, szolgálati és TGF-panelek eredeti üzenetén csak a szín változik. A szinkron ellenőrzi a csatornát, a szerzőt és a panel típusát. Megőrzi a gombokat és a szöveget, tiltja az említéseket. Szolgálati és TGF-paneleknél a regisztráció a funkció bekapcsolásától, illetve a meglévő TGF-panel telepítési ellenőrzésekor történik. A régi, nyilvántartás nélküli üzenetekhez nincs üzenettörténet-keresés.
 - **Hibatűrés.** A web 12 másodpercenként frissít a látható lapokon, a bot 15 másodpercenként legfeljebb három panelt dolgoz fel sorban. Az aktivitás 30 másodpercenként frissül. Az adatbázis megőrzi a munkasort, a megszakadt foglalásokat és az eredeti színeket. A felület összesített állapotot és a kezelő által látható szerverek legfeljebb 20 legutóbbi hibáját mutatja. Az újrapróbálás kizárólag hibás tételeket vesz elő. Az egyidejű, elavult módosításokat a rendszer elutasítja.
+
+## Owner Center és NEXA Stage
+
+Az Owner Center áttekintése a kezdőlap fejlécét, illusztrációját, tipográfiáját és számsorát használja. Az adatok a kezelő számára látható szerverekből származnak. Az **Összes eszköz** vagy a menüikon nyitja a korábbi oldalsávot. A szerverbeállítások, a szerverválasztó, a Theme Center és a többi eszköz azonos szélességen, a közzétett webes témával jelenik meg.
+
+A zene működését a README ismerteti. A `youtubei.js` névtelenül, a videó azonosítójával kér csak közvetlen hangot. Nem futtat távoli lejátszókódot. Nem kell hozzá YouTube-fiók vagy új titok. A külső szolgáltató megtagadhatja a hozzáférést. A próba ilyenkor az elérhető előadó és cím alapján az Audiusra vált. A hasonló verziók kiválasztása a kérdezőé.
+
+A webes fájl a `POST /dashboard/guild/:id/music/upload` végpontra érkezik. A szerver tagságot, jogosultságot, CSRF-t, méretet, fájlformátumot és hangcsatornát ellenőriz. Egyszerre két webes feltöltés lehet folyamatban. A lejátszók összesen 36 MiB-ot használhatnak a lejátszott és sorban álló webes fájlokhoz. Ezek a hangok nem kerülnek lemezre, adatbázisba vagy az előzményekbe. A Discord saját feltöltéseinek megőrzését a Discord szabályozza. A webes feltöltések újraindításkor elvesznek.
 
 ## Jogosultságok és üzemeltetés
 
@@ -55,6 +65,10 @@ Az első engedélyezett induláskor a bot a meglévő adatbázis-kapcsolattal, k
 
 Ez a másolat a beállításokat védi, a teljes adatbázis időpont szerinti visszaállítását a fizetős Render Postgres szolgáltatás biztosítja. A külön teljes exportot igénylő környezetekhez alább szerepel a kézi útvonal. Ha már megtörtént a kézi migráció, az indulás csak ellenőrzi a sémát.
 
+## A web és a Music Center frissítése
+
+A `394c97a` verzióról frissítve nincs új környezeti változó vagy adatbázis-migráció. A Render a `main` ágról indítja a telepítést. Az indításkor a Node újraépíti az `index.js`-t. Ellenőrizd a `/health` választ, a `/commands` keresőt és bejelentkezve a szerverválasztót. Ha gond van a felülettel, a Renderen állítsd vissza a `394c97a` kiadást az adatbázis és az aktív téma módosítása nélkül. A lenti migráció az Evolution első telepítéséhez tartozik.
+
 ## Kézi migráció külön teljes mentéssel
 
 1. Először elkülönített PostgreSQL-adatbázist, külön Discord-botot és tesztszervert használj. A meglévő NEXA alapsémának már rendelkezésre kell állnia. A fejlesztői ágon futtasd az `npm ci`, `npm test` és `node --check index.js` parancsokat. Legalább Node 22 szükséges.
@@ -86,10 +100,12 @@ node scripts/evolution-db.cjs status
 
 ## Ellenőrzések
 
-- Az `npm test` 48 + 45 korábbi és 10 új tesztje sikeres. A JátékosVC-, PNG-banner- és csomagellenőrzés is átment. Az új tesztek külön futtathatók a `node --test test/evolution.test.js` paranccsal.
-- A `test/evolution.test.js` helyi HTTP-szervert, Chromiumot, PGlite-ot és a projekt Discord-panelépítőit használja. A Discord API, a belépés külső válaszai és az üzenetszerkesztések szimuláltak. Ellenőrzött nézetek 390 és 1280 képponton, magyar és angol felülettel, kikapcsolt és csökkentett mozgással.
+- Az `npm test` 109 tesztje sikeres. A JátékosVC-, PNG-banner- és csomagellenőrzés is átment. Az új tesztek külön futtathatók a `node --test test/evolution.test.js` paranccsal.
+- A `test/evolution.test.js` helyi HTTP-szervert, Chromiumot, PGlite-ot és a projekt Discord-panelépítőit használja. A Discord API, a belépés külső válaszai és az üzenetszerkesztések szimuláltak. Ellenőrzött nézetek 390, 820 és 1280 képponton, magyar és angol felülettel, kikapcsolt és csökkentett mozgással.
 - A tesztek ellenőrzik a jogosulatlan módosításokat, a CSRF-védelmet, a szerverhatárokat, a kedvencek elkülönítését, a privát feltöltéseket, a karácsonyi időzítés határait, az adatbázis újraolvasását, az ütközéseket, a zárolásokat, a gombok megőrzését és a visszaállítást.
 - Külön helyi PostgreSQL 17 próbán sikerült a mentés, a fel- és visszamigrálás, az ismételt futtatás és a mentés visszatöltése egy másik adatbázisba. A visszatöltött mintában egy korábbi tulajdonosi rekord és két témaverzió volt. A külön indítási próba ellenőrizte a párhuzamos telepítést, a beállításmentést és az üres panelsort is. Éles adatot a teszt nem használt.
+
+- A Music Center tesztjeiben a Chromium valódi HTTP-kéréssel próbálja ki a fájlküldést és a Színpad nézetet. A külső YouTube-válaszokat és a Discord hangkapcsolatot a teszt helyettesíti. A helyi hangpróba valódi WAV-mintát vezet át az FFmpeg és az Opus feldolgozásán.
 
 ## Még hiányzik
 

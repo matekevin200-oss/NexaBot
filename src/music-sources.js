@@ -2,6 +2,12 @@ const dns = require('node:dns/promises');
 const https = require('node:https');
 const { isIP } = require('node:net');
 
+const youtube = require('./music-youtube');
+const youtubeVideo = Symbol('youtubeVideo');
+const pendingMedia = new WeakMap();
+const uploadedMedia = new WeakMap();
+const localMedia = new WeakMap();
+const MAX_UPLOAD = 12 * 1024 * 1024;
 const permitHosts = Symbol('musicAllowedHosts');
 const audiusStream = Symbol('audiusStream');
 const AUDIUS_API = 'https://api.audius.co/v1/tracks/';
@@ -306,7 +312,48 @@ function fallbackTitle(url) {
   return cleanLabel(title.replace(AUDIO_EXTENSIONS, '').replace(/_/gu, ' ')) || url.hostname;
 }
 
-async function resolve(input, settings = {}) {
+function localAudio({ bytes, name }) {
+  // Permit self-contained audio formats. FFmpeg is still restricted to pipe I/O.
+  const signature = Buffer.isBuffer(bytes) ? bytes.toString('latin1',0,12) : '';
+  const audio = /^(ID3|OggS|fLaC|RIFF....WAVE|....ftyp|\x1a\x45\xdf\xa3|\xff[\xe0-\xff])/s.test(signature);
+  if (!audio || bytes.length < 32 || bytes.length > MAX_UPLOAD || !AUDIO_EXTENSIONS.test(name)) {
+    throw new MusicSourceError(415,'Choose a valid audio file up to 12 MB.','Válassz érvényes hangfájlt, legfeljebb 12 MB méretben.');
+  }
+  const track = { source:'local', title:cleanLabel(name.replace(AUDIO_EXTENSIONS,'')) || 'Audio',
+    artist:null, durationMs:null, artworkUrl:null };
+  localMedia.set(track,bytes);
+  return track;
+}
+function localSize(track) { return localMedia.get(track)?.length || 0; }
+
+function upload(file) {
+  const size = Number(file?.size);
+  const title = cleanLabel(file?.name);
+  const target = safeUrl(file?.url);
+  const match = target.pathname.match(/^\/(?:ephemeral-)?attachments\/\d{16,22}\/(\d{16,22})\/[^/]+$/);
+  if (target.hostname !== 'cdn.discordapp.com' || !match || match[1] !== file.id ||
+      !Number.isSafeInteger(size) || size <= 0 || size > 25 * 1024 * 1024 ||
+      !AUDIO_EXTENSIONS.test(title) || !AUDIO_EXTENSIONS.test(target.pathname) ||
+      (file.contentType && !validAudioType(file.contentType, target))) {
+    throw new MusicSourceError(400, 'Choose one Discord audio file up to 25 MB, such as MP3, WAV or OGG.',
+      'Egy legfeljebb 25 MB-os hangfájlt válassz, például MP3, WAV vagy OGG formátumban.');
+  }
+  const track = { source: 'upload', title: title.replace(AUDIO_EXTENSIONS, ''), artist: null, artworkUrl: null, durationMs: null };
+  uploadedMedia.set(track, target);
+  return track;
+}
+
+function missingAudio(label, metadata) {
+  const name = [metadata.title, metadata.artist].map(providerMessageLabel).filter(Boolean).join(' · ');
+  const suffix = name ? '\n' + name : '';
+  const error = new MusicSourceError(422,
+    label + ' did not provide playable audio. Try an audio file on the music panel or a server-approved audio link.' + suffix,
+    'A ' + label + ' nem adott lejátszható hangot. Próbálj hangfájlt a zenepanelen vagy a szerveren engedélyezett hanglinket.' + suffix);
+  error.metadata = metadata;
+  return error;
+}
+
+async function resolve(input, settings = {}, { playback = false } = {}) {
   const target = safeUrl(input);
   const reference = providerReference(target);
   const hosts = allowedDomains(settings);
@@ -315,17 +362,23 @@ async function resolve(input, settings = {}) {
   if (reference) {
     const label = reference.provider === 'youtube' ? 'YouTube' : 'Spotify';
     const mapping = settings.sourceLinks && Object.hasOwn(settings.sourceLinks, reference.canonical) ? settings.sourceLinks[reference.canonical] : undefined;
+    if (!mapping && playback && reference.provider === 'youtube') {
+      const media = await youtube.publicAudio(reference.id);
+      if (media) {
+        const track = {
+          source: 'youtube', title: cleanLabel(media.title) || 'YouTube · ' + reference.id,
+          artist: cleanLabel(media.artist) || null, artworkUrl: `https://i.ytimg.com/vi/${reference.id}/hqdefault.jpg`,
+          durationMs: Number.isFinite(media.durationMs) && media.durationMs > 0 ? media.durationMs : null,
+          [youtubeVideo]: reference.id
+        };
+        pendingMedia.set(track, { url: media.url, until: Date.now() + 60_000 });
+        return track;
+      }
+    }
     const details = await providerMetadata(reference).catch(() => null);
     metadata = { title: details?.title || label + ' · ' + reference.id, artist: details?.artist || null,
       artworkUrl: details?.artworkUrl || null, durationMs: details?.durationMs ?? null };
-    if (!mapping) {
-      const detailsText = [details?.title, details?.artist].map(providerMessageLabel).filter(Boolean).join(' · ');
-      const detailLine = detailsText ? '\n' + detailsText : '';
-      const error = new MusicSourceError(422, label + ': this link provides metadata only. Configure a licensed audio source for it on this server.' + detailLine,
-        label + ': ez a link metaadatot ad. A lejátszáshoz rendelj hozzá jogtisztán használható hangforrást a szerveren.' + detailLine);
-      error.metadata = metadata;
-      throw error;
-    }
+    if (!mapping) throw missingAudio(label, metadata);
     audio = safeUrl(mapping);
   }
   if (YOUTUBE_HOSTS.has(audio.hostname) || SPOTIFY_HOSTS.has(audio.hostname) || !hosts.has(audio.hostname)) throw forbiddenHost();
@@ -340,15 +393,41 @@ function validAudioType(header, url) {
 }
 
 async function open(track, settings) {
+  if (localMedia.has(track)) return require('node:stream').Readable.from([localMedia.get(track)]);
   const stream = track?.[audiusStream];
-  const target = stream ? new URL(stream.id + '/stream?app_name=NexaBot', AUDIUS_API) : safeUrl(track?.url);
-  const hosts = settings === undefined ? track?.[permitHosts] : allowedDomains(settings);
-  const approved = stream
-    ? url => audiusTarget(url, target, stream.cid)
-    : url => hosts?.has(url.hostname) && !YOUTUBE_HOSTS.has(url.hostname) && !SPOTIFY_HOSTS.has(url.hostname);
-  const { response, url } = await openResponse(target, approved, { Accept: 'audio/*, application/ogg, application/octet-stream' });
+  const video = track?.[youtubeVideo];
+  const attachment = uploadedMedia.get(track);
+  let target, approved;
+  if (video) {
+    const cached = pendingMedia.get(track);
+    pendingMedia.delete(track);
+    const media = cached?.until > Date.now() ? cached : await youtube.publicAudio(video);
+    if (!media) throw missingAudio('YouTube', track);
+    target = safeUrl(media.url);
+    approved = youtube.permitted;
+  } else if (attachment) {
+    target = attachment;
+    approved = url => url.href === attachment.href;
+  } else if (stream) {
+    target = new URL(stream.id + '/stream?app_name=NexaBot', AUDIUS_API);
+    approved = url => audiusTarget(url, target, stream.cid);
+  } else {
+    target = safeUrl(track?.url);
+    const hosts = settings === undefined ? track?.[permitHosts] : allowedDomains(settings);
+    approved = url => hosts?.has(url.hostname) && !YOUTUBE_HOSTS.has(url.hostname) && !SPOTIFY_HOSTS.has(url.hostname);
+  }
+  let response, url;
+  try {
+    ({response,url} = await openResponse(target, approved, { Accept: 'audio/*, application/ogg, application/octet-stream' }));
+  } catch (error) {
+    if (video) throw missingAudio('YouTube', track);
+    if (attachment) throw new MusicSourceError(422,'The Discord file expired or is unavailable. Send it again.',
+      'A Discord-fájl lejárt vagy nem érhető el. Töltsd fel újra.');
+    throw error;
+  }
   if (!validAudioType(response.headers['content-type'], url)) {
     response.destroy();
+    if (video) throw missingAudio('YouTube', track);
     throw new MusicSourceError(415, 'Use a direct, approved audio file or radio stream. HTML and playlists cannot be played.',
       'Közvetlen, engedélyezett hangfájlt vagy rádióstreamet adj meg. A weboldal és a lejátszási lista nem játszható le.');
   }
@@ -358,4 +437,4 @@ async function open(track, settings) {
   return response;
 }
 
-module.exports = { resolve, open, searchAudius, audiusArt, sanitizeSourceSettings, normalizeSettings, isPublicAddress, MusicSourceError };
+module.exports = { resolve, open, upload, localAudio, localSize, MAX_UPLOAD, searchAudius, audiusArt, sanitizeSourceSettings, normalizeSettings, isPublicAddress, MusicSourceError };

@@ -336,3 +336,26 @@ test('A transient catalog outage retries once, volume taps accumulate, private q
   await assert.rejects(player.act(guild,guest.id,'queue'),{status:403});
   assert.equal((await player.act(guild,owner.id,'nowplaying')).current.title,'Northern Lights');
 });
+
+test('Web audio uses the live room policy and queue without exposing data or retaining files in history',async t=>{
+  const {player,audio,connections}=fixture();
+  t.after(()=>player.shutdown());
+  const sources=require('../src/music-sources');
+  Object.assign(audio,{localAudio:sources.localAudio,localSize:sources.localSize});
+  const {guild,owner,room}=guildFixture();
+  const bytes=Buffer.alloc(1024);
+  const input={audio:{name:'First.wav',bytes},channelId:room.id};
+  await assert.rejects(player.act(guild,owner.id,'play',input),{status:415});
+  assert.equal(connections.length,0);
+  bytes.write('RIFF');bytes.write('WAVE',8);
+  const live=await player.act(guild,owner.id,'play',input);
+  assert.equal(live.current.source,'local');
+  assert.doesNotMatch(JSON.stringify(live),/Buffer|bytes|RIFF/);
+  const queued=await player.act(guild,owner.id,'play',{...input,audio:{name:'Second.wav',bytes}});
+  assert.equal(queued.queue[0].title,'Second');
+  const next=await player.act(guild,owner.id,'skip');
+  assert.equal(next.current.title,'Second');
+  assert.equal(next.historyLength,0);
+  const stopped=await player.act(guild,owner.id,'stop');
+  assert.equal(stopped.current,null);
+});

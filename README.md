@@ -47,7 +47,13 @@ Lépj be egy hangcsatornába. A `/play` parancsnál írd a szám címét vagy az
 
 A `/zene panel` vagy a `/musicpanel` paranccsal helyezd ki a panelt a zenekérések szövegcsatornájába. A hangcsatornában lévő tagok itt közvetlenül is beírhatják a címet, vagy használhatják a **Zenekeresés** gombot. A rövid zenekérések értelmezéséhez a bot a ticketek Gemini-beállításait használja (`GEMINI_API_KEY`, `NEXA_TICKET_GEMINI_MODEL`). A Gemini kiesésekor az eredeti szöveg alapján keres. A webes irányítópult **Zene** menüjében is kereshetsz és vezérelheted a kiválasztott csatornát.
 
-Az Audius nyilvánosan streamelhető zenéihez nincs szükség külön forrásbeállításra. A közvetlen HTTPS hangfájlok tartományát a **Zene** menüben vagy a `NEXA_MUSIC_ALLOWED_HOSTS` környezeti változóban engedélyezheted. A YouTube- és Spotify-linkekhez továbbra is a **Zene** menüben rendelhetsz jogtisztán használható hangforrást.
+A **Cím vagy link** gombbal előadót, számcímet vagy YouTube-linket adhatsz meg. A zenepanel csatornájában egy külön üzenetben küldött YouTube-videólink is lejátszást kér, ha hangcsatornában vagy. Más szövegcsatornákat ez nem érint. A NEXA a szerveren beállított hangforrást használja elsőként. Ennek hiányában a nyilvános videóhoz közvetlenül elérhető hangot próbálja indítani. Egyes videókhoz a YouTube nem ad lejátszható hangot a szerverről. Spotify-linknél a bot a beállított hangforrást és a szám adatait használja.
+
+Ha csak a cím és az előadó érhető el, a NEXA az Audiuson is keres. Azonos előadó és teljes cím esetén elindíthatja a találatot. Más verziók közül te választhatsz. A közvetlen HTTPS hangfájlok tartományát a **Zene** menüben vagy a `NEXA_MUSIC_ALLOWED_HOSTS` változóban lehet engedélyezni. A **Zene → Jogosultságok és hangforrások** részben egy YouTube- vagy Spotify-linkhez saját engedélyezett hangforrást is rendelhetsz.
+
+**Saját hangfájl** megosztásához használd a Discord-panel **Hangfájl** gombját (legfeljebb 25 MB, a Discord saját korlátján belül), vagy a webes **Zene** oldalon húzd a fájlt a feltöltőre, és kattints a **Fájl lejátszása** gombra (legfeljebb 12 MB). Ha már szól zene, a következő szám a várólistára kerül. Egy feltöltésből legfeljebb 30 perc szól. A fájl neve megjelenhet a panelen, és a hangot a csatornában mindenki hallja. Csak megosztható fájlt válassz.
+
+A webes **Színpad** gomb egész ablakos nézetben mutatja a borítót, az időt, a hangcsatornát és a következő számot. A hang a Discordon szól. Az Esc visszavisz a lejátszóhoz, a zene folytatódik.
 
 ### Két hangcsatorna egy szerveren
 

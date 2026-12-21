@@ -3,6 +3,7 @@ const {test,before,after}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const {once}=require('node:events');
+const {Collection}=require('discord.js');
 const {PGlite}=require('@electric-sql/pglite');
 const config=require('../src/config');
 const theme=require('../src/evolution-theme');
@@ -13,10 +14,12 @@ const core=require('../src/platform-core');
 const owner='111111111111111111',operator='222222222222222222',admin='333333333333333333';
 const north='400000000000000001',south='400000000000000002',bot='500000000000000000';
 const guilds=[north,south].map((id,i)=>({
-  id,ownerId:admin,available:true,memberCount:50,name:i?'South team':'Északi közösség',roles:{cache:new Map()},
-  members:{fetch:async({user})=>({id:user,user:{id:user},permissions:{has:()=>true}})},channels:{cache:new Map()}
+  id,ownerId:admin,available:true,memberCount:50,name:i?'South team':'Északi közösség',roles:{cache:new Collection()},
+  members:{cache:new Collection(),fetch:async({user})=>({id:user,user:{id:user},roles:{cache:new Collection()},permissions:{has:()=>true}})},channels:{cache:new Collection()}
 }));
-const client={user:{id:bot},isReady:()=>true,ws:{ping:44},guilds:{cache:new Map(guilds.map(g=>[g.id,g]))}};
+const client={user:{id:bot},isReady:()=>true,ws:{ping:44},guilds:{cache:new Collection(guilds.map(g=>[g.id,g]))},
+  users:{cache:new Collection(),fetch:async id=>({id,username:'Test account'})}};
+for(const guild of guilds)guild.client=client;
 const up=fs.readFileSync('migrations/006_evolution.up.sql','utf8');
 const down=fs.readFileSync('migrations/006_evolution.down.sql','utf8');
 const db=new PGlite(),oldQuery=config.dbQuery;
@@ -35,6 +38,7 @@ before(async()=>{
     CREATE TABLE nexabot_public_panels(guild_id text,channel_id text,message_id text,state text,updated_at timestamptz DEFAULT now());
     CREATE TABLE nexabot_role_panels(guild_id text,channel_id text,message_id text,panel_type text,created_at timestamptz DEFAULT now());
     CREATE TABLE nexabot_game_voice_settings(guild_id text,panel_channel_id text,panel_message_id text,updated_at timestamptz DEFAULT now());
+    CREATE TABLE nexabot_music_settings(guild_id text primary key,config jsonb);
     CREATE TABLE nexabot_ticket_open_locks(scope_key text primary key,lease_token text,expires_at timestamptz);
     ${up} ${up}`);
   config.dbQuery=async(sql,args)=>{
@@ -241,7 +245,7 @@ test('Bilingual web in Chromium uses OAuth, CSRF, live previews and user-scoped 
   t.mock.method(global,'fetch',async url=>{
     if(url==='https://discord.com/api/oauth2/token')return Response.json({access_token:'fixture'});
     if(url==='https://discord.com/api/v10/users/@me')return Response.json({id:login,username:'Test account'});
-    if(url==='https://discord.com/api/v10/users/@me/guilds')return Response.json([]);
+    if(url==='https://discord.com/api/v10/users/@me/guilds')return Response.json(login===owner?[{id:north,name:guilds[0].name,owner:true}]:[]);
     throw new Error('No external network in dashboard tests');
   });
   async function session(id){
@@ -296,6 +300,39 @@ test('Bilingual web in Chromium uses OAuth, CSRF, live previews and user-scoped 
   await page.selectOption('#motion','auto');
   await page.emulateMedia({reducedMotion:'reduce'});
   await page.waitForSelector('body[data-mode=eco]');
+  async function surface(path,selector,name){
+    const res=await page.goto(base+path);
+    assert.equal(res.status(),200,path);
+    await page.waitForSelector('body.n6-site[data-mode=eco] .n6-content '+selector);
+    assert.equal(await page.locator('.mast .brand').count(),1);
+    assert.equal(await page.locator('footer.shell #motion').count(),1);
+    assert.equal(await page.locator('main h1').count(),1,path);
+    assert.equal(await page.locator('main .hero .art img').count(),1,path);
+    for(const width of [1280,820,390])await size(width,name);
+  }
+  await surface('/commands?lang=hu','[data-command-search]','commands');
+  assert.equal(await page.locator('a[href="/owner"]').count(),0);
+  await page.fill('[data-command-search]','slowmode');
+  assert.equal(await page.locator('.nexa-command-group li:visible').count(),1);
+  assert.match(await page.textContent('[data-command-count]'),/^1 parancs$/);
+  await page.fill('[data-command-search]','zene keresés');
+  assert.equal(await page.textContent('.nexa-command-group li:visible'),'/zene kereses');
+  await page.fill('[data-command-search]','zzz-missing');
+  assert.equal(await page.isVisible('[data-no-commands]'),true);
+  await page.fill('[data-command-search]','');
+  assert.equal(await page.isVisible('[data-no-commands]'),false);
+  await surface('/tudaskozpont?lang=hu','.nexa-reference-index','guides');
+  assert.ok(await page.locator('.nexa-reference-topic dd').evaluateAll(nodes=>nodes.every(el=>el.textContent.trim() && el.textContent!=='undefined')));
+  const topic=page.locator('.nexa-reference-index a').nth(1);
+  const href=await topic.getAttribute('href');
+  await topic.click();
+  await page.waitForSelector(href);
+  await page.waitForSelector('.nexa-reference-index [aria-current=location]');
+  assert.equal(await topic.getAttribute('aria-current'),'location');
+  await surface('/platform?lang=en','.nexa-modules','platform');
+  assert.equal(await page.locator('html').getAttribute('lang'),'en');
+  await surface('/privacy?lang=hu','.n6-intro','privacy');
+  await surface('/terms?lang=hu','.n6-intro','terms');
   const cookie=await session(owner);
   await page.context().addCookies([{url:base,name:'nexabot_session',value:cookie.split('=')[1]}]);
   await page.goto(base+'/dashboard?lang=hu');
@@ -324,6 +361,84 @@ test('Bilingual web in Chromium uses OAuth, CSRF, live previews and user-scoped 
   await page.click('[data-sort=recent]');
   assert.equal(await page.locator('[data-server]:visible').getAttribute('data-server'),south);
   assert.equal((await db.query('SELECT count(*)::int AS n FROM nexa6_server_preferences WHERE user_id=$1',[operator])).rows[0].n,0);
+  await surface('/profile?lang=hu','.profile-hero','profile');
+  await surface('/owner?lang=hu','.n6-welcome','owner');
+  assert.equal(await page.textContent('main h1 em'),'Test account');
+  assert.equal(await page.locator('.n6-figures strong').count(),4);
+  assert.equal(await page.getAttribute('.n6-tabs [aria-current]','href'),'/owner?view=overview');
+  await size(1440,'owner');
+  assert.equal(await page.isVisible('#workspace-navigation'),false);
+  assert.equal(await page.locator('main').evaluate(el=>el.offsetWidth),1160);
+  await page.click('[data-open-tools]');
+  await page.waitForSelector('#workspace-navigation.open');
+  await page.keyboard.press('Escape');
+  assert.ok(await page.evaluate(()=>document.activeElement.matches('[data-open-tools]')));
+  await surface('/owner?view=access&lang=hu','.nx-access','access');
+  assert.equal(new URL(await page.getAttribute('.header-end [lang=en]','href'),base).searchParams.get('return'),'/owner?view=access');
+  await page.click('[data-sidebar-toggle]');
+  await page.waitForSelector('#workspace-navigation.open');
+  assert.equal(await page.getAttribute('[data-sidebar-toggle]','aria-expanded'),'true');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.isVisible('#workspace-navigation'),false);
+  assert.equal(await page.evaluate(()=>document.activeElement.matches('[data-sidebar-toggle]')),true);
+  await size(1280,'access');
+  await page.keyboard.press('Control+k');
+  await page.waitForSelector('#n5-palette[open] input');
+  await page.fill('#n5-palette input','ertesitesek');
+  assert.equal(await page.getAttribute('[data-search-results] a','href'),base+'/notifications');
+  await page.keyboard.press('Escape');
+  const guildPath=base+'/dashboard/guild/'+north;
+  await surface('/dashboard/guild/'+north+'/control?lang=hu','#find-setting','control');
+  assert.equal(await page.getAttribute('.evolution-path a','href'),'/dashboard');
+  const count=await page.locator('form[data-smart-settings] [name]').count();
+  await page.fill('#find-setting','szintek es jutalmak');
+  assert.equal(await page.locator('.guild-console-jump a:visible').count(),1);
+  await page.press('#find-setting','Enter');
+  await page.waitForURL(guildPath+'/control?lang=hu#community');
+  assert.equal(await page.getAttribute('.guild-console-jump [aria-current]','href'),'#community');
+  assert.equal(await page.locator('form[data-smart-settings] [name]').count(),count);
+  assert.equal(await page.isVisible('.draft-state.unsaved'),false);
+  await page.locator('#community [data-module] input').first().click();
+  await page.waitForSelector('.savebar .draft-state.unsaved');
+  assert.equal(await page.locator('.savebar [type=submit]').isEnabled(),true);
+  await page.click('.n6-back');
+  await page.fill('#find-setting','');
+  assert.ok(await page.locator('.guild-console-jump a:visible').count()>8);
+  await surface('/dashboard/guild/'+north+'/music?lang=hu','[data-music-root]','music');
+  assert.equal(await page.locator('html').getAttribute('lang'),'hu');
+  assert.match(await page.textContent('[data-music-toggle]'),/Szünet/);
+  assert.equal(await page.locator('[data-music-toggle] svg').count(),1);
+  await page.click('[data-music-expand]');
+  await page.waitForSelector('dialog[open] [data-music-playing]');
+  for(const width of [320,390,1280]){
+    await size(width,'stage');
+    assert.ok(await page.locator('[data-music-stage]').evaluate(el=>el.scrollWidth<=el.clientWidth));
+  }
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('[data-music-root] > [data-music-playing]');
+  assert.equal(await page.locator('[data-music-playing]').count(),1);
+  await page.fill('[data-music-input]','https://youtu.be/u01aEH4QhbM');
+  assert.ok(await page.locator('button[value=search]').isHidden());
+  await page.fill('[data-music-input]','track');
+  assert.ok(await page.locator('button[value=search]').isVisible());
+  // The HTTP request and the media gate are real. No Discord voice session in CI.
+  const media=require('../src/music-sources');
+  const sent=[];
+  const play=t.mock.method(require('../src/music-player'),'act',async (guild,user,action,input)=>{
+    sent.push([guild.id,user,action,media.localAudio(input.audio).title,input.audio.bytes.length]);
+  });
+  const sample=Buffer.alloc(64);
+  sample.write('ID3');
+  await page.locator('[data-music-file]').setInputFiles({name:'Saját hang.mp3',mimeType:'audio/mpeg',buffer:sample});
+  const uploadResponse=page.waitForResponse(r=>r.url().endsWith('/music/upload'));
+  await page.locator('[data-music-form]:has([data-music-file]) button[type=submit]').click();
+  const uploadResult=await uploadResponse;
+  assert.equal(uploadResult.status(),200);
+  assert.deepEqual(sent,[[north,owner,'play','Saját hang',64]]);
+  await page.waitForSelector('[data-music-feedback][data-kind=success]');
+  play.mock.restore();
+  await surface('/dashboard/guild/'+north+'/next/permissions?lang=hu','.n5-tabs','permissions');
+  assert.ok(await page.locator('.n5-tabs a').evaluateAll(tabs=>tabs.every(a=>a.offsetHeight<80)));
   await page.goto(base+'/owner/themes');
   await page.waitForSelector('#ready:enabled');
   assert.equal(await page.locator('[name=theme] option').count(),11);
@@ -356,6 +471,12 @@ test('Bilingual web in Chromium uses OAuth, CSRF, live previews and user-scoped 
   await page.click('dialog button[value=ok]');
   await page.waitForFunction(()=>document.querySelector('#active').textContent==='Christmas');
   assert.equal(theme.current().activity,'Community');
+  await page.goto(base+'/profile?lang=hu');
+  await page.waitForSelector('.mast .brand img');
+  assert.equal(await page.getAttribute('.mast .brand img','src'),src);
+  assert.equal(await page.evaluate(()=>getComputedStyle(document.querySelector('.n6-content')).getPropertyValue('--mint').trim()),theme.current().accent);
+  await page.goto(base+'/owner/themes');
+  await page.waitForSelector('#ready:enabled');
   const logo=await localFetch(base+src);
   assert.equal(logo.status,200);
   assert.equal(logo.headers.get('content-type'),'image/png');
