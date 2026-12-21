@@ -558,17 +558,25 @@ async function searchReply(guild, userId, query, language, options = {}) {
 
 async function linkAlternatives(interaction,error,language,t,channelId) {
   const query=music.alternativeQuery(error);
-  if (query) {
-    const result=await searchReply(interaction.guild,interaction.user.id,query,language,{channelId}).catch(()=>null);
-    if (result) return {...result, content:t(
-      'A link hangja nem érhető el. Ezek hasonló Audius-találatok. Válaszd ki, melyiket indítsam.',
-      'Audio from this link is unavailable. Pick a similar recording from Audius below.')};
-  }
-  const response=replyPayload(errorMessage(error,t));
-  if (error.status===422 && error.metadata) {
-    response.components=[new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setStyle(ButtonStyle.Primary).setCustomId(PREFIX+'upload:'+language)
-        .setLabel(t('Hangfájl lejátszása','Play audio file')))];
+  const result=query && await searchReply(interaction.guild,interaction.user.id,query,language,{channelId}).catch(()=>null);
+  const response=result ? {...result, content:t(
+    'A link hangja nem érhető el. Ezek hasonló Audius-találatok. Válaszd ki, melyiket indítsam.',
+    'Audio from this link is unavailable. Pick a similar recording from Audius below.')} : replyPayload(errorMessage(error,t));
+  if (error.status===422 && error.metadata && (!result || error.videoId)) {
+    const row=new ActionRowBuilder();
+    const base=require('./config').dashboardUrl?.(interaction.guild.id);
+    if (/^https:\/\//.test(base || '') && /^[\w-]{11}$/.test(error.videoId || '')) {
+      // Only a public video ID, never a signed CDN link or Discord user data.
+      row.addComponents(new ButtonBuilder().setStyle(ButtonStyle.Link)
+        .setURL(base+'/music#share='+error.videoId).setLabel(t('Böngészőlap hangja','Share tab audio')));
+      if (!result) response.content=t(
+        'A YouTube ehhez a videóhoz nem adott közvetlen hangot. Ha jogosult vagy a megosztásra, számítógépen a webes lejátszóból küldhetsz hangot a saját VC-dbe.',
+        'YouTube did not provide direct audio for this video. On desktop you can share permitted tab audio to your voice channel through the web player.'
+      )+'\n'+safeText(error.metadata.title,150);
+    }
+    row.addComponents(new ButtonBuilder().setStyle(ButtonStyle.Primary).setCustomId(PREFIX+'upload:'+language)
+      .setLabel(t('Hangfájl lejátszása','Play audio file')));
+    response.components=[...(response.components||[]),row];
   }
   return response;
 }
@@ -704,7 +712,7 @@ function addPanelShortcut(interaction, output, t) {
   const link = new ButtonBuilder().setStyle(ButtonStyle.Link)
     .setLabel(t('Aktuális zenepanel megnyitása', 'Open current music panel'))
     .setURL(`https://discord.com/channels/${guild.id}/${active.channelId}/${active.id}`);
-  output.components = [new ActionRowBuilder().addComponents(link)];
+  output.components = [...(output.components||[]), new ActionRowBuilder().addComponents(link)];
 }
 
 async function handleMusicComponent(interaction) {

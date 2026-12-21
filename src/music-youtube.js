@@ -18,10 +18,45 @@ function youtubeLink(value) {
   return /^[\w-]{11}$/.test(id || '') ? 'https://www.youtube.com/watch?v=' + id : '';
 }
 
-// Only public, directly playable audio. Never evaluate remote player code,
-// supply credentials or save a temporary media link to the queue/database.
+// Only formats already returned with a public HTTPS URL. No player code,
+// credentials, paid content, signature processing or protected formats.
+function directFormats(streaming) {
+  function allowed(f) {
+    if (!f?.url || f.cipher || f.signature_cipher || f.drm_families?.length ||
+        f.drm_track_type || f.fair_play_key_uri || f.is_type_otf ||
+        (f.audio_track && !f.audio_track.audio_is_default)) return false;
+    try { return permitted(new URL(f.url)); } catch { return false; }
+  }
+  const audio = (streaming?.adaptive_formats || []).filter(f => allowed(f) &&
+    !f.has_video && /^audio\/(?:webm|mp4)(?:;|$)/i.test(f.mime_type));
+  // Some videos only have a combined stream. Prefer the lowest bandwidth
+  // rendition with a real audio track. FFmpeg maps only the audio to Discord.
+  const combined = (streaming?.formats || []).filter(f => allowed(f) &&
+    (f.has_audio || /\b(?:mp4a|opus|vorbis)\b/i.test(f.mime_type)) &&
+    /^video\/(?:mp4|webm)(?:;|$)/i.test(f.mime_type) && f.height <= 480 &&
+    (!f.bitrate || f.bitrate <= 2_000_000));
+  audio.sort((a,b)=>b.bitrate-a.bitrate);
+  combined.sort((a,b)=>a.bitrate-b.bitrate);
+  const primary = audio[0] || combined[0];
+  if (!primary) return null;
+  const alternate = audio.length ? combined[0] || audio.find(f=>f.url!==primary.url) : null;
+  return { url:primary.url, alternate:alternate?.url, durationMs:primary.approx_duration_ms };
+}
+
+// Keep diagnostics useful without logging a user's query, video ID, or
+// temporary media addresses. Rate-limit recurring errors by fixed category.
+const logged = new Map();
+function unavailable(reason) {
+  if ((logged.get(reason) || 0) <= Date.now()) {
+    logged.set(reason,Date.now()+60_000);
+    console.warn('NEXA MUSIC public source unavailable · '+reason);
+  }
+  return null;
+}
+
 async function publicAudio(id) {
   if (!/^[\w-]{11}$/.test(id)) return null;
+  let stage = 'player-request';
   try {
     const { Innertube } = await import('youtubei.js');
     const signal = AbortSignal.timeout(6000);
@@ -32,6 +67,7 @@ async function publicAudio(id) {
         if (url.origin !== 'https://www.youtube.com' || url.pathname !== '/youtubei/v1/player') throw Error('Unsupported request');
         const response = await fetch(target, { ...options, redirect: 'error', signal });
         if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) {
+          stage = 'player-http-'+Number(response.status);
           await response.body?.cancel();
           throw Error('Player unavailable');
         }
@@ -46,19 +82,14 @@ async function publicAudio(id) {
     });
     const data = await api.getBasicInfo(id, { client: 'ANDROID' });
     const video = data.basic_info;
-    if (video.id !== id || data.playability_status?.status !== 'OK' || video.is_private || video.is_live ||
-        video.is_upcoming || video.is_unlisted || video.has_ypc_metadata) return null;
-    const formats = (data.streaming_data?.adaptive_formats || []).filter(f =>
-      f.url && !f.cipher && !f.signature_cipher && !f.drm_families?.length && !f.drm_track_type &&
-      !f.fair_play_key_uri && f.has_audio && !f.has_video && !f.is_type_otf &&
-      (!f.audio_track || f.audio_track.audio_is_default) &&
-      /^audio\/(?:webm|mp4)(?:;|$)/i.test(f.mime_type) && permitted(new URL(f.url)));
-    const best = formats.sort((a,b) => b.bitrate - a.bitrate)[0];
-    if (!best) return null;
-    return { url: best.url, title: video.title, artist: video.author, durationMs: best.approx_duration_ms };
+    if (data.playability_status?.status !== 'OK') return unavailable('player-restricted');
+    if (!video || video.id !== id || video.is_private || video.is_live ||
+        video.is_upcoming || video.is_unlisted || video.has_ypc_metadata) return unavailable('not-public-vod');
+    const format = directFormats(data.streaming_data);
+    if (!format) return unavailable('no-direct-format');
+    return { ...format, title:video.title, artist:video.author };
   } catch {
-    // Includes geographic restrictions, login requirements and timeouts.
-    return null;
+    return unavailable(stage);
   }
 }
 
@@ -66,4 +97,4 @@ function permitted(url) {
   return url.protocol === 'https:' && !url.port && !url.username && !url.password &&
     url.hostname.endsWith('.googlevideo.com') && url.pathname === '/videoplayback';
 }
-module.exports = { youtubeLink, publicAudio, permitted };
+module.exports = { youtubeLink, publicAudio, permitted, unavailable };

@@ -102,3 +102,40 @@ test('Pasted YouTube radio URL delivers one WebM stream through FFmpeg and the D
   assert.equal(pcm.status,0,String(pcm.stderr));
   assert.ok(await rmsAtVolume(pcm.stdout,1)>1000);
 });
+
+test('Short YouTube share URLs use only the selected ID and deliver audio from a combined MP4',async t=>{
+  const sources=require('../src/music-sources');
+  const media=spawnSync(ffmpeg, ['-loglevel','error','-f','lavfi','-i','color=blue:s=320x180:r=15',
+    '-i','pipe:0','-shortest','-c:v','mpeg4','-c:a','aac','-movflags','frag_keyframe+empty_moov','-f','mp4','pipe:1'],
+    {input:sineWave(),timeout:10000});
+  assert.equal(media.status,0,String(media.stderr));
+  const calls=[];
+  t.mock.method(global,'fetch',async target=>{
+    assert.equal(new URL(target.url||target).origin,'https://www.youtube.com');
+    if(target.clone)calls.push((await target.clone().json()).videoId);
+    return Response.json({playabilityStatus:{status:'OK'},
+      videoDetails:{videoId:'9y_Qf_0inKk',title:'T. Danny - Padka (Official Music Video)',author:'T. Danny',lengthSeconds:'123',thumbnail:{thumbnails:[]}},
+      streamingData:{expiresInSeconds:'3600',adaptiveFormats:[],formats:[{
+        itag:18,url:'https://test.googlevideo.com/videoplayback',width:320,height:180,
+        audioQuality:'AUDIO_QUALITY_MEDIUM',qualityLabel:'180p',mimeType:'video/mp4; codecs="mp4v, mp4a.40.2"'}]}});
+  });
+  t.mock.method(require('node:dns/promises'),'lookup',async()=>[{address:'1.1.1.1',family:4}]);
+  t.mock.method(require('node:https'),'request',(url,options,callback)=>{
+    const req = new (require('node:events').EventEmitter)();
+    req.end = () => callback(Object.assign(Readable.from([media.stdout]),{
+      statusCode:200,headers:{'content-type':'video/mp4'},setTimeout(){}
+    }));
+    return req;
+  });
+  const pasted='https://youtu.be/9y_Qf_0inKk?si=share';
+  assert.equal(require('../src/music-youtube').youtubeLink(pasted),'https://www.youtube.com/watch?v=9y_Qf_0inKk');
+  const song=await sources.resolve(pasted,{}, {playback:true});
+  assert.match(song.title,/Padka/);
+  if(calls.length)assert.deepEqual(calls,['9y_Qf_0inKk']);
+  const input=Buffer.concat(await (await sources.open(song)).toArray());
+  const pcm=spawnSync(ffmpeg, ['-loglevel','error','-protocol_whitelist','pipe','-format_whitelist','mov,mp4,m4a,3gp,3g2,mj2',
+    '-i','pipe:0','-map','0:a:0','-vn','-sn','-dn','-f','s16le','-ar','48000','-ac','2','pipe:1'],
+    {input,timeout:10000});
+  assert.equal(pcm.status,0,String(pcm.stderr));
+  assert.ok(await rmsAtVolume(pcm.stdout,1)>1000);
+});

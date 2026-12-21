@@ -10,6 +10,7 @@ const companion = require('./music-companion');
 
 // Only used to rate-limit a second source when a queued public stream expires.
 const youtubeRequesters = new WeakMap();
+const liveInputs = new WeakMap();
 
 const SCHEMA = `
   CREATE TABLE IF NOT EXISTS nexabot_music_settings (
@@ -446,10 +447,11 @@ function decodedMetadata(header) {
   return { ...tags, durationMs };
 }
 
-function openDecoder(input, onFailure, onMetadata, isFile) {
+function openDecoder(input, onFailure, onMetadata, isFile, live) {
   const args = [
     '-nostdin', '-hide_banner', '-nostats', '-loglevel', 'info',
-    '-probesize', '2000000', '-analyzeduration', '5000000', '-threads', '1',
+    '-probesize', live ? '32768' : '2000000', '-analyzeduration', live ? '150000' : '5000000', '-threads', '1',
+    ...(live ? ['-f','webm'] : []),
     '-protocol_whitelist', 'pipe', '-format_whitelist', 'mp3,ogg,wav,flac,aac,matroska,webm,mov,mp4,m4a,3gp,3g2,mj2',
     '-i', 'pipe:0', '-map', '0:a:0', '-vn', '-sn', '-dn',
     ...(isFile ? ['-t','1800'] : []),
@@ -466,6 +468,19 @@ function openDecoder(input, onFailure, onMetadata, isFile) {
   const timer = setTimeout(fail, DECODE_TIMEOUT);
   timer.unref?.();
   child.stdout.once('data', () => clearTimeout(timer));
+  if (live) {
+    // Recorder frames also arrive for muted tabs. Acknowledge actual PCM once,
+    // with no retained samples, rather than reporting sound on socket open.
+    const detect = chunk => {
+      for (let i=0;i+1<chunk.length;i+=8) {
+        if (Math.abs(chunk.readInt16LE(i)) < 40 && (i+3>=chunk.length || Math.abs(chunk.readInt16LE(i+2)) < 40)) continue;
+        child.stdout.off('data',detect);
+        input.emit('audible');
+        return;
+      }
+    };
+    child.stdout.on('data',detect);
+  }
   child.stdout.on('error', fail);
   let header = '';
   let headerDone = false;
@@ -527,7 +542,8 @@ async function startTrack(state, track) {
   };
   try {
     const opened=Date.now();
-    try { stream = await sources.open(track,state.settings); }
+    const live = liveInputs.has(track);
+    try { stream = live ? liveInputs.get(track).stream : await sources.open(track,state.settings); }
     catch (error) {
       if (shuttingDown) throw error;
       if (error.status === 422 && youtubeRequesters.has(track) && alternativeQuery(error)) {
@@ -552,7 +568,10 @@ async function startTrack(state, track) {
         if (metadata.artist && !track.artist) track.artist = metadata.artist;
       }
       changed(state);
-    }, track.source==='local' || track.source==='upload');
+    }, track.source==='local' || track.source==='upload', live);
+    if (live) stream.once('close', () => event(state, () => {
+      if (state.current === track) return advance(state,'skip');
+    }));
     resource = voice.createAudioResource(decoder.output, { inputType: voice.StreamType.Raw, inlineVolume: true });
     resource.volume.setVolume(state.settings.volume / 100);
     state.resource = resource;
@@ -568,7 +587,7 @@ async function startTrack(state, track) {
 }
 
 function remember(state, track) {
-  if (!track || track.source==='local' || track.source==='upload') return;
+  if (!track || liveInputs.has(track) || track.source==='local' || track.source==='upload') return;
   state.history.push(track);
   if (state.history.length > MAX_HISTORY) state.history.shift();
 }
@@ -597,8 +616,8 @@ async function advance(state, reason) {
   haltTrack(state);
   if (reason !== 'failure') {
     remember(state, previous);
-    if (previous && reason === 'natural' && state.loop === 'track') state.queue.unshift(previous);
-    if (previous && reason === 'natural' && state.loop === 'queue' && state.queue.length < MAX_QUEUE) state.queue.push(previous);
+    if (previous && !liveInputs.has(previous) && reason === 'natural' && state.loop === 'track') state.queue.unshift(previous);
+    if (previous && !liveInputs.has(previous) && reason === 'natural' && state.loop === 'queue' && state.queue.length < MAX_QUEUE) state.queue.push(previous);
   }
   try {
     if (state.connection?.state.status === voice.VoiceConnectionStatus.Ready) await playQueued(state);
@@ -750,7 +769,18 @@ async function addTrack(state, member, input) {
     throw failure(503, 'The music service is at capacity. Try again shortly.', 'A zenelejátszó megtelt. Próbáld újra rövidesen.');
   }
   let track = input.track;
-  if (input.audio) track = sources.localAudio(input.audio);
+  if (input.live) {
+    if (state.current || state.queue.length) {
+      throw failure(409, 'Wait for the player to become idle.', 'Várd meg, amíg a lejátszó szabaddá válik.');
+    }
+    if (actorVoice(state.guild,member) !== room.id || member.voice?.serverMute || member.voice?.suppress ||
+        !room.permissionsFor(member)?.has(PermissionFlagsBits.Speak)) {
+      throw failure(403,'Join a voice channel where you can speak.','Olyan hangcsatornába lépj, ahol beszélhetsz.');
+    }
+    if (input.live.destroyed) throw connectionError();
+    track = { title:'NEXA Live', source:'tab', durationMs:null };
+    liveInputs.set(track,{stream:input.live,actor:member.id});
+  } else if (input.audio) track = sources.localAudio(input.audio);
   else if (input.file) track = sources.upload(input.file);
   if (!track) {
     try { track = await sources.resolve(input.input, state.settings, { playback: true }); }
@@ -763,6 +793,10 @@ async function addTrack(state, member, input) {
   if (track.source === 'youtube' && !track.url) youtubeRequesters.set(track, member.id);
   state.manualLeave = false;
   await connect(state, room);
+  if (input.live && (input.live.destroyed || actorVoice(state.guild,member) !== room.id)) {
+    scheduleIdle(state);
+    throw connectionError();
+  }
   if (track.source==='local') {
     // All reservations happen synchronously after joining, across both players.
     let bytes = sources.localSize(track);
@@ -805,6 +839,9 @@ function shuffle(items) {
 
 async function runControl(state, action, input, config) {
   const { guild, player } = state;
+  if (liveInputs.has(state.current) && ['pause','resume','toggle','previous'].includes(action)) {
+    throw failure(409,'Pause in the shared tab or stop sharing.','A megosztott lapon szüneteltess, vagy állítsd le a megosztást.');
+  }
   switch (action) {
     case 'pause':
       trackRequired(state);
@@ -1001,7 +1038,7 @@ async function act(guild, actorId, action, input = {}) {
       }
       if (action === 'settings') await editSettings(state, member, input);
       else if (action === '247') await configureAlwaysOn(state, member, input);
-      else if (action === 'play') await addTrack(state, member, { channelId, track: selection?.track, input: input.input, file: input.file, audio: input.audio });
+      else if (action === 'play') await addTrack(state, member, { channelId, track: selection?.track, input: input.input, file: input.file, audio: input.audio, live: input.live });
       else if (action === 'join') {
         const room = await playbackRoom(state, member, input.channelId);
         state.manualLeave = false;
@@ -1039,6 +1076,8 @@ function handleVoiceState(before, after) {
 }
 
 function handleRoomChange(state, before, after) {
+  const live = liveInputs.get(state.current);
+  if (live && after.id === live.actor && after.channelId !== state.voiceChannelId) live.stream.destroy();
   if (after.id === state.voiceBotId && before.channelId === state.voiceChannelId && after.channelId !== state.voiceChannelId && state.connection) {
     const connection = state.connection;
     event(state, () => loseConnection(state, connection));

@@ -225,3 +225,26 @@ test('Paste recognises a single YouTube video and drops radio, timestamps and tr
     assert.equal(youtubeLink(input),'');
   }
 });
+
+test('A public video with no working audio-only track can play its own combined format',async t=>{
+  const source='https://v1.googlevideo.com/videoplayback?slot=';
+  const combined={itag:18,url:source+'combined',width:640,height:360,qualityLabel:'360p',bitrate:520000,
+    mimeType:'video/mp4; codecs="avc1.42001E, mp4a.40.2"',audioQuality:'AUDIO_QUALITY_MEDIUM'};
+  let formats=[combined],adaptiveFormats=[{itag:251,url:source+'broken',mimeType:'audio/webm; codecs="opus"',audioQuality:'AUDIO_QUALITY_MEDIUM'}];
+  t.mock.method(global,'fetch',async()=>Response.json({playabilityStatus:{status:'OK'},
+    videoDetails:{videoId:'u01aEH4QhbM',title:'Track',author:'Artist',lengthSeconds:'100',thumbnail:{thumbnails:[]}},
+    streamingData:{expiresInSeconds:'3600',adaptiveFormats,formats}}));
+  const calls=mockTransport(t,url=>url.search==='?slot=broken'?{status:404}:url.pathname==='/oembed'?
+    {body:JSON.stringify({title:'Track',author_name:'Artist'})}:{headers:{'content-type':'video/mp4'},body:'combined'});
+  const play=()=>resolve(YouTube,{}, {playback:true});
+  const track=await play();
+  assert.doesNotMatch(JSON.stringify(track),/videoplayback/);
+  assert.equal(Buffer.concat(await (await open(track)).toArray()).toString(),'combined');
+  assert.deepEqual(calls,[source+'broken',source+'combined']);
+  adaptiveFormats=[];
+  assert.equal((await play()).title,'Track');
+  formats=[{...combined,url:'https://example.net/videoplayback'}, {...combined,signatureCipher:'protected'},
+    {...combined,drmFamilies:['WIDEVINE']},{...combined,mimeType:'video/mp4; codecs="avc1"',audioQuality:null}];
+  await assert.rejects(play(),err=>err.status===422 && err.videoId==='u01aEH4QhbM');
+  assert.equal(calls.filter(s=>s.includes('videoplayback')).length,2);
+});

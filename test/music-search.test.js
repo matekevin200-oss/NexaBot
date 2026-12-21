@@ -362,3 +362,18 @@ test('The linked VINI title keeps Froppi and will not auto-play a remix or an un
   assert.deepEqual(await catalog.recording('test-exact','actor',metadata),exact);
   assert.equal(hit.mock.calls[0].arguments[0],'vini rasta g froppi');
 });
+
+test('Padka without an available recording offers a safe browser handoff without a panel',async t=>{
+  const id='147000000000000001';
+  t.mock.method(require('../src/config'),'dashboardUrl',guild=>'https://nexa.example.org/dashboard/guild/'+guild);
+  t.mock.method(player,'act',async()=>{throw Object.assign(new Error('metadata only'),{status:422,videoId:'9y_Qf_0inKk',
+    metadata:{title:'T. Danny - Padka (Official Music Video)',artist:'T. Danny'}});});
+  t.mock.method(player,'search',async()=>[]);
+  const reply=await music.handleMusicCommand({user:{id:'147000000000000002'},guild:{id},guildId:id,commandName:'zene',deferred:true,
+    options:{getSubcommand:()=> 'lejatszas',getString:()=> 'https://youtu.be/9y_Qf_0inKk?si=share',getChannel:()=>null},editReply:async payload=>payload});
+  assert.match(reply.content,/Padka/);
+  const buttons=reply.components[0].toJSON().components;
+  assert.equal(buttons[0].url,'https://nexa.example.org/dashboard/guild/'+id+'/music#share=9y_Qf_0inKk');
+  assert.match(buttons[1].custom_id,/upload/);
+  assert.doesNotMatch(JSON.stringify(reply),/147000000000000002|googlevideo/);
+});

@@ -539,7 +539,24 @@ test('Bilingual web in Chromium uses OAuth, CSRF, live previews and user-scoped 
   await page.click('.n6-back');
   await page.fill('#find-setting','');
   assert.ok(await page.locator('.guild-console-jump a:visible').count()>8);
-  await surface('/dashboard/guild/'+north+'/music?lang=hu','[data-music-root]','music');
+  // The actual Chrome tab chooser requires a user gesture. Stub only that
+  // picker with an oscillator and a canvas track, then exercise MediaRecorder,
+  // authenticated WebSocket, FFmpeg and the session cleanup over real HTTP.
+  await page.addInitScript(()=>{
+    if (!location.pathname.endsWith('/music')) return;
+    Object.defineProperty(navigator.mediaDevices,'getDisplayMedia',{value:async()=>{
+      const ctx=new AudioContext(),source=ctx.createOscillator(),dst=ctx.createMediaStreamDestination();
+      source.connect(dst);source.start();await ctx.resume();
+      const video=document.createElement('canvas').captureStream(1).getVideoTracks()[0];
+      video.getSettings=()=>({displaySurface:window.fakeSurface || 'browser'});
+      const audio=dst.stream.getAudioTracks()[0];
+      window.fakeTracks={video,audio};
+      return new MediaStream([video,audio]);
+    }});
+  });
+  await surface('/dashboard/guild/'+north+'/music?lang=hu#share=9y_Qf_0inKk','[data-music-root]','music');
+  assert.equal(await page.getAttribute('[data-music-original]','href'),'https://www.youtube.com/watch?v=9y_Qf_0inKk');
+  assert.equal(await page.evaluate(()=>!!window.fakeTracks),false);
   assert.equal(await page.locator('html').getAttribute('lang'),'hu');
   assert.match(await page.textContent('[data-music-toggle]'),/Szünet/);
   assert.equal(await page.locator('[data-music-toggle] svg').count(),1);
@@ -591,6 +608,45 @@ test('Bilingual web in Chromium uses OAuth, CSRF, live previews and user-scoped 
   assert.deepEqual(sent,[[north,owner,'play','Saját hang',64]]);
   await page.waitForSelector('[data-music-feedback][data-kind=success]');
   play.mock.restore();
+  const inVoice='825000000000000001';
+  const originalFetch=guilds[0].members.fetch;
+  guilds[0].members.fetch=async arg=>({...await originalFetch(arg),voice:{channelId:inVoice}});
+  guilds[0].voiceStates={cache:new Map([[owner,{channelId:inVoice}]])};
+  let feed;
+  const chunks=[];
+  const shareMock=t.mock.method(require('../src/music-player'),'act',async (guild,user,action,input)=>{
+    assert.deepEqual([guild.id,user,action,input.channelId],[north,owner,'play',inVoice]);
+    feed=input.live;
+    feed.on('data',data=>chunks.push(data));
+  });
+  assert.equal(await page.locator('[data-music-broadcast]').isEnabled(),true);
+  await page.evaluate(()=>window.fakeSurface='monitor');
+  await page.click('[data-music-broadcast]');
+  await page.waitForFunction(()=>window.fakeTracks?.audio.readyState==='ended');
+  assert.equal(shareMock.mock.calls.length,0);
+  await page.evaluate(()=>window.fakeSurface='browser');
+  await page.click('[data-music-broadcast]');
+  await page.waitForSelector('[data-music-share][data-active]');
+  assert.equal(await page.evaluate(()=>window.fakeTracks.video.readyState),'ended');
+  for(let n=0;n<40 && chunks.length<4;n++)await page.waitForTimeout(100);
+  assert.match(await page.textContent('[data-music-live]'),/még nem érkezett hang/);
+  feed.emit('audible');
+  await page.waitForFunction(()=>document.querySelector('[data-music-live]').textContent.includes('hangot kap'));
+  await page.click('[data-music-end]');
+  for(let n=0;n<10 && !feed?.destroyed;n++)await page.waitForTimeout(100);
+  assert.equal(feed?.destroyed,true);
+  assert.equal(shareMock.mock.calls.length,1);
+  assert.equal(await page.evaluate(()=>window.fakeTracks.audio.readyState),'ended');
+  assert.ok(chunks.length>=2,'encoded audio chunks arrived');
+  const pcm=require('node:child_process').spawnSync(require('ffmpeg-static'),[
+    '-loglevel','error','-f','webm','-protocol_whitelist','pipe','-format_whitelist','matroska,webm',
+    '-i','pipe:0','-map','0:a:0','-f','s16le','-ar','48000','-ac','2','pipe:1'
+  ],{input:Buffer.concat(chunks),timeout:5000});
+  assert.equal(pcm.status,0,String(pcm.stderr));
+  assert.ok(pcm.stdout.length>32000 && pcm.stdout.some(byte=>byte!==0));
+  shareMock.mock.restore();
+  guilds[0].members.fetch=originalFetch;
+  delete guilds[0].voiceStates;
   await surface('/dashboard/guild/'+north+'/next/permissions?lang=hu','.n5-tabs','permissions');
   assert.ok(await page.locator('.n5-tabs a').evaluateAll(tabs=>tabs.every(a=>a.offsetHeight<80)));
   const {PermissionFlagsBits:P,ChannelType}=require('discord.js');

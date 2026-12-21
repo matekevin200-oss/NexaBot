@@ -340,13 +340,14 @@ function upload(file) {
   return track;
 }
 
-function missingAudio(label, metadata) {
+function missingAudio(label, metadata, videoId) {
   const name = [metadata.title, metadata.artist].map(providerMessageLabel).filter(Boolean).join(' · ');
   const suffix = name ? '\n' + name : '';
   const error = new MusicSourceError(422,
     label + ' did not provide playable audio. Try an audio file on the music panel or a server-approved audio link.' + suffix,
     'A ' + label + ' nem adott lejátszható hangot. Próbálj hangfájlt a zenepanelen vagy a szerveren engedélyezett hanglinket.' + suffix);
   error.metadata = metadata;
+  if (label === 'YouTube' && /^[\w-]{11}$/.test(videoId || '')) error.videoId = videoId;
   return error;
 }
 
@@ -368,14 +369,14 @@ async function resolve(input, settings = {}, { playback = false } = {}) {
           durationMs: Number.isFinite(media.durationMs) && media.durationMs > 0 ? media.durationMs : null,
           [youtubeVideo]: reference.id
         };
-        pendingMedia.set(track, { url: media.url, until: Date.now() + 60_000 });
+        pendingMedia.set(track, { url: media.url, alternate:media.alternate, until: Date.now() + 60_000 });
         return track;
       }
     }
     const details = await providerMetadata(reference).catch(() => null);
     metadata = { title: details?.title || label + ' · ' + reference.id, artist: details?.artist || null,
       artworkUrl: details?.artworkUrl || null, durationMs: details?.durationMs ?? null };
-    if (!mapping) throw missingAudio(label, metadata);
+    if (!mapping) throw missingAudio(label, metadata, reference.id);
     audio = safeUrl(mapping);
   }
   if (YOUTUBE_HOSTS.has(audio.hostname) || SPOTIFY_HOSTS.has(audio.hostname) || !hosts.has(audio.hostname)) throw forbiddenHost();
@@ -399,12 +400,21 @@ async function open(track, settings) {
     const cached = pendingMedia.get(track);
     pendingMedia.delete(track);
     const media = cached?.until > Date.now() ? cached : await youtube.publicAudio(video);
-    if (!media) throw missingAudio('YouTube', track);
-    // Signed public media URLs may exceed the user input limit. Only the
-    // provider's own playback endpoint gets the larger internal allowance.
-    try { target = safeUrl(media.url, 8192); }
-    catch { throw missingAudio('YouTube', track); }
-    approved = youtube.permitted;
+    const started = Date.now();
+    for (const address of new Set([media?.url,media?.alternate])) {
+      if (!address || Date.now()-started > 6000) break;
+      try {
+        const { response } = await openResponse(safeUrl(address,8192), youtube.permitted,
+          { Accept:'audio/*, video/mp4, video/webm' });
+        const type = String(response.headers['content-type']||'').split(';')[0].trim();
+        if (/^(?:audio|video)\/(?:mp4|webm)$/i.test(type)) return monitor(response);
+        response.destroy();
+      } catch {
+        // Try only the second format supplied for this same video.
+      }
+    }
+    if (media) youtube.unavailable('media-open');
+    throw missingAudio('YouTube', track, video);
   } else if (attachment) {
     target = attachment;
     approved = url => url.href === attachment.href;
@@ -420,17 +430,19 @@ async function open(track, settings) {
   try {
     ({response,url} = await openResponse(target, approved, { Accept: 'audio/*, application/ogg, application/octet-stream' }));
   } catch (error) {
-    if (video) throw missingAudio('YouTube', track);
     if (attachment) throw new MusicSourceError(422,'The Discord file expired or is unavailable. Send it again.',
       'A Discord-fájl lejárt vagy nem érhető el. Töltsd fel újra.');
     throw error;
   }
   if (!validAudioType(response.headers['content-type'], url)) {
     response.destroy();
-    if (video) throw missingAudio('YouTube', track);
     throw new MusicSourceError(415, 'Use a direct, approved audio file or radio stream. HTML and playlists cannot be played.',
       'Közvetlen, engedélyezett hangfájlt vagy rádióstreamet adj meg. A weboldal és a lejátszási lista nem játszható le.');
   }
+  return monitor(response);
+}
+
+function monitor(response) {
   response.setTimeout(STREAM_IDLE_MS, () => response.destroy(timedOut()));
   response.on('pause', () => response.setTimeout(0));
   response.on('resume', () => response.setTimeout(STREAM_IDLE_MS));

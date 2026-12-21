@@ -14,6 +14,12 @@ const STATES = new Set(['idle', 'connecting', 'playing', 'paused', 'error', 'pri
 const LOOP_MODES = new Set(['off', 'track', 'queue']);
 
 const STYLE = `<style>
+.nexa-music .music-share{display:grid;gap:12px;padding:17px;border-radius:14px;border:1px solid var(--music-border);background:var(--soft,#172744);scroll-margin-top:100px}
+.nexa-music .music-share[data-active]{border-color:#5ed6c4}
+.nexa-music .music-share :is(p,output){font-size:.92rem;line-height:1.55}
+.nexa-music .music-share a{color:var(--mint,#88cdff);font-weight:600}
+.nexa-music .music-share [hidden]{display:none!important}
+.nexa-music .music-share output:empty{display:none}
 .nexa-music{--music-ink:#eff3ff;--music-muted:#b1bfdf;--music-border:#344265;--music-panel:#151d32;--music-accent:#a8acff;display:grid;gap:14px;min-width:0;color:var(--music-ink)}
 .nexa-music :is(h1,h2,h3,p,ol,dl,dd){margin:0;min-width:0;overflow-wrap:anywhere}
 .nexa-music .music-card,.nexa-music .music-hero{border:1px solid var(--music-border);border-radius:16px;padding:clamp(14px,3vw,25px);min-width:0;background:var(--music-panel);display:grid;align-content:start;gap:13px}
@@ -308,6 +314,14 @@ async function render(guild, session, { readOnly = false } = {}) {
     states, empty: t('Nincs aktív zeneszám', 'Nothing playing'), emptyQueue: t('A várólista üres.', 'The queue is empty.'),
     results: t('Audius · Válassz számot a lejátszáshoz', 'Audius · Pick a track to play'),
     alternatives: t('A link hangja nem érhető el. Válassz az Audius találatai közül.', 'Audio from this link is unavailable. Choose an Audius result.'),
+    liveUnsupported:t('Használj asztali Chrome-ot vagy Edge-et a laphanghoz.','Use desktop Chrome or Edge to share tab audio.'),
+    liveTab:t('Egy böngészőlapot válassz, és engedélyezd a lap hangját.','Select a browser tab and enable tab audio.'),
+    liveJoining:t('Csatlakozás a saját hangcsatornádhoz…','Connecting to your voice channel…'),
+    liveBusy:t('Már szól valami. Várd meg a végét vagy állítsd le a lejátszást.','The player is busy. Wait for the track to finish or stop playback.'),
+    liveWaiting:t('A megosztás aktív, még nem érkezett hang. Indítsd el a zenét a kiválasztott lapon és ellenőrizd a némítást.','Sharing is active, waiting for sound. Start playback in the selected tab and check that it is unmuted.'),
+    liveOn:t('A NEXA hangot kap a kiválasztott lapról. A zenét azon a lapon vezéreld.','NEXA is receiving audio from the selected tab. Control playback in that tab.'),
+    liveOff:t('A hangmegosztás véget ért.','Audio sharing ended.'),
+    liveError:t('Nem sikerült a hangátvitel. Ellenőrizd a hangcsatornát, a DJ-jogot és a böngésző engedélyét.','Could not share audio. Check your voice channel, DJ access and browser permission.'),
     uploading:t('Hangfájl küldése a lejátszónak…','Sending audio to the player…'),
     large:t('Legfeljebb 12 MB-os hangfájlt válassz.','Choose an audio file up to 12 MB.'),
     next:t('Következik','Up next'), stage:t('Színpad','Stage'), closeStage:t('Vissza a lejátszóhoz','Back to player'),
@@ -334,6 +348,19 @@ async function render(guild, session, { readOnly = false } = {}) {
       'Join voice, then paste a YouTube link (Ctrl+V) to play or queue the selected track. Radio links add only that track.')}</small>
     <div class="music-results" data-music-results aria-live="polite" hidden></div>
     </form>
+    <div class="music-share" id="share" data-music-share>
+      <h3>${t('Böngészőlap hangja','Share tab audio')}</h3>
+      <p>${t('Maradj a saját Discord-hangcsatornádban. Chrome-ban vagy Edge-ben válassz egy másik lapot, és kapcsold be a lap hangját. Csak olyan hangot ossz meg, amit továbbíthatsz.',
+        'Stay in your Discord voice channel. In desktop Chrome or Edge, select another tab with tab audio enabled. Only share audio you have permission to broadcast.')}</p>
+      <a data-music-original hidden target="_blank" rel="noopener noreferrer">${t('Videó megnyitása új lapon','Open video in a new tab')} ↗</a>
+      <div class="music-actions">
+        <button class="btn secondary" data-music-broadcast type="button">${t('Lap kiválasztása és megosztás','Choose tab and share')}</button>
+        <button class="btn danger" data-music-end type="button" hidden>${t('Megosztás leállítása','Stop sharing')}</button>
+      </div>
+      <output data-music-live role="status" aria-live="polite"></output>
+      <small>${t('A hangot a VC minden tagja hallhatja, legfeljebb 30 percig. Képet és mikrofonhangot nem küldünk. A lap bezárása leállítja a megosztást.',
+        'Everyone in your voice channel can hear the audio for up to 30 minutes. No video or microphone is sent. Closing this page ends sharing.')}</small>
+    </div>
     ${form('upload')}
       <label class="music-drop" data-music-drop>
         <strong>${t('Húzd ide a saját zenédet','Drop your own audio here')}</strong>
@@ -408,7 +435,7 @@ async function render(guild, session, { readOnly = false } = {}) {
     </section>
     <div class="music-grid">${add}${queue}</div>
     ${alwaysOn || policy ? `<div class="music-grid">${alwaysOn}${policy}</div>` : ''}
-  </section><script src="/assets/nexa-music.js?v=paste3" defer></script>`;
+  </section><script src="/assets/nexa-music.js?v=audio4" defer></script>`;
 }
 
 module.exports = { render, state, mutate, receiveFile };
