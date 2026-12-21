@@ -30423,17 +30423,36 @@ class SourceFailure extends Error {
 
 function failure(error) {
   if (error instanceof SourceFailure) return error;
-  if (error?.name === 'TimeoutError' || error?.name === 'AbortError') return new SourceFailure('timeout', true);
+  if (error?.status === 403 || error?.status === 400) return new SourceFailure('unsafe-request');
+  if (error?.status === 502) return new SourceFailure('connection', true);
+  if (error?.cause?.message === 'unexpected redirect') return new SourceFailure('redirect');
+  if (error?.status === 504 || error?.name === 'TimeoutError' || error?.name === 'AbortError') return new SourceFailure('timeout', true);
   if (error instanceof SyntaxError) return new SourceFailure('invalid-json', true);
   const code = error?.cause?.code || error?.code;
-  if (['ENOTFOUND','ECONNRESET','EAI_AGAIN','ETIMEDOUT','UND_ERR_CONNECT_TIMEOUT','UND_ERR_SOCKET'].includes(code)) {
+  if (['ENOTFOUND','ECONNRESET','EAI_AGAIN','ETIMEDOUT','ENETUNREACH','EHOSTUNREACH','UND_ERR_CONNECT_TIMEOUT','UND_ERR_SOCKET'].includes(code)) {
     return new SourceFailure(code.toLowerCase(), true);
   }
+  if (code && /^(?:CERT_|ERR_TLS_|UNABLE_TO_|DEPTH_ZERO_|SELF_SIGNED_)/.test(code)) return new SourceFailure('tls');
   return new SourceFailure(error?.message === 'fetch failed' ? 'network' : 'client', true);
 }
 
-async function readResponse(target, options, mime, limit, timeout) {
-  const response = await fetch(target, { ...options, redirect:'error', credentials:'omit', signal:AbortSignal.timeout(timeout) });
+// The initial client and the pinned HTTPS retry share one deadline. A real
+// HTTP response (including a redirect, denial or rate limit) is final.
+async function readResponse(target, options, mime, limit, timeout, retryRequest) {
+  const deadline = AbortSignal.timeout(timeout);
+  const init = { ...options, redirect:'error', credentials:'omit' };
+  try {
+    const first = retryRequest ? AbortSignal.timeout(Math.ceil(timeout/2)) : deadline;
+    return await readBody(await fetch(target, { ...init, signal:first }), mime, limit);
+  } catch (error) {
+    if (!retryRequest || deadline.aborted || error instanceof SourceFailure) throw error;
+    const problem = failure(error);
+    if (!problem.retry || problem.message === 'client' || (error?.cause?.code && problem.message === 'network')) throw error;
+    return readBody(await retryRequest(target, { ...init, signal:deadline }), mime, limit);
+  }
+}
+
+async function readBody(response, mime, limit) {
   if (!response.ok || response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== mime) {
     await response.body?.cancel().catch(()=>{});
     if (response.ok) throw new SourceFailure('unexpected-type');
@@ -30448,14 +30467,14 @@ async function readResponse(target, options, mime, limit, timeout) {
   return Buffer.concat(chunks);
 }
 
-async function player(id) {
+async function player(id, retryRequest) {
   const { Innertube } = await import('youtubei.js');
   const api = await Innertube.create({
     generate_session_locally:true, retrieve_player:false, retrieve_innertube_config:false,
     fetch: async (target, options) => {
       const url = new URL(target.url || target);
       if (url.origin !== 'https://www.youtube.com' || url.pathname !== '/youtubei/v1/player') throw new SourceFailure('bad-target');
-      const body = await readResponse(target, options, 'application/json', 2 * 1024 * 1024, 5000);
+      const body = await readResponse(target, options, 'application/json', 2 * 1024 * 1024, 7000, retryRequest);
       return new Response(body, { headers:{ 'content-type':'application/json' } });
     }
   });
@@ -30467,10 +30486,10 @@ async function player(id) {
 
 // During a player API outage, the ordinary public watch page can contain
 // the same record as static JSON. Only read an initial literal. Never run JS.
-async function watchPage(id) {
+async function watchPage(id, retryRequest) {
   const body = await readResponse('https://www.youtube.com/watch?v='+id, {
     headers:{ Accept:'text/html' }
-  }, 'text/html', 3 * 1024 * 1024, 4000);
+  }, 'text/html', 3 * 1024 * 1024, 5000, retryRequest);
   const html = body.toString('utf8');
   const start = /<script\b[^>]{0,512}>\s*(?:var\s+)?ytInitialPlayerResponse\s*=\s*(?=\{)/i.exec(html);
   if (!start) throw new SourceFailure('no-record');
@@ -30516,17 +30535,17 @@ function audioFrom(data, id) {
   return { ...format, title:video.title, artist:video.author };
 }
 
-async function publicAudio(id) {
+async function publicAudio(id, retryRequest) {
   if (typeof id !== 'string' || !/^[\w-]{11}$/.test(id)) return null;
   try {
-    return audioFrom(await player(id), id);
+    return audioFrom(await player(id, retryRequest), id);
   } catch (error) {
     const problem = failure(error);
     unavailable('player-'+problem.message);
     if (!problem.retry) return null;
   }
   try {
-    return audioFrom(await watchPage(id), id);
+    return audioFrom(await watchPage(id, retryRequest), id);
   } catch (error) {
     return unavailable('watch-'+failure(error).message);
   }
@@ -30707,10 +30726,10 @@ async function pinnedAddress(hostname, signal) {
   return records.find(record => record.family === 4) || records[0];
 }
 
-function request(url, pinned, headers, signal) {
+function request(url, pinned, headers, signal, body) {
   return new Promise((resolve, reject) => {
     const outgoing = https.request(url, {
-      method: 'GET', agent: false, signal, maxHeaderSize: 16_384, rejectUnauthorized: true,
+      method: body === undefined ? 'GET' : 'POST', agent: false, signal, maxHeaderSize: 16_384, rejectUnauthorized: true,
       family: pinned.family, autoSelectFamily: false, servername: url.hostname,
       lookup: (_hostname, options, callback) => {
         if (options.all) callback(null, [pinned]);
@@ -30719,7 +30738,38 @@ function request(url, pinned, headers, signal) {
       headers: { 'User-Agent': 'NexaBot Music', 'Accept-Encoding': 'identity', ...headers }
     }, resolve);
     outgoing.once('error', () => reject(signal.aborted ? timedOut() : unavailable()));
-    outgoing.end();
+    outgoing.end(body);
+  });
+}
+
+// Use the same DNS-pinned HTTPS transport as oEmbed if the runtime's fetch
+// cannot connect. The player POST is generated locally by the library. Never
+// replay authorization, cookies, redirect locations or caller-provided hosts.
+async function youtubeRequest(target, options) {
+  const url = new URL(target.url || target);
+  const post = url.pathname === '/youtubei/v1/player';
+  const body = options.body;
+  if (url.origin !== 'https://www.youtube.com' || url.username || url.password ||
+      (post ? target.method !== 'POST' || typeof body !== 'string' || Buffer.byteLength(body) > 65536
+            : url.pathname !== '/watch' || !/^\?v=[\w-]{11}$/.test(url.search) || body !== undefined)) {
+    throw invalidUrl();
+  }
+  const headers = {};
+  const allowed = ['accept','accept-language','content-type','origin','user-agent','x-goog-api-format-version',
+    'x-goog-visitor-id','x-youtube-client-name','x-youtube-client-version'];
+  for (const [name,value] of new Headers(options.headers)) {
+    if (allowed.includes(name)) headers[name] = value;
+  }
+  if (post) headers['Content-Length'] = Buffer.byteLength(body);
+  const pinned = await pinnedAddress(url.hostname, options.signal);
+  const response = await request(url, pinned, headers, options.signal, body);
+  const status = response.statusCode;
+  if (status !== 200 || !['', 'identity'].includes(String(response.headers['content-encoding'] || '').toLowerCase())) {
+    response.destroy();
+    return new Response(null, {status});
+  }
+  return new Response(require('node:stream').Readable.toWeb(response), {
+    headers:{'content-type':response.headers['content-type'] || ''}
   });
 }
 
@@ -30903,7 +30953,7 @@ async function resolve(input, settings = {}, { playback = false } = {}) {
     const label = reference.provider === 'youtube' ? 'YouTube' : 'Spotify';
     const mapping = settings.sourceLinks && Object.hasOwn(settings.sourceLinks, reference.canonical) ? settings.sourceLinks[reference.canonical] : undefined;
     if (!mapping && playback && reference.provider === 'youtube') {
-      const media = await youtube.publicAudio(reference.id);
+      const media = await youtube.publicAudio(reference.id, youtubeRequest);
       if (media) {
         const track = {
           source: 'youtube', title: cleanLabel(media.title) || 'YouTube · ' + reference.id,
@@ -30941,7 +30991,7 @@ async function open(track, settings) {
   if (video) {
     const cached = pendingMedia.get(track);
     pendingMedia.delete(track);
-    const media = cached?.until > Date.now() ? cached : await youtube.publicAudio(video);
+    const media = cached?.until > Date.now() ? cached : await youtube.publicAudio(video, youtubeRequest);
     const started = Date.now();
     for (const address of new Set([media?.url,media?.alternate])) {
       if (!address || Date.now()-started > 6000) break;

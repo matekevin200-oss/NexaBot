@@ -248,3 +248,85 @@ test('A public video with no working audio-only track can play its own combined 
   await assert.rejects(play(),err=>err.status===422 && err.videoId==='u01aEH4QhbM');
   assert.equal(calls.filter(s=>s.includes('videoplayback')).length,2);
 });
+
+test('player timeout uses the pinned oEmbed transport and a valid client body, including on queue refresh',async t=>{
+  const id='9y_Qf_0inKk';
+  const sound='https://test.googlevideo.com/videoplayback?slot=sound';
+  const calls=[];
+  t.mock.method(global,'fetch',async (target,init)=>{
+    init.headers.set('Authorization','secret');
+    init.headers.set('Cookie','secret');
+    throw new DOMException('timeout','TimeoutError');
+  });
+  t.mock.method(dns,'lookup',async()=>[{address:'2606:4700:4700::1111',family:6},{address:'1.1.1.1',family:4}]);
+  t.mock.method(https,'request',(url,options,callback)=>{
+    const req=new EventEmitter();
+    req.end=body=>{
+      assert.equal(options.family,4);
+      assert.equal(options.rejectUnauthorized,true);
+      assert.equal(options.agent,false);
+      assert.equal(options.headers['Accept-Encoding'],'identity');
+      assert.doesNotMatch(JSON.stringify(options.headers),/secret|authorization|cookie/i);
+      const post=url.pathname==='/youtubei/v1/player';
+      calls.push([options.method,url.pathname]);
+      if(post) {
+        assert.equal(url.origin,'https://www.youtube.com');
+        assert.equal(JSON.parse(body).videoId,id);
+        assert.equal(JSON.parse(body).context.client.clientName,'ANDROID');
+        assert.equal(options.headers['Content-Length'],Buffer.byteLength(body));
+        assert.match(options.headers['content-type'],/application\/json/);
+      } else {
+        assert.equal(url.href,sound);
+        assert.equal(body,undefined);
+      }
+      const data=post ? JSON.stringify({playabilityStatus:{status:'OK'},videoDetails:{videoId:id,title:'Padka'},
+        streamingData:{adaptiveFormats:[{url:sound,mimeType:'audio/webm'}]}}) : 'audio';
+      callback(Object.assign(Readable.from([Buffer.from(data)]),{
+        statusCode:200,headers:{'content-type':post?'application/json':'audio/webm'},setTimeout(){}
+      }));
+    };
+    return req;
+  });
+  const track=await resolve('https://youtu.be/'+id+'?si=share',{}, {playback:true});
+  assert.equal(track.title,'Padka');
+  for(let i=0;i<2;i++)assert.equal(Buffer.concat(await (await open(track)).toArray()).toString(),'audio');
+  const first=[['POST','/youtubei/v1/player'],['GET','/videoplayback']];
+  assert.deepEqual(calls,first.concat(first));
+});
+
+test('both requests can lose fetch connectivity, without following a redirect or relaxing content validation',async t=>{
+  const id='u01aEH4QhbM';
+  const data={playabilityStatus:{status:'OK'},videoDetails:{videoId:id,title:'Original'},
+    streamingData:{adaptiveFormats:[{url:'https://test.googlevideo.com/videoplayback',mimeType:'audio/webm'}]}};
+  let postStatus=503;
+  const calls=mockTransport(t,url=>{
+    if(url.pathname==='/youtubei/v1/player')return {status:postStatus,headers:{location:audioUrl}};
+    if(url.pathname==='/watch')return {headers:{'content-type':'text/html'},body:'<script>var ytInitialPlayerResponse='+JSON.stringify(data)+';</script>'};
+    return {headers:{'content-type':'application/json'},body:JSON.stringify({title:'No sound'})};
+  });
+  t.mock.method(global,'fetch',async target=>{
+    if(target.url)throw new DOMException('timeout','TimeoutError');
+    throw new TypeError('fetch failed');
+  });
+  assert.equal((await resolve(YouTube,{}, {playback:true})).title,'Original');
+  assert.deepEqual(calls.map(s=>new URL(s).pathname),['/youtubei/v1/player','/watch']);
+  calls.length=0;
+  postStatus=302;
+  await assert.rejects(resolve(YouTube,{}, {playback:true}),{status:422});
+  assert.deepEqual(calls.map(s=>new URL(s).pathname),['/youtubei/v1/player','/oembed']);
+});
+
+test('no pinned retry for provider refusals, TLS failures, redirects, or a private DNS answer',async t=>{
+  const calls=mockTransport(t,url=>({headers:{'content-type':'application/json'},body:JSON.stringify({title:'Unavailable'})}));
+  let deny;
+  t.mock.method(global,'fetch',async()=>deny());
+  for(deny of [()=>new Response('',{status:403}),()=>new Response('',{status:429}),
+    ()=>{throw new TypeError('fetch failed',{cause:new Error('unexpected redirect')});},
+    ()=>{throw new TypeError('fetch failed',{cause:{code:'CERT_HAS_EXPIRED'}});}]) {
+    await assert.rejects(resolve(YouTube,{}, {playback:true}),{status:422});
+  }
+  dns.lookup.mock.mockImplementation(async()=>[{address:'127.0.0.1',family:4}]);
+  deny=()=>{throw new DOMException('timeout','TimeoutError');};
+  await assert.rejects(resolve(YouTube,{}, {playback:true}),{status:422});
+  assert.deepEqual(calls.map(s=>new URL(s).pathname),Array(4).fill('/oembed'));
+});

@@ -165,10 +165,10 @@ async function pinnedAddress(hostname, signal) {
   return records.find(record => record.family === 4) || records[0];
 }
 
-function request(url, pinned, headers, signal) {
+function request(url, pinned, headers, signal, body) {
   return new Promise((resolve, reject) => {
     const outgoing = https.request(url, {
-      method: 'GET', agent: false, signal, maxHeaderSize: 16_384, rejectUnauthorized: true,
+      method: body === undefined ? 'GET' : 'POST', agent: false, signal, maxHeaderSize: 16_384, rejectUnauthorized: true,
       family: pinned.family, autoSelectFamily: false, servername: url.hostname,
       lookup: (_hostname, options, callback) => {
         if (options.all) callback(null, [pinned]);
@@ -177,7 +177,38 @@ function request(url, pinned, headers, signal) {
       headers: { 'User-Agent': 'NexaBot Music', 'Accept-Encoding': 'identity', ...headers }
     }, resolve);
     outgoing.once('error', () => reject(signal.aborted ? timedOut() : unavailable()));
-    outgoing.end();
+    outgoing.end(body);
+  });
+}
+
+// Use the same DNS-pinned HTTPS transport as oEmbed if the runtime's fetch
+// cannot connect. The player POST is generated locally by the library. Never
+// replay authorization, cookies, redirect locations or caller-provided hosts.
+async function youtubeRequest(target, options) {
+  const url = new URL(target.url || target);
+  const post = url.pathname === '/youtubei/v1/player';
+  const body = options.body;
+  if (url.origin !== 'https://www.youtube.com' || url.username || url.password ||
+      (post ? target.method !== 'POST' || typeof body !== 'string' || Buffer.byteLength(body) > 65536
+            : url.pathname !== '/watch' || !/^\?v=[\w-]{11}$/.test(url.search) || body !== undefined)) {
+    throw invalidUrl();
+  }
+  const headers = {};
+  const allowed = ['accept','accept-language','content-type','origin','user-agent','x-goog-api-format-version',
+    'x-goog-visitor-id','x-youtube-client-name','x-youtube-client-version'];
+  for (const [name,value] of new Headers(options.headers)) {
+    if (allowed.includes(name)) headers[name] = value;
+  }
+  if (post) headers['Content-Length'] = Buffer.byteLength(body);
+  const pinned = await pinnedAddress(url.hostname, options.signal);
+  const response = await request(url, pinned, headers, options.signal, body);
+  const status = response.statusCode;
+  if (status !== 200 || !['', 'identity'].includes(String(response.headers['content-encoding'] || '').toLowerCase())) {
+    response.destroy();
+    return new Response(null, {status});
+  }
+  return new Response(require('node:stream').Readable.toWeb(response), {
+    headers:{'content-type':response.headers['content-type'] || ''}
   });
 }
 
@@ -361,7 +392,7 @@ async function resolve(input, settings = {}, { playback = false } = {}) {
     const label = reference.provider === 'youtube' ? 'YouTube' : 'Spotify';
     const mapping = settings.sourceLinks && Object.hasOwn(settings.sourceLinks, reference.canonical) ? settings.sourceLinks[reference.canonical] : undefined;
     if (!mapping && playback && reference.provider === 'youtube') {
-      const media = await youtube.publicAudio(reference.id);
+      const media = await youtube.publicAudio(reference.id, youtubeRequest);
       if (media) {
         const track = {
           source: 'youtube', title: cleanLabel(media.title) || 'YouTube · ' + reference.id,
@@ -399,7 +430,7 @@ async function open(track, settings) {
   if (video) {
     const cached = pendingMedia.get(track);
     pendingMedia.delete(track);
-    const media = cached?.until > Date.now() ? cached : await youtube.publicAudio(video);
+    const media = cached?.until > Date.now() ? cached : await youtube.publicAudio(video, youtubeRequest);
     const started = Date.now();
     for (const address of new Set([media?.url,media?.alternate])) {
       if (!address || Date.now()-started > 6000) break;

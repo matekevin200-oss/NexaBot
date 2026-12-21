@@ -67,17 +67,36 @@ class SourceFailure extends Error {
 
 function failure(error) {
   if (error instanceof SourceFailure) return error;
-  if (error?.name === 'TimeoutError' || error?.name === 'AbortError') return new SourceFailure('timeout', true);
+  if (error?.status === 403 || error?.status === 400) return new SourceFailure('unsafe-request');
+  if (error?.status === 502) return new SourceFailure('connection', true);
+  if (error?.cause?.message === 'unexpected redirect') return new SourceFailure('redirect');
+  if (error?.status === 504 || error?.name === 'TimeoutError' || error?.name === 'AbortError') return new SourceFailure('timeout', true);
   if (error instanceof SyntaxError) return new SourceFailure('invalid-json', true);
   const code = error?.cause?.code || error?.code;
-  if (['ENOTFOUND','ECONNRESET','EAI_AGAIN','ETIMEDOUT','UND_ERR_CONNECT_TIMEOUT','UND_ERR_SOCKET'].includes(code)) {
+  if (['ENOTFOUND','ECONNRESET','EAI_AGAIN','ETIMEDOUT','ENETUNREACH','EHOSTUNREACH','UND_ERR_CONNECT_TIMEOUT','UND_ERR_SOCKET'].includes(code)) {
     return new SourceFailure(code.toLowerCase(), true);
   }
+  if (code && /^(?:CERT_|ERR_TLS_|UNABLE_TO_|DEPTH_ZERO_|SELF_SIGNED_)/.test(code)) return new SourceFailure('tls');
   return new SourceFailure(error?.message === 'fetch failed' ? 'network' : 'client', true);
 }
 
-async function readResponse(target, options, mime, limit, timeout) {
-  const response = await fetch(target, { ...options, redirect:'error', credentials:'omit', signal:AbortSignal.timeout(timeout) });
+// The initial client and the pinned HTTPS retry share one deadline. A real
+// HTTP response (including a redirect, denial or rate limit) is final.
+async function readResponse(target, options, mime, limit, timeout, retryRequest) {
+  const deadline = AbortSignal.timeout(timeout);
+  const init = { ...options, redirect:'error', credentials:'omit' };
+  try {
+    const first = retryRequest ? AbortSignal.timeout(Math.ceil(timeout/2)) : deadline;
+    return await readBody(await fetch(target, { ...init, signal:first }), mime, limit);
+  } catch (error) {
+    if (!retryRequest || deadline.aborted || error instanceof SourceFailure) throw error;
+    const problem = failure(error);
+    if (!problem.retry || problem.message === 'client' || (error?.cause?.code && problem.message === 'network')) throw error;
+    return readBody(await retryRequest(target, { ...init, signal:deadline }), mime, limit);
+  }
+}
+
+async function readBody(response, mime, limit) {
   if (!response.ok || response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== mime) {
     await response.body?.cancel().catch(()=>{});
     if (response.ok) throw new SourceFailure('unexpected-type');
@@ -92,14 +111,14 @@ async function readResponse(target, options, mime, limit, timeout) {
   return Buffer.concat(chunks);
 }
 
-async function player(id) {
+async function player(id, retryRequest) {
   const { Innertube } = await import('youtubei.js');
   const api = await Innertube.create({
     generate_session_locally:true, retrieve_player:false, retrieve_innertube_config:false,
     fetch: async (target, options) => {
       const url = new URL(target.url || target);
       if (url.origin !== 'https://www.youtube.com' || url.pathname !== '/youtubei/v1/player') throw new SourceFailure('bad-target');
-      const body = await readResponse(target, options, 'application/json', 2 * 1024 * 1024, 5000);
+      const body = await readResponse(target, options, 'application/json', 2 * 1024 * 1024, 7000, retryRequest);
       return new Response(body, { headers:{ 'content-type':'application/json' } });
     }
   });
@@ -111,10 +130,10 @@ async function player(id) {
 
 // During a player API outage, the ordinary public watch page can contain
 // the same record as static JSON. Only read an initial literal. Never run JS.
-async function watchPage(id) {
+async function watchPage(id, retryRequest) {
   const body = await readResponse('https://www.youtube.com/watch?v='+id, {
     headers:{ Accept:'text/html' }
-  }, 'text/html', 3 * 1024 * 1024, 4000);
+  }, 'text/html', 3 * 1024 * 1024, 5000, retryRequest);
   const html = body.toString('utf8');
   const start = /<script\b[^>]{0,512}>\s*(?:var\s+)?ytInitialPlayerResponse\s*=\s*(?=\{)/i.exec(html);
   if (!start) throw new SourceFailure('no-record');
@@ -160,17 +179,17 @@ function audioFrom(data, id) {
   return { ...format, title:video.title, artist:video.author };
 }
 
-async function publicAudio(id) {
+async function publicAudio(id, retryRequest) {
   if (typeof id !== 'string' || !/^[\w-]{11}$/.test(id)) return null;
   try {
-    return audioFrom(await player(id), id);
+    return audioFrom(await player(id, retryRequest), id);
   } catch (error) {
     const problem = failure(error);
     unavailable('player-'+problem.message);
     if (!problem.retry) return null;
   }
   try {
-    return audioFrom(await watchPage(id), id);
+    return audioFrom(await watchPage(id, retryRequest), id);
   } catch (error) {
     return unavailable('watch-'+failure(error).message);
   }
