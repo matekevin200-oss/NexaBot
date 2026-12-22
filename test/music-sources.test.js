@@ -330,3 +330,65 @@ test('no pinned retry for provider refusals, TLS failures, redirects, or a priva
   await assert.rejects(resolve(YouTube,{}, {playback:true}),{status:422});
   assert.deepEqual(calls.map(s=>new URL(s).pathname),Array(4).fill('/oembed'));
 });
+
+const { searchArchive } = require('../src/music-sources');
+const archiveHit = { identifier:'One_Track', creator:'Joth', title:'Cyberpunk Moonlight Sonata',
+  licenseurl:'http://creativecommons.org/publicdomain/zero/1.0/' };
+const original = { name:'One Track.mp3', length:'116.74', size:'2338920' };
+const mirror = 'https://dn711002.ca.archive.org/0/items/One_Track/One%20Track.mp3';
+function archiveMock(t) {
+  const values = { docs:[archiveHit], info:{metadata:{...archiveHit,mediatype:'audio'},files:[original]}, location:mirror };
+  values.calls = mockTransport(t, url => {
+    if (url.pathname==='/advancedsearch.php') return {body:JSON.stringify({response:{numFound:values.docs.length,docs:values.docs}})};
+    if (url.pathname==='/metadata/One_Track') return {body:JSON.stringify(values.info)};
+    if (url.pathname==='/download/One_Track/One%20Track.mp3') return {status:302, headers:{location:values.location}};
+    if (url.href===mirror) return {body:'sample bytes'};
+    throw new Error('Unexpected request');
+  });
+  return values;
+}
+
+test('Exact public recording uses scoped Archive mirrors, private track identity and rechecks access on replay', async t=>{
+  const data = archiveMock(t);
+  const track = await searchArchive('joth','cyberpunk moonlight sonata');
+  assert.deepEqual(track,{source:'archive',artist:'Joth',title:archiveHit.title,durationMs:116740});
+  assert.equal(Buffer.concat(await (await open(track,{})).toArray()).toString(),'sample bytes');
+  assert.equal(data.calls.length,4);
+  assert.equal(data.calls.at(-1),mirror);
+  await assert.rejects(open(JSON.parse(JSON.stringify(track)),{}),{status:400});
+  data.info.metadata['access-restricted-item']='true';
+  await assert.rejects(open(track,{}),{status:502});
+  assert.equal(data.calls.length,5);
+});
+
+test('Archive rejects ambiguous, restricted, mismatched and unsafe results and query operators', async t=>{
+  const data = archiveMock(t);
+  const find = () => searchArchive('joth','cyberpunk moonlight sonata');
+  assert.equal(await searchArchive('joth','t" OR title:*'),null);
+  assert.equal(data.calls.length,0);
+  for (const docs of [[],[archiveHit,archiveHit],[{...archiveHit,title:'Cyberpunk Moonlight Sonata (cover)'}],
+    [{...archiveHit,creator:'Another Artist'}],[{...archiveHit,identifier:'../track'}],[{...archiveHit,licenseurl:'https://example.net'}]]) {
+    data.docs=docs;
+    assert.equal(await find(),null);
+  }
+  assert.ok(data.calls.every(url=>url.includes('advancedsearch.php')));
+  data.docs=[archiveHit];
+  const info=data.info;
+  for (const change of [{is_dark:true},{metadata:{...info.metadata,licenseurl:null}},{metadata:{...info.metadata,private:true}},
+    {files:[original,original]},...['../x.mp3','x%2Ftrack.mp3','preview.mp3'].map(name=>({files:[{...original,name}]})),
+    {files:[{...original,private:true}]},{files:[{...original,title:'Another Track'}]},{files:[{...original,length:'15'}]}]) {
+    data.info={...info,...change};
+    assert.equal(await find(),null);
+  }
+});
+
+test('Archive redirects cannot leave the selected file or switch to an arbitrary host', async t=>{
+  const data=archiveMock(t);
+  for (const url of [mirror+'?x=1',mirror.replace('One_Track','Other'),mirror.replace('ca.archive.org','ca.example.org'),
+    mirror.replace('dn711002.ca','user'),mirror.replace('https:','http:')]) {
+    data.location=url;
+    const track=await searchArchive('joth','cyberpunk moonlight sonata');
+    await assert.rejects(open(track,{}),error=>[400,403].includes(error.status));
+    assert.ok(!data.calls.includes(url));
+  }
+});

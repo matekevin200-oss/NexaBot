@@ -30571,7 +30571,8 @@ function permitted(url) {
   return url.protocol === 'https:' && !url.port && !url.username && !url.password &&
     url.hostname.endsWith('.googlevideo.com') && url.pathname === '/videoplayback';
 }
-module.exports = { youtubeLink, publicAudio, permitted, unavailable };
+const WATCH_TOGETHER = 'https://discord.com/application-directory/880218394199220334';
+module.exports = { youtubeLink, publicAudio, permitted, unavailable, WATCH_TOGETHER };
 
 },
 "src/music-sources.js": function(module, exports, require) {
@@ -30798,9 +30799,10 @@ async function youtubeRequest(target, options) {
   });
 }
 
-async function openResponse(initialUrl, approved, headers, maxRedirects = MAX_REDIRECTS) {
+async function openResponse(initialUrl, approved, headers, maxRedirects = MAX_REDIRECTS, timeout = REQUEST_TIMEOUT_MS) {
+  if (timeout <= 0) throw timedOut();
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeout);
   timer.unref();
   let url = initialUrl;
   try {
@@ -30849,10 +30851,11 @@ function artwork(value) {
   } catch { return null; }
 }
 
-async function metadataJson(endpoint, maxBytes = MAX_METADATA_BYTES) {
-  const { response } = await openResponse(endpoint, url => url.hostname === endpoint.hostname, { Accept: 'application/json' }, 0);
+async function metadataJson(endpoint, maxBytes = MAX_METADATA_BYTES, until = Infinity) {
+  const { response } = await openResponse(endpoint, url => url.hostname === endpoint.hostname, { Accept: 'application/json' }, 0,
+    Math.min(REQUEST_TIMEOUT_MS, until-Date.now()));
   response.setTimeout(5_000, () => response.destroy(timedOut()));
-  const deadline = setTimeout(() => response.destroy(timedOut()), 8_000);
+  const deadline = setTimeout(() => response.destroy(timedOut()), Math.min(8_000, until-Date.now()));
   deadline.unref();
   try {
     const parts = [];
@@ -30885,10 +30888,10 @@ async function youtubeMetadata(id) {
     artworkUrl:details?.artworkUrl || 'https://i.ytimg.com/vi/'+id+'/hqdefault.jpg',durationMs:null};
 }
 
-async function searchAudius(query) {
+async function searchAudius(query, until) {
   const endpoint = new URL('search', AUDIUS_API);
   endpoint.search = new URLSearchParams({ query, limit: '12', app_name: 'NexaBot' });
-  const { data } = await metadataJson(endpoint, 512 * 1024);
+  const { data } = await metadataJson(endpoint, 512 * 1024, until);
   if (!Array.isArray(data)) throw unavailable();
   const tracks = [];
   for (const item of data) {
@@ -30905,6 +30908,82 @@ async function searchAudius(query) {
   }
   return tracks;
 }
+
+// Public YouTube title fallback only. Keep item identities out of serialized
+// tracks, and never accept a caller-provided Archive URL or arbitrary filename.
+const archiveRecordings = new WeakMap();
+const archiveLicenses = ['zero','mark'].flatMap(kind => ['https','http'].map(
+  scheme => `${scheme}://creativecommons.org/publicdomain/${kind}/1.0/`));
+const archiveLicenseFilter = archiveLicenses.map(url => `licenseurl:"${url}"`).join(' OR ');
+
+function normalizeTitle(text) {
+  return text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+}
+
+function restricted(item) {
+  return !item || item.private || item.is_dark || item.dark || item.noindex ||
+    item['access-restricted-item'] || item.stream_only || item['stream-only'] || item.restricted;
+}
+
+function exactItem(item, artist, title) {
+  return !restricted(item) && typeof item.identifier === 'string' && /^[a-z0-9][\w.-]{0,99}$/i.test(item.identifier) &&
+    archiveLicenses.includes(item.licenseurl) && typeof item.creator === 'string' && typeof item.title === 'string' &&
+    normalizeTitle(item.creator) === artist && normalizeTitle(item.title) === title;
+}
+
+async function archiveFile(id, artist, title, deadline) {
+  const item = await metadataJson(new URL('https://archive.org/metadata/'+id), 256*1024, deadline);
+  const info = item?.metadata;
+  if (restricted(item) || !exactItem(info,artist,title) || info.identifier !== id ||
+      info.mediatype !== 'audio' || !Array.isArray(item.files)) return null;
+  const files = item.files.filter(f => typeof f?.name === 'string' && /\.mp3$/i.test(f.name));
+  if (files.length !== 1) return null;
+  const file = files[0];
+  const seconds = Number(file.length), bytes = Number(file.size);
+  if (restricted(file) || (file.licenseurl && !archiveLicenses.includes(file.licenseurl)) ||
+      file.name.length > 200 || /[\\/%?#\u0000-\u001f\u007f]|\.\./u.test(file.name) ||
+      /(?:^|[\s._-])(?:sample|preview|snippet)(?:[\s._-]|$)/i.test(file.name) ||
+      !(seconds >= 30 && seconds <= 1800) || !Number.isSafeInteger(bytes) || bytes < 100000 || bytes > 80*1024*1024 ||
+      (file.title && normalizeTitle(String(file.title)) !== title) ||
+      [file.artist,file.creator].some(a => a && normalizeTitle(String(a)) !== artist)) return null;
+  return { name:file.name, bytes, durationMs:Math.round(seconds*1000), artist:cleanLabel(info.creator), title:cleanLabel(info.title) };
+}
+
+async function searchArchive(artist, title) {
+  if (![artist,title].every(value => typeof value === 'string' && value.length >= 2 &&
+      value.length <= 120 && /^[\p{L}\p{N} ]+$/u.test(value))) return null;
+  const deadline = Date.now()+4500;
+  const query = `mediatype:audio AND (${archiveLicenseFilter}) AND title:"${title}" AND creator:"${artist}"`;
+  const endpoint = new URL('https://archive.org/advancedsearch.php');
+  endpoint.search = new URLSearchParams({ q:query, output:'json', 'fl[]':'identifier,title,creator,licenseurl', rows:'6' });
+  const result = (await metadataJson(endpoint,MAX_METADATA_BYTES,deadline))?.response;
+  if (!Array.isArray(result?.docs) || result.numFound !== result.docs.length || result.docs.length > 6) return null;
+  const matches = result.docs.filter(item => exactItem(item,artist,title));
+  if (matches.length !== 1) return null;
+  const id = matches[0].identifier;
+  const file = await archiveFile(id,artist,title,deadline);
+  if (!file) return null;
+  const track = { source:'archive', artist:file.artist, title:file.title, durationMs:file.durationMs };
+  archiveRecordings.set(track,{ id, artist, title, file, freshUntil:Date.now()+5000 });
+  return track;
+}
+
+async function archiveTarget(entry) {
+  const { id, artist, title, file } = entry;
+  // Do not play a queued or repeated item whose access, licence or file changed.
+  if (entry.freshUntil <= Date.now()) {
+    const current = await archiveFile(id,artist,title,Date.now()+3000);
+    if (!current || current.name !== file.name || current.bytes !== file.bytes ||
+        current.durationMs !== file.durationMs) throw unavailable();
+  }
+  entry.freshUntil = 0;
+  const path = id+'/'+encodeURIComponent(file.name);
+  const target = new URL('https://archive.org/download/'+path);
+  return { target, approved:url => url.href === target.href ||
+    (/^(?:ia|dn)\d+(?:\.[a-z0-9-]+)?\.archive\.org$/.test(url.hostname) &&
+      !url.search && /^\/\d{1,3}\/items\//.test(url.pathname) && url.pathname.split('/').slice(3).join('/') === path) };
+}
+
 
 function audiusArt(value) {
   if (!value) return null;
@@ -31047,6 +31126,7 @@ async function open(track, settings) {
   const video = track?.[youtubeVideo];
   const attachment = uploadedMedia.get(track);
   const entry = libraryEntries.get(track);
+  const archive = archiveRecordings.get(track);
   let target, approved;
   if (video) {
     const cached = pendingMedia.get(track);
@@ -31068,6 +31148,8 @@ async function open(track, settings) {
     }
     if (media) youtube.unavailable('media-open');
     throw missingAudio('YouTube', track, video, reason);
+  } else if (archive) {
+    ({target,approved} = await archiveTarget(archive));
   } else if (attachment) {
     target = attachment;
     approved = url => url.href === attachment.href;
@@ -31084,11 +31166,17 @@ async function open(track, settings) {
   }
   let response, url;
   try {
-    ({response,url} = await openResponse(target, approved, { Accept: 'audio/*, application/ogg, application/octet-stream' }));
+    ({response,url} = await openResponse(target, approved, { Accept: 'audio/*, application/ogg, application/octet-stream' },
+      MAX_REDIRECTS, archive ? 6000 : REQUEST_TIMEOUT_MS));
   } catch (error) {
     if (attachment) throw new MusicSourceError(422,'The Discord file expired or is unavailable. Send it again.',
       'A Discord-fájl lejárt vagy nem érhető el. Töltsd fel újra.');
     throw error;
+  }
+  if (archive && (!/^audio\/mpeg(?:;|$)/i.test(response.headers['content-type'] || '') ||
+      (response.headers['content-length'] && Number(response.headers['content-length']) !== archive.file.bytes))) {
+    response.destroy();
+    throw unavailable();
   }
   if (!validAudioType(response.headers['content-type'], url)) {
     response.destroy();
@@ -31105,7 +31193,7 @@ function monitor(response) {
   return response;
 }
 
-module.exports = { resolve, open, youtubeMetadata, libraryTracks, upload, localAudio, localSize, MAX_UPLOAD, searchAudius, audiusArt, sanitizeSourceSettings, normalizeSettings, isPublicAddress, MusicSourceError };
+module.exports = { resolve, open, youtubeMetadata, libraryTracks, upload, localAudio, localSize, MAX_UPLOAD, searchAudius, searchArchive, normalizeTitle, audiusArt, sanitizeSourceSettings, normalizeSettings, isPublicAddress, MusicSourceError };
 
 },
 "src/music-search.js": function(module, exports, require) {
@@ -31114,6 +31202,7 @@ module.exports = { resolve, open, youtubeMetadata, libraryTracks, upload, localA
 const { randomBytes } = require('node:crypto');
 const { createWindowLimiter } = require('./rate-limit');
 const sources = require('./music-sources');
+const normalize = sources.normalizeTitle;
 const { generateGemini } = require('./gemini');
 
 const searches = createWindowLimiter({ limit: 6, windowMs: 30_000 });
@@ -31171,10 +31260,6 @@ function offlineSearch(text,plainMessage) {
   return localTitle(text);
 }
 
-function normalize(text) {
-  return text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-}
-
 function ranked(query, tracks) {
   const clean = normalize(query);
   const words = [...new Set(clean.split(' ').filter(Boolean))];
@@ -31200,13 +31285,14 @@ function ranked(query, tracks) {
 // Coalesce only public catalog lookups within this guild. Never cache a user,
 // a selection token, a failure or a signed URL. Keep the opaque stream symbol
 // on a copy so player duration updates can't change another listener's track.
-async function lookup(guildId,query) {
+async function lookup(guildId,query,{cacheOnly=false,until}={}) {
   const key=guildId+'\n'+query.toLowerCase();
   const now=Date.now();
   let hit=catalogCache.get(key);
   if (!hit || hit.until<=now) {
+    if (cacheOnly) return [];
     if (catalogCache.size>=200) catalogCache.delete(catalogCache.keys().next().value);
-    hit={until:now+CACHE_MS,request:sources.searchAudius(query)};
+    hit={until:now+CACHE_MS,request:sources.searchAudius(query,until)};
     catalogCache.set(key,hit);
   }
   let tracks;
@@ -31221,7 +31307,7 @@ async function lookup(guildId,query) {
 
 // Automatically substitute only the same artist AND the complete recording
 // title. Covers, mixes, similarly named artists and loose matches need a pick.
-async function recording(guildId, userId, metadata, settings) {
+async function recording(guildId, userId, metadata, settings, videoId) {
   const title = normalize((metadata?.title || '').replace(/[\[(](?:official\s+)?(?:(?:music|lyric|lyrics)\s+)?(?:video|audio|lyrics|visualizer|klip)[\])]/giu, ' '));
   const artist = normalize((metadata?.artist || '').replace(/\s*-\s*Topic$/i, ''));
   const name = title.startsWith(artist+' ') ? title.slice(artist.length+1) : title;
@@ -31231,12 +31317,16 @@ async function recording(guildId, userId, metadata, settings) {
   if (!searches.consume(guildId+':'+userId).allowed || !guildSearches.consume(guildId).allowed) return null;
   const approved = sources.libraryTracks(settings).filter(item=>normalize(item.artist||'')===artist && normalize(item.title)===name);
   if (approved.length===1) return approved[0];
-  const tracks = await lookup(guildId, artist+' '+name);
-  return tracks.find(track => track.source==='audius' && normalize(track.artist || '')===artist &&
-    [name,artist+' '+name].includes(normalize(track.title))) || null;
+  const tracks = await lookup(guildId, artist+' '+name, {until:Date.now()+4500}).catch(() => []);
+  const exact = tracks.find(track => track.source==='audius' && normalize(track.artist || '')===artist &&
+    [name,artist+' '+name].includes(normalize(track.title)));
+  if (exact) return exact;
+  // Only from YouTube metadata. Never pass a request, video ID or Discord identifiers to Archive.
+  if (!/^[\w-]{11}$/.test(videoId || '')) return null;
+  return sources.searchArchive(artist,name).catch(() => null);
 }
 
-async function find(guildId, userId, input, plainMessage = false, settings) {
+async function find(guildId, userId, input, plainMessage = false, settings, videoFallback = false) {
   const text = typeof input === 'string' ? input.replace(/\s+/gu, ' ').trim() : '';
   if (text.length < 2 || text.length > 200 || isLink(text)) {
     throw problem(400, 'Enter a song or artist name (2–200 characters).', 'Adj meg egy számcímet vagy előadót (2–200 karakter).');
@@ -31249,7 +31339,9 @@ async function find(guildId, userId, input, plainMessage = false, settings) {
     throw problem(400,'Use just an artist and title, without private data.','Csak előadót és címet adj meg, személyes adat nélkül.');
   }
 
-  const literal=localTitle(text);
+  // A failed video request already searched the normalized title. Reuse its
+  // suggestions without a second network request or sending metadata to Gemini.
+  const literal=videoFallback ? normalize(text) : localTitle(text);
   const key=normalize(literal);
   const approved=sources.libraryTracks(settings).filter(item=>{
     const title=normalize(item.title),artist=normalize(item.artist||'');
@@ -31260,8 +31352,8 @@ async function find(guildId, userId, input, plainMessage = false, settings) {
   try {
     // Explicit searches try the actual title first. Ordinary panel messages
     // are classified before contacting Audius so casual chat stays out.
-    if (!plainMessage && literal.length>=2) tracks=await lookup(guildId,literal);
-    if (!tracks?.length) {
+    if (!plainMessage && literal.length>=2) tracks=await lookup(guildId,literal,{cacheOnly:videoFallback});
+    if (!tracks?.length && !videoFallback) {
       const query=await interpret(text,plainMessage);
       if (query===null && plainMessage) return null;
       const usable=query && query.length>=2 && !isLink(query) && !require('./ai').looksSensitive(query) && !query.includes('@');
@@ -31373,6 +31465,7 @@ const dj = require('./music-dj');
 
 // Only used to rate-limit a second source when a queued public stream expires.
 const youtubeRequesters = new WeakMap();
+const videoErrors = new WeakMap();
 const liveInputs = new WeakMap();
 
 const SCHEMA = `
@@ -31918,8 +32011,9 @@ async function startTrack(state, track) {
       if (error.status === 422 && youtubeRequesters.has(track) && alternativeQuery(error)) {
         // The player response can succeed but its temporary audio URL can
         // expire before the queue reaches this track. Never pick a loose match.
-        const match = await catalog.recording(state.guild.id, youtubeRequesters.get(track), track, state.settings).catch(() => null);
+        const match = await catalog.recording(state.guild.id, youtubeRequesters.get(track), track, state.settings, error.videoId).catch(() => null);
         if (!match || shuttingDown) throw error;
+        if (error.videoId) videoErrors.set(match,error);
         track = match;
       } else if (track.source !== 'audius' || ![502,504].includes(error.status) || Date.now()-opened > 4000) {
         throw error;
@@ -31960,6 +32054,8 @@ async function startTrack(state, track) {
   } catch (error) {
     if (state.resource && state.resource === resource) haltTrack(state);
     else dispose();
+    // If a substitute cannot start, retain the original video's listening options.
+    if (videoErrors.has(track) && !shuttingDown) throw videoErrors.get(track);
     throw error?.status ? error : trackError();
   }
 }
@@ -32015,7 +32111,7 @@ async function trackFailed(state) {
     const page='https://www.youtube.com/watch?v='+dj.video(track);
     const alternate=await (state.settings.sourceLinks?.[page]
       ? sources.resolve(page,state.settings,{playback:true})
-      : catalog.recording(state.guild.id,youtubeRequesters.get(track),track,state.settings)).catch(()=>null);
+      : catalog.recording(state.guild.id,youtubeRequesters.get(track),track,state.settings,dj.video(track))).catch(()=>null);
     if (alternate && !shuttingDown && dj.isCurrent(track)) {
       haltTrack(state);
       try {
@@ -32186,8 +32282,9 @@ async function addTrack(state, member, input) {
     try { track = await sources.resolve(input.input, state.settings, { playback: true }); }
     catch (error) {
       if (error.status !== 422 || !alternativeQuery(error)) throw error;
-      track = await catalog.recording(state.guild.id, member.id, error.metadata, state.settings).catch(() => null);
+      track = await catalog.recording(state.guild.id, member.id, error.metadata, state.settings, error.videoId).catch(() => null);
       if (!track) throw error;
+      if (error.videoId) videoErrors.set(track,error);
     }
   }
   if ((track.source === 'youtube' && !track.url) || track.source==='dj') youtubeRequesters.set(track, member.id);
@@ -32390,11 +32487,11 @@ async function authorize(guild, actorId, action) {
   return { member, settings };
 }
 
-async function search(guild, actorId, query, { channelId, plainMessage = false } = {}) {
+async function search(guild, actorId, query, { channelId, plainMessage = false, videoFallback = false } = {}) {
   const { member, settings } = await authorize(guild, actorId, 'play');
   const target = channelId || actorVoice(guild, member);
   if (target || plainMessage) checkSameVoice(guild, member, settings, target);
-  const tracks = await catalog.find(guild.id, actorId, query, plainMessage, settings);
+  const tracks = await catalog.find(guild.id, actorId, query, plainMessage, settings, videoFallback);
   return tracks && catalog.offer(guild.id, actorId, target, tracks);
 }
 
@@ -32604,6 +32701,7 @@ const { localeFor } = require('./i18n');
 const player = require('./music-player');
 const companion = require('./music-companion');
 const { audiusArt } = require('./music-sources');
+const { WATCH_TOGETHER } = require('./music-youtube');
 
 const SNOWFLAKE = /^\d{16,22}$/;
 const VOICE_PERMISSIONS = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.Connect];
@@ -32856,7 +32954,7 @@ async function mutate(guild, actorId, form) {
   catch (error) {
     const query=action==='play' && player.alternativeQuery(error);
     if (!query) throw error;
-    const results=await player.search(guild,actorId,query,{channelId}).catch(()=>null);
+    const results=await player.search(guild,actorId,query,{channelId,videoFallback:!!error.videoId}).catch(()=>null);
     if (!results?.length) throw error;
     return {...await state(guild,actorId,channelId),results};
   }
@@ -32913,6 +33011,8 @@ async function render(guild, session, { readOnly = false } = {}) {
   const labels = {
     states, empty: t('Nincs aktív zeneszám', 'Nothing playing'), emptyQueue: t('A várólista üres.', 'The queue is empty.'),
     results: t('Válassz számot a lejátszáshoz', 'Pick a track to play'),
+    copy:t('Link másolása','Copy link'), copied:t('Link másolva','Link copied'),
+    selectLink:t('Másold ki a kijelölt linket.','Copy the selected link.'),
     alternatives: t('A link hangja nem érhető el. Válassz a találatok közül.', 'Audio from this link is unavailable. Choose a result.'),
     liveUnsupported:t('Használj asztali Chrome-ot vagy Edge-et a laphanghoz.','Use desktop Chrome or Edge to share tab audio.'),
     liveTab:t('Egy böngészőlapot válassz, és engedélyezd a lap hangját.','Select a browser tab and enable tab audio.'),
@@ -32948,6 +33048,15 @@ async function render(guild, session, { readOnly = false } = {}) {
       'Join voice, then paste a YouTube link (Ctrl+V) to play or queue the selected track. Radio links add only that track.')}</small>
     <div class="music-results" data-music-results aria-live="polite" hidden></div>
     </form>
+    <div class="music-share" data-music-together hidden>
+      <h3>Watch Together</h3>
+      <p>${t('A hangcsatornában nyisd meg a 🚀 Alkalmazások menüt, indítsd el a Watch Togethert, és illeszd be a linket. A többiek a Csatlakozás gombbal léphetnek be. Hangmegosztás nem kell.',
+        'Open 🚀 Apps in voice, start Watch Together and paste this link. Others can select Join. No audio sharing is needed.')}</p>
+      <label class="music-field">${t('YouTube-link','YouTube link')}<input type="text" readonly data-music-video></label>
+      <div class="music-actions"><button type="button" class="btn" data-music-copy>${labels.copy}</button>
+        <a target="_blank" rel="noopener noreferrer" href="${WATCH_TOGETHER}">${t('Watch Together adatlap','About Watch Together')} ↗</a></div>
+      <output data-music-copied role="status"></output>
+    </div>
     <div class="music-share">
       <h3>🎧 NEXA DJ</h3>
       <p>${t('Egy megosztással több számot is kérhettek a Discordon. Maradj a hangcsatornában és hagyd nyitva a DJ lapot.','Share once and request more videos from Discord. Stay in voice and keep the DJ tab open.')}</p>
@@ -33041,7 +33150,7 @@ async function render(guild, session, { readOnly = false } = {}) {
     </section>
     <div class="music-grid">${add}${queue}</div>
     ${alwaysOn || policy ? `<div class="music-grid">${alwaysOn}${policy}</div>` : ''}
-  </section><script src="/assets/nexa-music.js?v=audio4" defer></script>`;
+  </section><script src="/assets/nexa-music.js?v=audio5" defer></script>`;
 }
 
 // Isolate the opt-in display capture from the dashboard. No remote script
@@ -33370,7 +33479,7 @@ const {
 } = require('discord.js');
 const { localeFor } = require('./i18n');
 const music = require('./music-player');
-const { youtubeLink } = require('./music-youtube');
+const { youtubeLink, WATCH_TOGETHER } = require('./music-youtube');
 const { explicitRequest } = require('./music-search');
 const { isAcknowledgement } = require('./conversation-filter');
 
@@ -33566,7 +33675,7 @@ function playbackEmbed(state, t, showProgress=false) {
   if (state?.connected && state.channelId) embed.addFields({
     name: t('Hangcsatorna', 'Voice channel'), value: `<#${state.channelId}>`, inline: true
   });
-  const source = { youtube:'YouTube', dj:'YouTube · NEXA DJ', library:t('Szerver zenetára','Server library'), audius:'Audius',
+  const source = { youtube:'YouTube', dj:'YouTube · NEXA DJ', library:t('Szerver zenetára','Server library'), audius:'Audius', archive:'Internet Archive',
     direct:t('Hanglink','Audio link'),upload:t('Hangfájl','Audio file'),local:t('Hangfájl','Audio file'),tab:'NEXA Live' };
   if (current && Object.hasOwn(source,current.source)) {
     embed.addFields({ name:t('Hangforrás','Audio source'),value:source[current.source],inline:true });
@@ -33973,7 +34082,7 @@ function actionReply(action, state, t, language) {
 
 async function searchReply(guild, userId, query, language, options = {}) {
   const tracks = await music.search(guild, userId, query, options);
-  if (!tracks) return null;
+  if (!tracks?.length) return null;
   const t = translate(language);
   const menu = new StringSelectMenuBuilder().setCustomId(PREFIX + 'pick:' + language)
     .setPlaceholder(t('Válassz számot a lejátszáshoz', 'Pick a track to play'))
@@ -33993,7 +34102,7 @@ async function searchReply(guild, userId, query, language, options = {}) {
 
 async function linkAlternatives(interaction,error,language,t,channelId) {
   const query=music.alternativeQuery(error);
-  const result=query && await searchReply(interaction.guild,interaction.user.id,query,language,{channelId}).catch(()=>null);
+  const result=query && await searchReply(interaction.guild,interaction.user.id,query,language,{channelId,videoFallback:!!error.videoId}).catch(()=>null);
   const response=result ? {...result, content:t(
     'A link hangja nem érhető el. Ezek hasonló Audius-találatok. Válaszd ki, melyiket indítsam.',
     'Audio from this link is unavailable. Pick a similar recording from Audius below.')} : replyPayload(errorMessage(error,t));
@@ -34002,21 +34111,28 @@ async function linkAlternatives(interaction,error,language,t,channelId) {
     'YouTube requires sign-in on the bot server. You can pick an alternative below.');
   if (error.status===422 && error.metadata && (!result || error.videoId)) {
     const row=new ActionRowBuilder();
-    const base=require('./config').dashboardUrl?.(interaction.guild.id);
-    if (/^https:\/\//.test(base || '') && /^[\w-]{11}$/.test(error.videoId || '')) {
-      // Only a public video ID, never a signed CDN link or Discord user data.
-      row.addComponents(new ButtonBuilder().setStyle(ButtonStyle.Link)
-        .setURL(base+'/music/dj#video='+error.videoId).setLabel(t('DJ-mód indítása','Start DJ mode')));
-      row.addComponents(new ButtonBuilder().setStyle(ButtonStyle.Link)
-        .setURL(base+'/music#share='+error.videoId).setLabel(t('Böngészőlap hangja','Share tab audio')));
-      if (!result && error.loginRequired) response.content=t(
-        'A YouTube bejelentkezést kér a bot szerverén. A DJ egyszer indítsa el a DJ-módot számítógépen. Utána használhatjátok a `/play` parancsot.',
-        'YouTube requires sign-in on the bot server. A DJ can start DJ mode once on desktop, then use `/play` for each track.'
-      )+'\n'+safeText(error.metadata.title,150);
-      if (!result && !error.loginRequired) response.content=t(
-        'A YouTube ehhez a videóhoz nem adott közvetlen hangot. Ha jogosult vagy a megosztásra, számítógépen a webes lejátszóból küldhetsz hangot a saját VC-dbe.',
-        'YouTube did not provide direct audio for this video. On desktop you can share permitted tab audio to your voice channel through the web player.'
-      )+'\n'+safeText(error.metadata.title,150);
+    if (/^[\w-]{11}$/.test(error.videoId || '')) {
+      const video = 'https://www.youtube.com/watch?v='+error.videoId;
+      if (!result) {
+        const problem = error.loginRequired
+          ? t('A YouTube bejelentkezést kér a bot szerverén.', 'YouTube requires sign-in on the bot server.')
+          : t('A bot nem talált lejátszható hangot.', 'The bot could not find playable audio.');
+        response.content = safeText(error.metadata.title,150)+'\n'+problem;
+      }
+      // The app directory cannot start the activity or prefill the video.
+      response.content += '\n\n'+t(
+        'Az eredeti videóhoz a hangcsatornában nyisd meg a **🚀 Alkalmazások → Watch Together** menüt, és illeszd be ezt a linket. Hangmegosztás nem kell.',
+        'For the original video, open **🚀 Apps → Watch Together** in voice and paste this link. No audio sharing is needed.'
+      )+'\n`'+video+'`';
+      row.addComponents(new ButtonBuilder().setStyle(ButtonStyle.Link).setURL(WATCH_TOGETHER)
+        .setLabel(t('Watch Together adatlap','About Watch Together')));
+      const base = require('./config').dashboardUrl?.(interaction.guild.id);
+      if (/^https:\/\//.test(base || '')) {
+        row.addComponents(new ButtonBuilder().setStyle(ButtonStyle.Link)
+          .setURL(base+'/music/dj#video='+error.videoId).setLabel(t('DJ-mód indítása','Start DJ mode')));
+        row.addComponents(new ButtonBuilder().setStyle(ButtonStyle.Link)
+          .setURL(base+'/music#share='+error.videoId).setLabel(t('Böngészőlap hangja','Share tab audio')));
+      }
     }
     row.addComponents(new ButtonBuilder().setStyle(ButtonStyle.Primary).setCustomId(PREFIX+'upload:'+language)
       .setLabel(t('Hangfájl lejátszása','Play audio file')));

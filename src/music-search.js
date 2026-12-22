@@ -3,6 +3,7 @@
 const { randomBytes } = require('node:crypto');
 const { createWindowLimiter } = require('./rate-limit');
 const sources = require('./music-sources');
+const normalize = sources.normalizeTitle;
 const { generateGemini } = require('./gemini');
 
 const searches = createWindowLimiter({ limit: 6, windowMs: 30_000 });
@@ -60,10 +61,6 @@ function offlineSearch(text,plainMessage) {
   return localTitle(text);
 }
 
-function normalize(text) {
-  return text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-}
-
 function ranked(query, tracks) {
   const clean = normalize(query);
   const words = [...new Set(clean.split(' ').filter(Boolean))];
@@ -89,13 +86,14 @@ function ranked(query, tracks) {
 // Coalesce only public catalog lookups within this guild. Never cache a user,
 // a selection token, a failure or a signed URL. Keep the opaque stream symbol
 // on a copy so player duration updates can't change another listener's track.
-async function lookup(guildId,query) {
+async function lookup(guildId,query,{cacheOnly=false,until}={}) {
   const key=guildId+'\n'+query.toLowerCase();
   const now=Date.now();
   let hit=catalogCache.get(key);
   if (!hit || hit.until<=now) {
+    if (cacheOnly) return [];
     if (catalogCache.size>=200) catalogCache.delete(catalogCache.keys().next().value);
-    hit={until:now+CACHE_MS,request:sources.searchAudius(query)};
+    hit={until:now+CACHE_MS,request:sources.searchAudius(query,until)};
     catalogCache.set(key,hit);
   }
   let tracks;
@@ -110,7 +108,7 @@ async function lookup(guildId,query) {
 
 // Automatically substitute only the same artist AND the complete recording
 // title. Covers, mixes, similarly named artists and loose matches need a pick.
-async function recording(guildId, userId, metadata, settings) {
+async function recording(guildId, userId, metadata, settings, videoId) {
   const title = normalize((metadata?.title || '').replace(/[\[(](?:official\s+)?(?:(?:music|lyric|lyrics)\s+)?(?:video|audio|lyrics|visualizer|klip)[\])]/giu, ' '));
   const artist = normalize((metadata?.artist || '').replace(/\s*-\s*Topic$/i, ''));
   const name = title.startsWith(artist+' ') ? title.slice(artist.length+1) : title;
@@ -120,12 +118,16 @@ async function recording(guildId, userId, metadata, settings) {
   if (!searches.consume(guildId+':'+userId).allowed || !guildSearches.consume(guildId).allowed) return null;
   const approved = sources.libraryTracks(settings).filter(item=>normalize(item.artist||'')===artist && normalize(item.title)===name);
   if (approved.length===1) return approved[0];
-  const tracks = await lookup(guildId, artist+' '+name);
-  return tracks.find(track => track.source==='audius' && normalize(track.artist || '')===artist &&
-    [name,artist+' '+name].includes(normalize(track.title))) || null;
+  const tracks = await lookup(guildId, artist+' '+name, {until:Date.now()+4500}).catch(() => []);
+  const exact = tracks.find(track => track.source==='audius' && normalize(track.artist || '')===artist &&
+    [name,artist+' '+name].includes(normalize(track.title)));
+  if (exact) return exact;
+  // Only from YouTube metadata. Never pass a request, video ID or Discord identifiers to Archive.
+  if (!/^[\w-]{11}$/.test(videoId || '')) return null;
+  return sources.searchArchive(artist,name).catch(() => null);
 }
 
-async function find(guildId, userId, input, plainMessage = false, settings) {
+async function find(guildId, userId, input, plainMessage = false, settings, videoFallback = false) {
   const text = typeof input === 'string' ? input.replace(/\s+/gu, ' ').trim() : '';
   if (text.length < 2 || text.length > 200 || isLink(text)) {
     throw problem(400, 'Enter a song or artist name (2–200 characters).', 'Adj meg egy számcímet vagy előadót (2–200 karakter).');
@@ -138,7 +140,9 @@ async function find(guildId, userId, input, plainMessage = false, settings) {
     throw problem(400,'Use just an artist and title, without private data.','Csak előadót és címet adj meg, személyes adat nélkül.');
   }
 
-  const literal=localTitle(text);
+  // A failed video request already searched the normalized title. Reuse its
+  // suggestions without a second network request or sending metadata to Gemini.
+  const literal=videoFallback ? normalize(text) : localTitle(text);
   const key=normalize(literal);
   const approved=sources.libraryTracks(settings).filter(item=>{
     const title=normalize(item.title),artist=normalize(item.artist||'');
@@ -149,8 +153,8 @@ async function find(guildId, userId, input, plainMessage = false, settings) {
   try {
     // Explicit searches try the actual title first. Ordinary panel messages
     // are classified before contacting Audius so casual chat stays out.
-    if (!plainMessage && literal.length>=2) tracks=await lookup(guildId,literal);
-    if (!tracks?.length) {
+    if (!plainMessage && literal.length>=2) tracks=await lookup(guildId,literal,{cacheOnly:videoFallback});
+    if (!tracks?.length && !videoFallback) {
       const query=await interpret(text,plainMessage);
       if (query===null && plainMessage) return null;
       const usable=query && query.length>=2 && !isLink(query) && !require('./ai').looksSensitive(query) && !query.includes('@');

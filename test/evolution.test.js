@@ -593,6 +593,24 @@ test('Bilingual web in Chromium uses OAuth, CSRF, live previews and user-scoped 
   const [musicGuild,who,what,options]=autoPlay.mock.calls[0].arguments;
   assert.deepEqual([musicGuild.id,who,what,options.input],[north,owner,'play','https://www.youtube.com/watch?v=iQlhqBomoXE']);
   autoPlay.mock.restore();
+  const noAudio=t.mock.method(require('../src/music-player'),'act',async()=>{
+    throw Object.assign(new Error('YouTube needs sign-in'),{status:422,userSafe:true});
+  });
+  assert.deepEqual(failures,[]);
+  const musicDenied=page.waitForResponse(r=>r.request().method()==='POST' && r.url().endsWith('/music'));
+  assert.equal(await paste('https://youtu.be/9y_Qf_0inKk?si=private'),false);
+  assert.equal((await musicDenied).status(),422);
+  await page.waitForSelector('[data-music-together]:visible');
+  assert.equal(await page.inputValue('[data-music-video]'),'https://www.youtube.com/watch?v=9y_Qf_0inKk');
+  assert.equal(await page.evaluate(()=>!!window.fakeTracks),false);
+  await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.copiedUrl=text;}}}));
+  await page.click('[data-music-copy]');
+  assert.equal(await page.evaluate(()=>window.copiedUrl),'https://www.youtube.com/watch?v=9y_Qf_0inKk');
+  await page.fill('[data-music-input]','new track');
+  assert.ok(await page.locator('[data-music-together]').isHidden());
+  // Chromium logs the expected HTTP failure. All other console errors still fail the test.
+  if (failures.length) assert.deepEqual(failures.splice(0),['Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)']);
+  noAudio.mock.restore();
   const media=require('../src/music-sources');
   const sent=[];
   const play=t.mock.method(require('../src/music-player'),'act',async (guild,user,action,input)=>{

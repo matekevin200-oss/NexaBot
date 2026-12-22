@@ -479,3 +479,23 @@ test('embedding error before audio can select the same recording without waiting
   await waitFor([],()=>player.snapshot(guild.id).current?.source==='audius');
   assert.equal(player.snapshot(guild.id).queue.length,0);
 });
+
+test('A pasted link can start a server-side Archive track and preserves the video on a failed fallback',async t=>{
+  const { player, audio, catalog }=fixture();
+  const { guild, owner }=guildFixture();
+  t.after(()=>player.shutdown());
+  const videoId='u01aEH4QhbM';
+  const metadata={title:'One',artist:'Artist'};
+  const problem=Object.assign(new Error('login required'),{status:422,loginRequired:true,metadata,videoId});
+  audio.resolve=async()=>{throw problem;};
+  catalog.recording=async(server,user,track,settings,id)=>{
+    assert.deepEqual([server,user,track,id],[guild.id,owner.id,metadata,videoId]);
+    return {...metadata,source:'archive'};
+  };
+  const play=()=>player.act(guild,owner.id,'play',{input:'https://youtu.be/'+videoId+'?si=test'});
+  const state=await play();
+  assert.equal(state.current.source,'archive');
+  await player.act(guild,owner.id,'stop');
+  audio.open=async()=>{throw Object.assign(new Error('mirror offline'),{status:502});};
+  await assert.rejects(play(),e=>e===problem);
+});

@@ -26,6 +26,8 @@ Lezárt segítségkéréseknél a bot helyben felismerhet ismert problémákat �
 
 A nyilvános AI-válaszokhoz személyes emlékeket és privát beszélgetési előzményeket nem használunk. A zenekereső a cím értelmezéséhez a Geminit, a felvételek kereséséhez az Audiust használhatja. E szolgáltatásoknak ne küldj személyes vagy titkos adatokat.
 
+Ha egy YouTube-videóhoz nem érhető el hang vagy pontos zenetári és Audius-találat, a NEXA a videó adataiból származó előadó és számcím alapján az Internet Archive nyilvános katalógusában is kereshet. A keresésből kimarad a videólink, az üzenetszöveg, a Discord-azonosító és a szerverazonosító. A bot csak a kiválasztott nyilvános tétel adatait és hangját kéri le. A Watch Together lehetőségnél a videólinket te illeszted be a Discord alkalmazásába.
+
 A NEXA DJ használatakor a DJ külön engedélyezi a NEXA DJ lap hangjának megosztását. A kiválasztott YouTube-videó azonosítója a DJ böngészőjébe kerül. A YouTube beágyazott lejátszója a böngészőből kapcsolódik a YouTube-hoz. A bot nem kapja meg a YouTube-jelszót és a szolgáltatás sütijeit. A böngésző a lap képét csak a kiválasztott lap helyi ellenőrzésére használja. A megosztott hangot a bot a Discord-hangcsatornába továbbítja, felvételt nem ment. A DJ bármikor leállíthatja a megosztást.
 
 ## 2. Az adatkezelés célja

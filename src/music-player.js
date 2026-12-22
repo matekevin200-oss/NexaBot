@@ -11,6 +11,7 @@ const dj = require('./music-dj');
 
 // Only used to rate-limit a second source when a queued public stream expires.
 const youtubeRequesters = new WeakMap();
+const videoErrors = new WeakMap();
 const liveInputs = new WeakMap();
 
 const SCHEMA = `
@@ -556,8 +557,9 @@ async function startTrack(state, track) {
       if (error.status === 422 && youtubeRequesters.has(track) && alternativeQuery(error)) {
         // The player response can succeed but its temporary audio URL can
         // expire before the queue reaches this track. Never pick a loose match.
-        const match = await catalog.recording(state.guild.id, youtubeRequesters.get(track), track, state.settings).catch(() => null);
+        const match = await catalog.recording(state.guild.id, youtubeRequesters.get(track), track, state.settings, error.videoId).catch(() => null);
         if (!match || shuttingDown) throw error;
+        if (error.videoId) videoErrors.set(match,error);
         track = match;
       } else if (track.source !== 'audius' || ![502,504].includes(error.status) || Date.now()-opened > 4000) {
         throw error;
@@ -598,6 +600,8 @@ async function startTrack(state, track) {
   } catch (error) {
     if (state.resource && state.resource === resource) haltTrack(state);
     else dispose();
+    // If a substitute cannot start, retain the original video's listening options.
+    if (videoErrors.has(track) && !shuttingDown) throw videoErrors.get(track);
     throw error?.status ? error : trackError();
   }
 }
@@ -653,7 +657,7 @@ async function trackFailed(state) {
     const page='https://www.youtube.com/watch?v='+dj.video(track);
     const alternate=await (state.settings.sourceLinks?.[page]
       ? sources.resolve(page,state.settings,{playback:true})
-      : catalog.recording(state.guild.id,youtubeRequesters.get(track),track,state.settings)).catch(()=>null);
+      : catalog.recording(state.guild.id,youtubeRequesters.get(track),track,state.settings,dj.video(track))).catch(()=>null);
     if (alternate && !shuttingDown && dj.isCurrent(track)) {
       haltTrack(state);
       try {
@@ -824,8 +828,9 @@ async function addTrack(state, member, input) {
     try { track = await sources.resolve(input.input, state.settings, { playback: true }); }
     catch (error) {
       if (error.status !== 422 || !alternativeQuery(error)) throw error;
-      track = await catalog.recording(state.guild.id, member.id, error.metadata, state.settings).catch(() => null);
+      track = await catalog.recording(state.guild.id, member.id, error.metadata, state.settings, error.videoId).catch(() => null);
       if (!track) throw error;
+      if (error.videoId) videoErrors.set(track,error);
     }
   }
   if ((track.source === 'youtube' && !track.url) || track.source==='dj') youtubeRequesters.set(track, member.id);
@@ -1028,11 +1033,11 @@ async function authorize(guild, actorId, action) {
   return { member, settings };
 }
 
-async function search(guild, actorId, query, { channelId, plainMessage = false } = {}) {
+async function search(guild, actorId, query, { channelId, plainMessage = false, videoFallback = false } = {}) {
   const { member, settings } = await authorize(guild, actorId, 'play');
   const target = channelId || actorVoice(guild, member);
   if (target || plainMessage) checkSameVoice(guild, member, settings, target);
-  const tracks = await catalog.find(guild.id, actorId, query, plainMessage, settings);
+  const tracks = await catalog.find(guild.id, actorId, query, plainMessage, settings, videoFallback);
   return tracks && catalog.offer(guild.id, actorId, target, tracks);
 }
 
