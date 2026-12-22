@@ -528,8 +528,12 @@ test('Bilingual web in Chromium uses OAuth, CSRF, live previews and user-scoped 
   await page.fill('#find-setting','udvozloszoveg');
   await page.press('#find-setting','Enter');
   await page.fill('[name=message_welcome]','Üdv a közösségben!');
-  await page.click('.savebar [type=submit]');
-  await page.waitForURL(/control\?saved=1/);
+  // Keep the short per-action timeout, but wait explicitly for the save redirect.
+  const navigationTimeout=20_000;
+  await Promise.all([
+    page.waitForURL(/control\?saved=1/,{waitUntil:'domcontentloaded',timeout:navigationTimeout}),
+    page.click('.savebar [type=submit]',{noWaitAfter:true})
+  ]);
   assert.equal(config.getGuildConfig(north).messages.welcome,'Üdv a közösségben!');
   assert.equal(config.getGuildConfig(north).roles.bot,'670000000000000008');
   guilds[0].roles.cache.clear();
@@ -693,8 +697,17 @@ test('Bilingual web in Chromium uses OAuth, CSRF, live previews and user-scoped 
   g.roles.cache.delete(memberRole);
   g.roles.cache.delete(north);
   delete g.roles.everyone;
-  await page.goto(base+'/owner/themes');
-  await page.waitForSelector('#ready:enabled');
+  async function openThemeStudio(){
+    // Observe the state request before navigation. The editor polls every 12s.
+    const [stateResponse,documentResponse]=await Promise.all([
+      page.waitForResponse(r=>r.url()===base+'/owner/themes/state',{timeout:navigationTimeout}),
+      page.goto(base+'/owner/themes',{waitUntil:'domcontentloaded',timeout:navigationTimeout})
+    ]);
+    assert.equal(documentResponse.status(),200);
+    assert.equal(stateResponse.status(),200);
+    await page.waitForSelector('#ready:enabled',{timeout:navigationTimeout});
+  }
+  await openThemeStudio();
   assert.equal(await page.locator('[name=theme] option').count(),11);
   await page.selectOption('[name=theme]','newyear');
   assert.match(await page.textContent('#preview .year-clock'),/20[0-9]{2}/);
@@ -729,8 +742,7 @@ test('Bilingual web in Chromium uses OAuth, CSRF, live previews and user-scoped 
   await page.waitForSelector('.mast .brand img');
   assert.equal(await page.getAttribute('.mast .brand img','src'),src);
   assert.equal(await page.evaluate(()=>getComputedStyle(document.querySelector('.n6-content')).getPropertyValue('--mint').trim()),theme.current().accent);
-  await page.goto(base+'/owner/themes');
-  await page.waitForSelector('#ready:enabled');
+  await openThemeStudio();
   const logo=await localFetch(base+src);
   assert.equal(logo.status,200);
   assert.equal(logo.headers.get('content-type'),'image/png');
@@ -744,8 +756,7 @@ test('Bilingual web in Chromium uses OAuth, CSRF, live previews and user-scoped 
   await page.goto(base+'/support?lang=hu');
   await page.waitForSelector('html[data-season=original]');
   assert.equal(await page.evaluate(()=>getComputedStyle(document.querySelector('.n6-desk')).getPropertyValue('--mint').trim()),'#53caff');
-  await page.goto(base+'/owner/themes');
-  await page.waitForSelector('#ready:enabled');
+  await openThemeStudio();
   await page.click('[data-action=follow]');
   await page.click('dialog button[value=ok]');
   await page.waitForFunction(()=>document.querySelector('#web-active').textContent==='Christmas');
