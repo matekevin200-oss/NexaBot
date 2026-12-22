@@ -430,3 +430,52 @@ test('Live tab audio is tied to the sender in voice and never loops, replays or 
   assert.equal(next.current.title,'next');
   assert.equal(next.historyLength,0);
 });
+
+test('two /play links from different listeners use one DJ and honor queue, pause, skip and stop', async t=>{
+  const {player,connections,blocked}=fixture();
+  const {guild,room,owner,guest}=guildFixture();
+  const dj=require('../src/music-dj'),sources=require('../src/music-sources');
+  const sent=[];
+  const host=dj.attach(guild.id,room.id,cmd=>sent.push(cmd),()=>true);
+  t.after(async()=>{host.close();await player.shutdown();});
+  t.mock.method(sources,'youtubeMetadata',async id=>({title:'Track '+id,artist:'Sample'}));
+  const play=(person,input)=>player.act(guild,person.id,'play',{input});
+  blocked.add(guild.id+':play');
+  await assert.rejects(play(owner,'https://youtu.be/9y_Qf_0inKk'),{status:403});
+  assert.equal(sent.length,0);
+  blocked.clear();
+  const one=await play(guest,'https://youtu.be/9y_Qf_0inKk?si=share');
+  assert.equal(one.current.source,'dj');
+  assert.equal(sent[0].id,'9y_Qf_0inKk');
+  const two=await play(owner,'youtube.com/watch?v=iQlhqBomoXE&list=RDiQlhqBomoXE&start_radio=1');
+  assert.equal(two.queue.length,1);
+  assert.equal(connections.length,1);
+  assert.equal(sent.length,1);
+  await player.act(guild,owner.id,'pause');
+  await player.act(guild,guest.id,'resume');
+  assert.deepEqual(sent.slice(-2).map(c=>c.type),['pause','resume']);
+  const next=await player.act(guild,owner.id,'skip');
+  assert.equal(next.current.title,'Track iQlhqBomoXE');
+  assert.deepEqual(sent.at(-1),{type:'load',id:'iQlhqBomoXE',seq:2});
+  const stopped=await player.act(guild,guest.id,'stop');
+  assert.equal(stopped.current,null);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(sent.at(-1).type,'stop');
+});
+
+test('embedding error before audio can select the same recording without waiting for another /play',async t=>{
+  const {player,catalog}=fixture();
+  const {guild,room,owner}=guildFixture();
+  const dj=require('../src/music-dj');
+  const host=dj.attach(guild.id,room.id,()=>{},()=>true);
+  t.after(async()=>{host.close();await player.shutdown();});
+  t.mock.method(require('../src/music-sources'),'youtubeMetadata',async()=>({title:'Track',artist:'Test'}));
+  catalog.recording=async(guildId,actor,track)=>{
+    assert.deepEqual([guildId,actor,track.title],[guild.id,owner.id,'Track']);
+    return {source:'audius',title:'Track',artist:'Test'};
+  };
+  await player.act(guild,owner.id,'play',{input:'https://youtu.be/9y_Qf_0inKk'});
+  host.receive(Buffer.from('error:1'),false);
+  await waitFor([],()=>player.snapshot(guild.id).current?.source==='audius');
+  assert.equal(player.snapshot(guild.id).queue.length,0);
+});

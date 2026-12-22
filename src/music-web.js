@@ -187,11 +187,11 @@ async function state(guild, actorId, channelId) {
 }
 
 function approvedLinks(value) {
-  const links = {};
+  const links = {}, titles = {};
   const entries = String(value || '').split(/\r?\n/).map(line => line.trim()).filter(Boolean);
   if (entries.length > 50) throw failure(400, 'Enter up to 50 audio mappings.', 'Legfeljebb 50 hangforrás-hozzárendelés adható meg.');
   for (const entry of entries) {
-    const [page, audio, extra] = entry.split(/\s*\|\s*/);
+    const [page, audio, label, extra] = entry.split(/\s*\|\s*/);
     if (!page || !audio || extra !== undefined) {
       throw failure(400, 'Enter one provider URL and audio URL per line, separated by |.', 'Soronként egy szolgáltatói linket és egy hang URL-t adj meg, | jellel elválasztva.');
     }
@@ -202,8 +202,9 @@ function approvedLinks(value) {
       throw failure(400, 'A provider URL can have only one audio mapping.', 'Egy szolgáltatói linkhez egy hangforrás tartozhat.');
     }
     links[page] = audio;
+    if (label) titles[page] = label;
   }
-  return links;
+  return { sourceLinks:links, sourceTitles:titles };
 }
 
 let receiving = 0;
@@ -248,7 +249,7 @@ async function mutate(guild, actorId, form) {
     settings: () => ({
       djRoleIds: form.getAll('djRoleIds'), requireSameVoice: form.get('requireSameVoice') === '1',
       sourceHosts: String(form.get('sourceHosts') || '').split(/[\s,]+/).filter(Boolean),
-      sourceLinks: approvedLinks(form.get('sourceLinks'))
+      ...approvedLinks(form.get('sourceLinks'))
     })
   };
   if (action === 'settings') await player.canManage(guild, actorId);
@@ -312,8 +313,8 @@ async function render(guild, session, { readOnly = false } = {}) {
   };
   const labels = {
     states, empty: t('Nincs aktív zeneszám', 'Nothing playing'), emptyQueue: t('A várólista üres.', 'The queue is empty.'),
-    results: t('Audius · Válassz számot a lejátszáshoz', 'Audius · Pick a track to play'),
-    alternatives: t('A link hangja nem érhető el. Válassz az Audius találatai közül.', 'Audio from this link is unavailable. Choose an Audius result.'),
+    results: t('Válassz számot a lejátszáshoz', 'Pick a track to play'),
+    alternatives: t('A link hangja nem érhető el. Válassz a találatok közül.', 'Audio from this link is unavailable. Choose a result.'),
     liveUnsupported:t('Használj asztali Chrome-ot vagy Edge-et a laphanghoz.','Use desktop Chrome or Edge to share tab audio.'),
     liveTab:t('Egy böngészőlapot válassz, és engedélyezd a lap hangját.','Select a browser tab and enable tab audio.'),
     liveJoining:t('Csatlakozás a saját hangcsatornádhoz…','Connecting to your voice channel…'),
@@ -348,6 +349,11 @@ async function render(guild, session, { readOnly = false } = {}) {
       'Join voice, then paste a YouTube link (Ctrl+V) to play or queue the selected track. Radio links add only that track.')}</small>
     <div class="music-results" data-music-results aria-live="polite" hidden></div>
     </form>
+    <div class="music-share">
+      <h3>🎧 NEXA DJ</h3>
+      <p>${t('Egy megosztással több számot is kérhettek a Discordon. Maradj a hangcsatornában és hagyd nyitva a DJ lapot.','Share once and request more videos from Discord. Stay in voice and keep the DJ tab open.')}</p>
+      <a class="btn" target="_blank" rel="noopener" href="${route}/dj">${t('DJ-mód megnyitása','Open DJ mode')} ↗</a>
+    </div>
     <div class="music-share" id="share" data-music-share>
       <h3>${t('Böngészőlap hangja','Share tab audio')}</h3>
       <p>${t('Maradj a saját Discord-hangcsatornádban. Chrome-ban vagy Edge-ben válassz egy másik lapot, és kapcsold be a lap hangját. Csak olyan hangot ossz meg, amit továbbíthatsz.',
@@ -405,7 +411,8 @@ async function render(guild, session, { readOnly = false } = {}) {
       <small>${t('Domainenként külön sor. Csak olyan forrást adj hozzá, amelynek lejátszására van engedélyed.', 'Use one host per line. Only add sources you have permission to play.')}</small>
     </label>
     <label class="music-field">${t('Engedélyezett hangforrás-hozzárendelés', 'Licensed audio mappings')}
-      <textarea name="sourceLinks" rows="4" maxlength="12000">${esc(Object.entries(settings.sourceLinks || {}).map(([page, audio]) => `${page} | ${audio}`).join('\n'))}</textarea>
+      <textarea name="sourceLinks" rows="4" maxlength="12000">${esc(Object.entries(settings.sourceLinks || {}).map(([page, audio]) => [page,audio,settings.sourceTitles?.[page]].filter(Boolean).join(' | ')).join('\n'))}</textarea>
+      <small>${t('Opcionálisan add meg az előadót és a címet is, így a /play a linket és a címet is felismeri. Minta', 'Optionally name the recording so /play can find it by link or title. Example')}<br><code>https://youtu.be/9y_Qf_0inKk | https://audio.example.org/song.mp3 | T. Danny - Padka</code></small>
       <small>${t('Soronként egy Spotify- vagy YouTube-link és a hozzá tartozó közvetlen HTTPS hang URL, | jellel elválasztva.', 'Use one Spotify or YouTube URL and its direct HTTPS audio URL per line, separated by |.')}</small>
     </label>${submit(t('Beállítások mentése', 'Save settings'), null)}</form></details></section>` : '';
   const web=require('./evolution-web');
@@ -438,4 +445,44 @@ async function render(guild, session, { readOnly = false } = {}) {
   </section><script src="/assets/nexa-music.js?v=audio4" defer></script>`;
 }
 
-module.exports = { render, state, mutate, receiveFile };
+// Isolate the opt-in display capture from the dashboard. No remote script
+// runs in this origin and only this page may frame the YouTube player.
+function djPage(session,room,en) {
+  const t=(hu,english)=>en?english:hu;
+  return `<!doctype html><html lang="${en?'en':'hu'}"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NEXA DJ</title><style>
+*{box-sizing:border-box}body{margin:0;color:#eaf4ff;font:16px/1.5 system-ui,sans-serif;background:radial-gradient(ellipse at 12% 0,#123769,transparent 58%),#040c1b;min-height:100vh}
+main{width:min(1060px,93%);margin:auto;padding:28px 0}header,.state{display:flex;align-items:center;gap:12px}header{justify-content:space-between;margin-bottom:24px}
+header b{font-size:21px;letter-spacing:3px}header span{color:#91dfff}a{color:#b6dcff;text-decoration:none}
+section{display:grid;grid-template-columns:minmax(0,1.9fr) minmax(290px,1fr);background:#0b192f;border-radius:22px;border:1px solid #26466d;box-shadow:0 24px 80px #0005;overflow:hidden}
+aside,article{padding:clamp(18px,3vw,34px);min-width:0}article{background:linear-gradient(135deg,#102c53,#091527);display:flex;flex-direction:column;justify-content:center}
+aside{border-left:1px solid #26466d}h1{font-size:clamp(25px,3vw,34px);line-height:1.15;letter-spacing:-.7px;margin:12px 0}p,small,ol{color:#b3cae5}small{display:block;font-size:13px;margin-top:16px}ol{padding-left:20px}li+li{margin-top:9px}
+.state{color:#a7cdff;font-weight:650;font-size:14px;overflow-wrap:anywhere}.state:before{content:'';flex:none;width:9px;height:9px;border-radius:50%;background:#7890b5}
+[data-active] .state:before{background:#45efd0;box-shadow:0 0 15px #45efd0}
+#stage{min-height:230px;aspect-ratio:16/9;display:grid;place-items:center;position:relative;background:radial-gradient(ellipse at 50% 30%,#194c89,#061227 80%);border-radius:14px}
+#stage img{width:100%;height:100%;position:absolute;inset:0;object-fit:cover;border-radius:inherit}iframe{display:block;border:0;width:100%;height:100%;position:absolute;inset:0;border-radius:14px}
+button{font:inherit;font-weight:700;width:100%;border:0;padding:13px 10px;border-radius:12px;color:#02122b;background:linear-gradient(120deg,#65e1ff,#85acff);cursor:pointer}button:disabled{opacity:.5;cursor:default}
+#stop{background:#502336;color:#ffd3d9}code{color:#d9faff;font-weight:700}output{color:#9edbff;display:block;margin-top:14px;min-height:3em;font-size:15px}
+@media(max-width:780px){section{grid-template-columns:1fr}aside{border:0}main{padding-top:12px}header{margin-bottom:14px}article{padding-bottom:0}#stage{min-height:204px}header b{font-size:17px}}
+</style></head><body><main>
+<header><b>NEXA <span>DJ</span></b><a href="../music">← ${t('Zene','Music')}</a></header>
+<section><article>
+<div id="stage"><img src="/assets/nexa-start-mark.webp" alt="NEXA"></div>
+<output aria-live="polite">${t('Indítás után ebben az ablakban jelenik meg a kért videó.','Requested videos will appear here once you start.')}</output>
+</article><aside>
+<div class="state">${esc(room || t('Lépj be egy hangcsatornába','Join a voice channel'))}</div>
+<h1>${t('Közös zenehallgatás','Listen together')}</h1>
+<ol><li>${t('Asztali Chrome-ban vagy Edge-ben indítsd el a DJ-módot.','Start DJ mode in desktop Chrome or Edge.')}</li>
+<li>${t('Ezt a NEXA DJ lapot válaszd, a lap hangjával együtt.','Select this NEXA DJ tab and include tab audio.')}</li>
+<li>${t('A szobában a zenevezérlésre jogosult tagok a','Listeners with music access in this room can use')} <code>/play</code> ${t('paranccsal küldhetnek YouTube-linkeket.','with a YouTube link.')}</li></ol>
+<input type="hidden" id="csrf" value="${esc(session.csrf)}">
+<button id="start" ${room?'':'disabled'}>${t('DJ-mód indítása','Start DJ mode')}</button>
+<button id="stop" hidden>${t('Megosztás befejezése','End sharing')}</button>
+<small>${t('Hagyd nyitva ezt a lapot. A bot csak a lap hangját továbbítja. A mikrofon és a képernyőkép privát marad. Csak megosztható tartalmat játssz le. 30 perc tétlenség után a kapcsolat lezárul.',
+'Keep this tab open. Only tab audio is transmitted. Your screen and microphone stay private. Only share content you may broadcast. The connection ends after 30 minutes of inactivity.')}</small>
+</aside></section></main><script src="/assets/nexa-dj.js" defer></script></body></html>`;
+}
+
+
+module.exports = { djPage, render, state, mutate, receiveFile };

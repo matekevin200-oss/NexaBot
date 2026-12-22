@@ -7,6 +7,7 @@ const youtubeVideo = Symbol('youtubeVideo');
 const pendingMedia = new WeakMap();
 const uploadedMedia = new WeakMap();
 const localMedia = new WeakMap();
+const libraryEntries = new WeakMap();
 const MAX_UPLOAD = 12 * 1024 * 1024;
 const permitHosts = Symbol('musicAllowedHosts');
 const audiusStream = Symbol('audiusStream');
@@ -114,7 +115,7 @@ function allowedDomains(settings) {
   return new Set([...String(process.env.NEXA_MUSIC_ALLOWED_HOSTS || '').split(','), ...(Array.isArray(settings?.sourceHosts) ? settings.sourceHosts : [])].map(domain).filter(Boolean));
 }
 
-function sanitizeSourceSettings(sourceHosts = [], sourceLinks = {}) {
+function sanitizeSourceSettings(sourceHosts = [], sourceLinks = {}, sourceTitles) {
   if (!Array.isArray(sourceHosts) || sourceHosts.length > 30 || sourceHosts.some(host => !domain(host))) {
     throw new MusicSourceError(400, 'Use up to 30 exact public domain names without a scheme, port or path.',
       'Legfeljebb 30 pontos nyilvános tartománynevet adj meg, séma, port és útvonal nélkül.');
@@ -126,6 +127,7 @@ function sanitizeSourceSettings(sourceHosts = [], sourceLinks = {}) {
   const normalizedHosts = [...new Set(sourceHosts.map(domain))];
   const hosts = allowedDomains({ sourceHosts: normalizedHosts });
   const mappings = new Map();
+  const titles = {};
   for (const [source, media] of Object.entries(sourceLinks)) {
     const reference = providerReference(safeUrl(youtube.youtubeLink(source) || source));
     const audio = safeUrl(media);
@@ -136,13 +138,20 @@ function sanitizeSourceSettings(sourceHosts = [], sourceLinks = {}) {
     if (!hosts.has(audio.hostname)) throw forbiddenHost();
     if (mappings.has(reference.canonical)) throw new MusicSourceError(400, 'A provider link can have only one audio mapping.',
       'Egy szolgáltatói linkhez egy hangforrás rendelhető.');
+    const label = sourceTitles?.[source];
+    if (label) {
+      if (typeof label !== 'string' || label.length>160 || /[|\\@<>\r\n]|:\/\//.test(label) || !cleanLabel(label)) {
+        throw new MusicSourceError(400,'Use just an artist and title for the optional name.', 'A megnevezéshez csak az előadót és a címet add meg.');
+      }
+      titles[reference.canonical] = cleanLabel(label);
+    }
     mappings.set(reference.canonical, audio.href);
   }
-  return { sourceHosts: normalizedHosts, sourceLinks: Object.fromEntries(mappings) };
+  return { sourceHosts: normalizedHosts, sourceLinks: Object.fromEntries(mappings), ...(sourceTitles ? { sourceTitles:titles } : {}) };
 }
 
 function normalizeSettings(input = {}) {
-  return sanitizeSourceSettings(input.sourceHosts, input.sourceLinks);
+  return sanitizeSourceSettings(input.sourceHosts, input.sourceLinks, input.sourceTitles);
 }
 
 function withAbort(task, signal) {
@@ -291,6 +300,14 @@ async function providerMetadata(reference) {
   return { title: cleanLabel(data.title), artist: cleanLabel(data.author_name) || null, artworkUrl: artwork(data.thumbnail_url), durationMs: null };
 }
 
+async function youtubeMetadata(id) {
+  if (!/^[\w-]{11}$/.test(id)) throw invalidUrl();
+  const canonical = 'https://www.youtube.com/watch?v='+id;
+  const details = await providerMetadata({provider:'youtube',canonical}).catch(()=>null);
+  return {title:details?.title || 'YouTube · '+id, artist:details?.artist || null,
+    artworkUrl:details?.artworkUrl || 'https://i.ytimg.com/vi/'+id+'/hqdefault.jpg',durationMs:null};
+}
+
 async function searchAudius(query) {
   const endpoint = new URL('search', AUDIUS_API);
   endpoint.search = new URLSearchParams({ query, limit: '12', app_name: 'NexaBot' });
@@ -371,12 +388,33 @@ function upload(file) {
   return track;
 }
 
-function missingAudio(label, metadata, videoId) {
+// Bind a choice to a named server mapping. Do not copy the audio URL into a
+// search result. Re-check the current mapping when a queued track is opened.
+function libraryTrack(settings, page) {
+  const name = cleanLabel(settings.sourceTitles?.[page]);
+  if (!name || !settings.sourceLinks?.[page]) return null;
+  const parts = name.match(/^(.+?)\s+[-–—]\s+(.+)$/u);
+  const track = { source:'library', artist:parts?.[1] || null, title:parts?.[2] || name, durationMs:null,
+    artworkUrl:youtube.youtubeLink(page) ? 'https://i.ytimg.com/vi/'+page.slice(-11)+'/hqdefault.jpg' : null };
+  libraryEntries.set(track,{page,name,source:settings.sourceLinks[page]});
+  return track;
+}
+
+function libraryTracks(settings = {}) {
+  return Object.keys(settings.sourceTitles || {}).slice(0,50).map(page=>libraryTrack(settings,page)).filter(Boolean);
+}
+
+function missingAudio(label, metadata, videoId, reason) {
   const name = [metadata.title, metadata.artist].map(providerMessageLabel).filter(Boolean).join(' · ');
   const suffix = name ? '\n' + name : '';
   const error = new MusicSourceError(422,
     label + ' did not provide playable audio. Try an audio file on the music panel or a server-approved audio link.' + suffix,
     'A ' + label + ' nem adott lejátszható hangot. Próbálj hangfájlt a zenepanelen vagy a szerveren engedélyezett hanglinket.' + suffix);
+  if (label === 'YouTube' && reason === 'login-required') {
+    error.loginRequired = true;
+    error.message = 'YouTube requires sign-in for this video on the bot server. No audio started.' + suffix;
+    error.hungarian = 'A YouTube bejelentkezést kér a bot szerverén ehhez a videóhoz. A zene nem indult el.' + suffix;
+  }
   error.metadata = metadata;
   if (label === 'YouTube' && /^[\w-]{11}$/.test(videoId || '')) error.videoId = videoId;
   return error;
@@ -391,8 +429,13 @@ async function resolve(input, settings = {}, { playback = false } = {}) {
   if (reference) {
     const label = reference.provider === 'youtube' ? 'YouTube' : 'Spotify';
     const mapping = settings.sourceLinks && Object.hasOwn(settings.sourceLinks, reference.canonical) ? settings.sourceLinks[reference.canonical] : undefined;
+    if (mapping && playback && settings.sourceTitles?.[reference.canonical]) {
+      const named = libraryTrack(settings,reference.canonical);
+      if (named) return named;
+    }
+    let reason;
     if (!mapping && playback && reference.provider === 'youtube') {
-      const media = await youtube.publicAudio(reference.id, youtubeRequest);
+      const media = await youtube.publicAudio(reference.id, youtubeRequest, code=>{reason=code;});
       if (media) {
         const track = {
           source: 'youtube', title: cleanLabel(media.title) || 'YouTube · ' + reference.id,
@@ -407,11 +450,11 @@ async function resolve(input, settings = {}, { playback = false } = {}) {
     const details = await providerMetadata(reference).catch(() => null);
     metadata = { title: details?.title || label + ' · ' + reference.id, artist: details?.artist || null,
       artworkUrl: details?.artworkUrl || null, durationMs: details?.durationMs ?? null };
-    if (!mapping) throw missingAudio(label, metadata, reference.id);
+    if (!mapping) throw missingAudio(label, metadata, reference.id, reason);
     audio = safeUrl(mapping);
   }
   if (YOUTUBE_HOSTS.has(audio.hostname) || SPOTIFY_HOSTS.has(audio.hostname) || !hosts.has(audio.hostname)) throw forbiddenHost();
-  return { ...metadata, url: audio.href, source: reference?.provider || 'direct', [permitHosts]: hosts };
+  return { ...metadata, url: audio.href, source: reference && playback ? 'library' : reference?.provider || 'direct', [permitHosts]: hosts };
 }
 
 function validAudioType(header, url) {
@@ -426,11 +469,13 @@ async function open(track, settings) {
   const stream = track?.[audiusStream];
   const video = track?.[youtubeVideo];
   const attachment = uploadedMedia.get(track);
+  const entry = libraryEntries.get(track);
   let target, approved;
   if (video) {
     const cached = pendingMedia.get(track);
     pendingMedia.delete(track);
-    const media = cached?.until > Date.now() ? cached : await youtube.publicAudio(video, youtubeRequest);
+    let reason;
+    const media = cached?.until > Date.now() ? cached : await youtube.publicAudio(video, youtubeRequest, code=>{reason=code;});
     const started = Date.now();
     for (const address of new Set([media?.url,media?.alternate])) {
       if (!address || Date.now()-started > 6000) break;
@@ -445,7 +490,7 @@ async function open(track, settings) {
       }
     }
     if (media) youtube.unavailable('media-open');
-    throw missingAudio('YouTube', track, video);
+    throw missingAudio('YouTube', track, video, reason);
   } else if (attachment) {
     target = attachment;
     approved = url => url.href === attachment.href;
@@ -453,7 +498,10 @@ async function open(track, settings) {
     target = new URL(stream.id + '/stream?app_name=NexaBot', AUDIUS_API);
     approved = url => audiusTarget(url, target, stream.cid);
   } else {
-    target = safeUrl(track?.url);
+    if (entry && (settings?.sourceLinks?.[entry.page] !== entry.source || settings?.sourceTitles?.[entry.page] !== entry.name)) {
+      throw new MusicSourceError(409, 'This library entry changed. Search again.', 'Ez a zenetári bejegyzés megváltozott. Keress rá újra.');
+    }
+    target = safeUrl(entry?.source || track?.url);
     const hosts = settings === undefined ? track?.[permitHosts] : allowedDomains(settings);
     approved = url => hosts?.has(url.hostname) && !YOUTUBE_HOSTS.has(url.hostname) && !SPOTIFY_HOSTS.has(url.hostname);
   }
@@ -480,4 +528,4 @@ function monitor(response) {
   return response;
 }
 
-module.exports = { resolve, open, upload, localAudio, localSize, MAX_UPLOAD, searchAudius, audiusArt, sanitizeSourceSettings, normalizeSettings, isPublicAddress, MusicSourceError };
+module.exports = { resolve, open, youtubeMetadata, libraryTracks, upload, localAudio, localSize, MAX_UPLOAD, searchAudius, audiusArt, sanitizeSourceSettings, normalizeSettings, isPublicAddress, MusicSourceError };

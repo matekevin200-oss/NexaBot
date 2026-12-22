@@ -13,8 +13,8 @@ const power = require('./next-power');
 const grants = new Map();
 const active = new Set();
 
-function issue(session, guild, channelId) {
-  const grant = { key:randomBytes(24).toString('base64url'), guild:guild.id, channelId, expires:Date.now()+30_000 };
+function issue(session, guild, channelId, dj=false) {
+  const grant = { dj:dj===true, key:randomBytes(24).toString('base64url'), guild:guild.id, channelId, expires:Date.now()+30_000 };
   grants.set(session.csrf,grant);
   setTimeout(()=>{if(grants.get(session.csrf)===grant) grants.delete(session.csrf);},30_000).unref();
   return { key:grant.key };
@@ -43,12 +43,13 @@ function listen(ws, request, guild, session, sessionFor) {
   const stream = new PassThrough({highWaterMark:64*1024});
   const started = Date.now();
   let deadline = started+6000, channelId, status='grant', bytes=0, frames=0, windowStart=started;
-  let checking=false,lastPermission=started;
+  let checking=false,lastPermission=started,host=null,lastPing=started;
   function end(code=1000) {
     if (status==='closed') return;
     if (channelId) active.delete(user);
     status='closed';
     clearInterval(timer);
+    host?.close();
     stream.destroy();
     if (ws.readyState === WebSocket.OPEN) ws.close(code);
     if (ws.readyState !== WebSocket.CLOSED) setTimeout(()=>ws.terminate(),1500).unref();
@@ -76,9 +77,10 @@ function listen(ws, request, guild, session, sessionFor) {
   }
   const timer = setInterval(()=>{
     const now=Date.now();
-    if (now>deadline || now-started>30*60_000 || now-lastPermission>60000) return end(4408);
+    if ((host ? host.expired() : now>deadline || now-started>30*60_000) || now-lastPermission>60000) return end(4408);
     if (!allowed(guild,sessionFor(request)) || (channelId && !inRoom())) return end(4403);
     if (channelId && now-lastPermission>30000 && !checking) void recheck();
+    if (host && ws.readyState===WebSocket.OPEN && now-lastPing>25000) { ws.ping(); lastPing=now; }
   },1000);
   timer.unref();
   stream.once('audible',()=>{
@@ -99,6 +101,18 @@ function listen(ws, request, guild, session, sessionFor) {
       if(!inRoom()) return end(4403);
       status='joining';
       deadline=Date.now()+25000;
+      if (grant.dj) {
+        void recheck().then(()=>{
+          if (status!=='joining') return;
+          const ready=()=>ws.readyState===WebSocket.OPEN && status!=='closed' && inRoom() && allowed(guild,sessionFor(request));
+          if (!ready()) return end(4403);
+          host=require('./music-dj').attach(guild.id,channelId,command=>ws.send(JSON.stringify(command)),ready);
+          if (!host) return end(4409);
+          status='dj';
+          ws.send('dj-ready');
+        }).catch(()=>end(4410));
+        return;
+      }
       player.act(guild,user,'play',{live:stream,channelId}).then(()=>{
         if(status==='closed')return;
         if(!inRoom() || ws.readyState!==WebSocket.OPEN)return end(4403);
@@ -108,7 +122,15 @@ function listen(ws, request, guild, session, sessionFor) {
       }).catch(e=>end(e.status===409?4409:e.status===403?4403:4410));
       return;
     }
-    if (!binary || !data.length || !['start','audio'].includes(status) || !inRoom() || power.isPaused()) return end(4403);
+    if (!data.length || !inRoom() || power.isPaused()) return end(4403);
+    if (host) {
+      const now=Date.now();
+      if (now-windowStart>=1000){windowStart=now;bytes=0;frames=0;}
+      bytes+=data.length;
+      if (bytes>64*1024 || ++frames>16 || !host.available() || !host.receive(data,binary)) return end(4429);
+      return;
+    }
+    if (!binary || !['start','audio'].includes(status)) return end(4403);
     if (status==='start' && (data.length<4 || data.readUInt32BE(0)!==0x1a45dfa3)) return end(4415);
     const now=Date.now();
     if (now-windowStart>=1000){windowStart=now;bytes=0;frames=0;}
