@@ -55,6 +55,30 @@ for (const root of document.querySelectorAll('[data-music-root]')) {
   }
   const share = find('share'), start = find('broadcast'), stop = find('end'), liveStatus=find('live');
   const original = find('original');
+  const together = find('together'), video = find('video'), copied = find('copied');
+  find('copy')?.addEventListener('click',async()=>{
+    if (!video?.value || together.hidden) return;
+    try {
+      await navigator.clipboard.writeText(video.value);
+      copied.textContent=labels.copied;
+    } catch {
+      video.focus();
+      video.select();
+      copied.textContent=labels.selectLink;
+    }
+  });
+  function listeningOptions(url) {
+    if (!together) return;
+    together.hidden=!url;
+    copied.textContent='';
+    video.value=url || '';
+    if (original) {
+      original.hidden=!url;
+      if (url) original.href=url;
+      else original.removeAttribute('href');
+    }
+    if (url && !stage?.open) together.scrollIntoView({block:'nearest'});
+  }
   function suggestTab(url) {
     if (!share || !url) return;
     original.href=url;
@@ -335,6 +359,7 @@ for (const root of document.querySelectorAll('[data-music-root]')) {
 
   if (volume) volume.addEventListener('input', () => setText('volume-label', `${volume.value}%`));
   function updateSearch() {
+    listeningOptions();
     showResults();
     const isLink=!!youtubeLink(search.value) || /^https:\/\//i.test(search.value.trim());
     const button=search.form.querySelector('button[value=search]');
@@ -357,6 +382,7 @@ for (const root of document.querySelectorAll('[data-music-root]')) {
   room?.addEventListener('change', () => {
     revision++;
     request?.abort();
+    listeningOptions();
     showResults();
     schedule(0);
   });
@@ -399,7 +425,7 @@ for (const root of document.querySelectorAll('[data-music-root]')) {
       });
       if (response.redirected || response.status === 401) throw new Error(labels.forbidden);
       const result = await response.json();
-      if (action==='play' && (response.status===422 || result?.results)) suggestTab(youtubeLink(data.get('input')));
+      if (action==='play' && (response.status===422 || result?.results)) listeningOptions(youtubeLink(data.get('input')));
       if (!response.ok || result?.ok === false || !result?.player) throw new Error(errorMessage(result));
       apply(result.player, { editedVolume: action === 'volume', editedLoop: action === 'loop' });
       if (result.results) showResults(result.results);

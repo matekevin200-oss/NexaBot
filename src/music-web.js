@@ -5,6 +5,7 @@ const { localeFor } = require('./i18n');
 const player = require('./music-player');
 const companion = require('./music-companion');
 const { audiusArt } = require('./music-sources');
+const { WATCH_TOGETHER } = require('./music-youtube');
 
 const SNOWFLAKE = /^\d{16,22}$/;
 const VOICE_PERMISSIONS = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.Connect];
@@ -257,7 +258,7 @@ async function mutate(guild, actorId, form) {
   catch (error) {
     const query=action==='play' && player.alternativeQuery(error);
     if (!query) throw error;
-    const results=await player.search(guild,actorId,query,{channelId}).catch(()=>null);
+    const results=await player.search(guild,actorId,query,{channelId,videoFallback:!!error.videoId}).catch(()=>null);
     if (!results?.length) throw error;
     return {...await state(guild,actorId,channelId),results};
   }
@@ -314,6 +315,8 @@ async function render(guild, session, { readOnly = false } = {}) {
   const labels = {
     states, empty: t('Nincs aktív zeneszám', 'Nothing playing'), emptyQueue: t('A várólista üres.', 'The queue is empty.'),
     results: t('Válassz számot a lejátszáshoz', 'Pick a track to play'),
+    copy:t('Link másolása','Copy link'), copied:t('Link másolva','Link copied'),
+    selectLink:t('Másold ki a kijelölt linket.','Copy the selected link.'),
     alternatives: t('A link hangja nem érhető el. Válassz a találatok közül.', 'Audio from this link is unavailable. Choose a result.'),
     liveUnsupported:t('Használj asztali Chrome-ot vagy Edge-et a laphanghoz.','Use desktop Chrome or Edge to share tab audio.'),
     liveTab:t('Egy böngészőlapot válassz, és engedélyezd a lap hangját.','Select a browser tab and enable tab audio.'),
@@ -349,6 +352,15 @@ async function render(guild, session, { readOnly = false } = {}) {
       'Join voice, then paste a YouTube link (Ctrl+V) to play or queue the selected track. Radio links add only that track.')}</small>
     <div class="music-results" data-music-results aria-live="polite" hidden></div>
     </form>
+    <div class="music-share" data-music-together hidden>
+      <h3>Watch Together</h3>
+      <p>${t('A hangcsatornában nyisd meg a 🚀 Alkalmazások menüt, indítsd el a Watch Togethert, és illeszd be a linket. A többiek a Csatlakozás gombbal léphetnek be. Hangmegosztás nem kell.',
+        'Open 🚀 Apps in voice, start Watch Together and paste this link. Others can select Join. No audio sharing is needed.')}</p>
+      <label class="music-field">${t('YouTube-link','YouTube link')}<input type="text" readonly data-music-video></label>
+      <div class="music-actions"><button type="button" class="btn" data-music-copy>${labels.copy}</button>
+        <a target="_blank" rel="noopener noreferrer" href="${WATCH_TOGETHER}">${t('Watch Together adatlap','About Watch Together')} ↗</a></div>
+      <output data-music-copied role="status"></output>
+    </div>
     <div class="music-share">
       <h3>🎧 NEXA DJ</h3>
       <p>${t('Egy megosztással több számot is kérhettek a Discordon. Maradj a hangcsatornában és hagyd nyitva a DJ lapot.','Share once and request more videos from Discord. Stay in voice and keep the DJ tab open.')}</p>
@@ -442,7 +454,7 @@ async function render(guild, session, { readOnly = false } = {}) {
     </section>
     <div class="music-grid">${add}${queue}</div>
     ${alwaysOn || policy ? `<div class="music-grid">${alwaysOn}${policy}</div>` : ''}
-  </section><script src="/assets/nexa-music.js?v=audio4" defer></script>`;
+  </section><script src="/assets/nexa-music.js?v=audio5" defer></script>`;
 }
 
 // Isolate the opt-in display capture from the dashboard. No remote script

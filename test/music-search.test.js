@@ -373,8 +373,59 @@ test('Padka without an available recording offers a safe browser handoff without
     options:{getSubcommand:()=> 'lejatszas',getString:()=> 'https://youtu.be/9y_Qf_0inKk?si=share',getChannel:()=>null},editReply:async payload=>payload});
   assert.match(reply.content,/Padka/);
   const buttons=reply.components[0].toJSON().components;
-  assert.equal(buttons[0].url,'https://nexa.example.org/dashboard/guild/'+id+'/music/dj#video=9y_Qf_0inKk');
-  assert.equal(buttons[1].url,'https://nexa.example.org/dashboard/guild/'+id+'/music#share=9y_Qf_0inKk');
-  assert.match(buttons[2].custom_id,/upload/);
+  assert.match(reply.content,/Watch Together/);
+  assert.ok(reply.content.includes('`https://www.youtube.com/watch?v=9y_Qf_0inKk`'));
+  assert.doesNotMatch(JSON.stringify(reply),/si=share/);
+  assert.equal(buttons[0].url,'https://discord.com/application-directory/880218394199220334');
+  assert.equal(buttons[1].url,'https://nexa.example.org/dashboard/guild/'+id+'/music/dj#video=9y_Qf_0inKk');
+  assert.equal(buttons[2].url,'https://nexa.example.org/dashboard/guild/'+id+'/music#share=9y_Qf_0inKk');
+  assert.match(buttons[3].custom_id,/upload/);
   assert.doesNotMatch(JSON.stringify(reply),/147000000000000002|googlevideo/);
+});
+
+test('Archive sees only normalized artist and title after a confirmed YouTube request misses Audius',async t=>{
+  const meta={artist:'Joth - Topic',title:'Joth - Cyberpunk Moonlight Sonata (Official Audio)'};
+  const match={source:'archive',artist:'Joth',title:'Cyberpunk Moonlight Sonata'};
+  const archive=t.mock.method(sources,'searchArchive',async()=>match);
+  const audius=t.mock.method(sources,'searchAudius',async()=>[]);
+  assert.equal(await catalog.recording('no-video','actor',meta,{}),null);
+  assert.equal(archive.mock.callCount(),0);
+  assert.equal(await catalog.recording('private-guild','private-member',meta,{},'u01aEH4QhbM'),match);
+  assert.deepEqual(archive.mock.calls[0].arguments,['joth','cyberpunk moonlight sonata']);
+  audius.mock.mockImplementation(async()=>[{...match,source:'audius'}]);
+  assert.equal((await catalog.recording('found','member',meta,{},'u01aEH4QhbM')).source,'audius');
+  assert.equal(await catalog.recording('secret','member',{...meta,title:'secret@example.net'}, {},'u01aEH4QhbM'),null);
+  assert.equal(archive.mock.callCount(),1);
+  audius.mock.mockImplementation(async()=>{throw Error('offline');});
+  assert.equal(await catalog.recording('unavailable','member',meta,{},'u01aEH4QhbM'),match);
+  archive.mock.mockImplementation(async()=>{throw Error('timeout');});
+  assert.equal(await catalog.recording('timeout','member',meta,{},'u01aEH4QhbM'),null);
+});
+
+test('Sign-in failure offers Watch Together even without a dashboard or a search provider',async t=>{
+  const id='147000000000000001';
+  t.mock.method(require('../src/config'),'dashboardUrl',()=>null);
+  t.mock.method(player,'act',async()=>{throw Object.assign(new Error('metadata only'),{status:422,videoId:'9y_Qf_0inKk',
+    loginRequired:true,metadata:{title:'T. Danny - Padka',artist:'T. Danny'}});});
+  t.mock.method(player,'search',async()=>{throw Error('provider offline');});
+  const reply=await music.handleMusicCommand({user:{id:'147000000000000002'},guild:{id},guildId:id,commandName:'music',deferred:true,
+    options:{getSubcommand:()=> 'play',getString:()=> 'https://youtu.be/9y_Qf_0inKk?si=share',getChannel:()=>null},editReply:async payload=>payload});
+  assert.match(reply.content,/requires sign-in/);
+  assert.match(reply.content,/Watch Together/);
+  assert.equal(reply.components[0].toJSON().components[0].url,'https://discord.com/application-directory/880218394199220334');
+  assert.deepEqual(reply.allowedMentions,{parse:[]});
+});
+
+test('Link alternatives reuse local suggestions without Gemini or another remote search',async t=>{
+  const ai=gemini(t,()=>({music:true,query:'Wrong'}));
+  const cover={source:'audius',artist:'T. Danny',title:'Padka (cover)'};
+  const api=t.mock.method(sources,'searchAudius',async()=>[cover]);
+  t.mock.method(sources,'searchArchive',async()=>null);
+  const meta={artist:'T. Danny',title:'T. Danny - Padka (Official Music Video)'};
+  assert.equal(await catalog.recording('suggestions','actor',meta,{},'9y_Qf_0inKk'),null);
+  const query=player.alternativeQuery({status:422,metadata:meta});
+  assert.deepEqual(await catalog.find('suggestions','actor',query,false,{},true),[cover]);
+  await assert.rejects(catalog.find('other-guild','actor',query,false,{},true),{status:404});
+  assert.equal(api.mock.callCount(),1);
+  assert.equal(ai.mock.callCount(),0);
 });

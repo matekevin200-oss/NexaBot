@@ -7,7 +7,7 @@ const {
 } = require('discord.js');
 const { localeFor } = require('./i18n');
 const music = require('./music-player');
-const { youtubeLink } = require('./music-youtube');
+const { youtubeLink, WATCH_TOGETHER } = require('./music-youtube');
 const { explicitRequest } = require('./music-search');
 const { isAcknowledgement } = require('./conversation-filter');
 
@@ -203,7 +203,7 @@ function playbackEmbed(state, t, showProgress=false) {
   if (state?.connected && state.channelId) embed.addFields({
     name: t('Hangcsatorna', 'Voice channel'), value: `<#${state.channelId}>`, inline: true
   });
-  const source = { youtube:'YouTube', dj:'YouTube · NEXA DJ', library:t('Szerver zenetára','Server library'), audius:'Audius',
+  const source = { youtube:'YouTube', dj:'YouTube · NEXA DJ', library:t('Szerver zenetára','Server library'), audius:'Audius', archive:'Internet Archive',
     direct:t('Hanglink','Audio link'),upload:t('Hangfájl','Audio file'),local:t('Hangfájl','Audio file'),tab:'NEXA Live' };
   if (current && Object.hasOwn(source,current.source)) {
     embed.addFields({ name:t('Hangforrás','Audio source'),value:source[current.source],inline:true });
@@ -610,7 +610,7 @@ function actionReply(action, state, t, language) {
 
 async function searchReply(guild, userId, query, language, options = {}) {
   const tracks = await music.search(guild, userId, query, options);
-  if (!tracks) return null;
+  if (!tracks?.length) return null;
   const t = translate(language);
   const menu = new StringSelectMenuBuilder().setCustomId(PREFIX + 'pick:' + language)
     .setPlaceholder(t('Válassz számot a lejátszáshoz', 'Pick a track to play'))
@@ -630,7 +630,7 @@ async function searchReply(guild, userId, query, language, options = {}) {
 
 async function linkAlternatives(interaction,error,language,t,channelId) {
   const query=music.alternativeQuery(error);
-  const result=query && await searchReply(interaction.guild,interaction.user.id,query,language,{channelId}).catch(()=>null);
+  const result=query && await searchReply(interaction.guild,interaction.user.id,query,language,{channelId,videoFallback:!!error.videoId}).catch(()=>null);
   const response=result ? {...result, content:t(
     'A link hangja nem érhető el. Ezek hasonló Audius-találatok. Válaszd ki, melyiket indítsam.',
     'Audio from this link is unavailable. Pick a similar recording from Audius below.')} : replyPayload(errorMessage(error,t));
@@ -639,21 +639,28 @@ async function linkAlternatives(interaction,error,language,t,channelId) {
     'YouTube requires sign-in on the bot server. You can pick an alternative below.');
   if (error.status===422 && error.metadata && (!result || error.videoId)) {
     const row=new ActionRowBuilder();
-    const base=require('./config').dashboardUrl?.(interaction.guild.id);
-    if (/^https:\/\//.test(base || '') && /^[\w-]{11}$/.test(error.videoId || '')) {
-      // Only a public video ID, never a signed CDN link or Discord user data.
-      row.addComponents(new ButtonBuilder().setStyle(ButtonStyle.Link)
-        .setURL(base+'/music/dj#video='+error.videoId).setLabel(t('DJ-mód indítása','Start DJ mode')));
-      row.addComponents(new ButtonBuilder().setStyle(ButtonStyle.Link)
-        .setURL(base+'/music#share='+error.videoId).setLabel(t('Böngészőlap hangja','Share tab audio')));
-      if (!result && error.loginRequired) response.content=t(
-        'A YouTube bejelentkezést kér a bot szerverén. A DJ egyszer indítsa el a DJ-módot számítógépen. Utána használhatjátok a `/play` parancsot.',
-        'YouTube requires sign-in on the bot server. A DJ can start DJ mode once on desktop, then use `/play` for each track.'
-      )+'\n'+safeText(error.metadata.title,150);
-      if (!result && !error.loginRequired) response.content=t(
-        'A YouTube ehhez a videóhoz nem adott közvetlen hangot. Ha jogosult vagy a megosztásra, számítógépen a webes lejátszóból küldhetsz hangot a saját VC-dbe.',
-        'YouTube did not provide direct audio for this video. On desktop you can share permitted tab audio to your voice channel through the web player.'
-      )+'\n'+safeText(error.metadata.title,150);
+    if (/^[\w-]{11}$/.test(error.videoId || '')) {
+      const video = 'https://www.youtube.com/watch?v='+error.videoId;
+      if (!result) {
+        const problem = error.loginRequired
+          ? t('A YouTube bejelentkezést kér a bot szerverén.', 'YouTube requires sign-in on the bot server.')
+          : t('A bot nem talált lejátszható hangot.', 'The bot could not find playable audio.');
+        response.content = safeText(error.metadata.title,150)+'\n'+problem;
+      }
+      // The app directory cannot start the activity or prefill the video.
+      response.content += '\n\n'+t(
+        'Az eredeti videóhoz a hangcsatornában nyisd meg a **🚀 Alkalmazások → Watch Together** menüt, és illeszd be ezt a linket. Hangmegosztás nem kell.',
+        'For the original video, open **🚀 Apps → Watch Together** in voice and paste this link. No audio sharing is needed.'
+      )+'\n`'+video+'`';
+      row.addComponents(new ButtonBuilder().setStyle(ButtonStyle.Link).setURL(WATCH_TOGETHER)
+        .setLabel(t('Watch Together adatlap','About Watch Together')));
+      const base = require('./config').dashboardUrl?.(interaction.guild.id);
+      if (/^https:\/\//.test(base || '')) {
+        row.addComponents(new ButtonBuilder().setStyle(ButtonStyle.Link)
+          .setURL(base+'/music/dj#video='+error.videoId).setLabel(t('DJ-mód indítása','Start DJ mode')));
+        row.addComponents(new ButtonBuilder().setStyle(ButtonStyle.Link)
+          .setURL(base+'/music#share='+error.videoId).setLabel(t('Böngészőlap hangja','Share tab audio')));
+      }
     }
     row.addComponents(new ButtonBuilder().setStyle(ButtonStyle.Primary).setCustomId(PREFIX+'upload:'+language)
       .setLabel(t('Hangfájl lejátszása','Play audio file')));

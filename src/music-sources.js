@@ -221,9 +221,10 @@ async function youtubeRequest(target, options) {
   });
 }
 
-async function openResponse(initialUrl, approved, headers, maxRedirects = MAX_REDIRECTS) {
+async function openResponse(initialUrl, approved, headers, maxRedirects = MAX_REDIRECTS, timeout = REQUEST_TIMEOUT_MS) {
+  if (timeout <= 0) throw timedOut();
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeout);
   timer.unref();
   let url = initialUrl;
   try {
@@ -272,10 +273,11 @@ function artwork(value) {
   } catch { return null; }
 }
 
-async function metadataJson(endpoint, maxBytes = MAX_METADATA_BYTES) {
-  const { response } = await openResponse(endpoint, url => url.hostname === endpoint.hostname, { Accept: 'application/json' }, 0);
+async function metadataJson(endpoint, maxBytes = MAX_METADATA_BYTES, until = Infinity) {
+  const { response } = await openResponse(endpoint, url => url.hostname === endpoint.hostname, { Accept: 'application/json' }, 0,
+    Math.min(REQUEST_TIMEOUT_MS, until-Date.now()));
   response.setTimeout(5_000, () => response.destroy(timedOut()));
-  const deadline = setTimeout(() => response.destroy(timedOut()), 8_000);
+  const deadline = setTimeout(() => response.destroy(timedOut()), Math.min(8_000, until-Date.now()));
   deadline.unref();
   try {
     const parts = [];
@@ -308,10 +310,10 @@ async function youtubeMetadata(id) {
     artworkUrl:details?.artworkUrl || 'https://i.ytimg.com/vi/'+id+'/hqdefault.jpg',durationMs:null};
 }
 
-async function searchAudius(query) {
+async function searchAudius(query, until) {
   const endpoint = new URL('search', AUDIUS_API);
   endpoint.search = new URLSearchParams({ query, limit: '12', app_name: 'NexaBot' });
-  const { data } = await metadataJson(endpoint, 512 * 1024);
+  const { data } = await metadataJson(endpoint, 512 * 1024, until);
   if (!Array.isArray(data)) throw unavailable();
   const tracks = [];
   for (const item of data) {
@@ -328,6 +330,82 @@ async function searchAudius(query) {
   }
   return tracks;
 }
+
+// Public YouTube title fallback only. Keep item identities out of serialized
+// tracks, and never accept a caller-provided Archive URL or arbitrary filename.
+const archiveRecordings = new WeakMap();
+const archiveLicenses = ['zero','mark'].flatMap(kind => ['https','http'].map(
+  scheme => `${scheme}://creativecommons.org/publicdomain/${kind}/1.0/`));
+const archiveLicenseFilter = archiveLicenses.map(url => `licenseurl:"${url}"`).join(' OR ');
+
+function normalizeTitle(text) {
+  return text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+}
+
+function restricted(item) {
+  return !item || item.private || item.is_dark || item.dark || item.noindex ||
+    item['access-restricted-item'] || item.stream_only || item['stream-only'] || item.restricted;
+}
+
+function exactItem(item, artist, title) {
+  return !restricted(item) && typeof item.identifier === 'string' && /^[a-z0-9][\w.-]{0,99}$/i.test(item.identifier) &&
+    archiveLicenses.includes(item.licenseurl) && typeof item.creator === 'string' && typeof item.title === 'string' &&
+    normalizeTitle(item.creator) === artist && normalizeTitle(item.title) === title;
+}
+
+async function archiveFile(id, artist, title, deadline) {
+  const item = await metadataJson(new URL('https://archive.org/metadata/'+id), 256*1024, deadline);
+  const info = item?.metadata;
+  if (restricted(item) || !exactItem(info,artist,title) || info.identifier !== id ||
+      info.mediatype !== 'audio' || !Array.isArray(item.files)) return null;
+  const files = item.files.filter(f => typeof f?.name === 'string' && /\.mp3$/i.test(f.name));
+  if (files.length !== 1) return null;
+  const file = files[0];
+  const seconds = Number(file.length), bytes = Number(file.size);
+  if (restricted(file) || (file.licenseurl && !archiveLicenses.includes(file.licenseurl)) ||
+      file.name.length > 200 || /[\\/%?#\u0000-\u001f\u007f]|\.\./u.test(file.name) ||
+      /(?:^|[\s._-])(?:sample|preview|snippet)(?:[\s._-]|$)/i.test(file.name) ||
+      !(seconds >= 30 && seconds <= 1800) || !Number.isSafeInteger(bytes) || bytes < 100000 || bytes > 80*1024*1024 ||
+      (file.title && normalizeTitle(String(file.title)) !== title) ||
+      [file.artist,file.creator].some(a => a && normalizeTitle(String(a)) !== artist)) return null;
+  return { name:file.name, bytes, durationMs:Math.round(seconds*1000), artist:cleanLabel(info.creator), title:cleanLabel(info.title) };
+}
+
+async function searchArchive(artist, title) {
+  if (![artist,title].every(value => typeof value === 'string' && value.length >= 2 &&
+      value.length <= 120 && /^[\p{L}\p{N} ]+$/u.test(value))) return null;
+  const deadline = Date.now()+4500;
+  const query = `mediatype:audio AND (${archiveLicenseFilter}) AND title:"${title}" AND creator:"${artist}"`;
+  const endpoint = new URL('https://archive.org/advancedsearch.php');
+  endpoint.search = new URLSearchParams({ q:query, output:'json', 'fl[]':'identifier,title,creator,licenseurl', rows:'6' });
+  const result = (await metadataJson(endpoint,MAX_METADATA_BYTES,deadline))?.response;
+  if (!Array.isArray(result?.docs) || result.numFound !== result.docs.length || result.docs.length > 6) return null;
+  const matches = result.docs.filter(item => exactItem(item,artist,title));
+  if (matches.length !== 1) return null;
+  const id = matches[0].identifier;
+  const file = await archiveFile(id,artist,title,deadline);
+  if (!file) return null;
+  const track = { source:'archive', artist:file.artist, title:file.title, durationMs:file.durationMs };
+  archiveRecordings.set(track,{ id, artist, title, file, freshUntil:Date.now()+5000 });
+  return track;
+}
+
+async function archiveTarget(entry) {
+  const { id, artist, title, file } = entry;
+  // Do not play a queued or repeated item whose access, licence or file changed.
+  if (entry.freshUntil <= Date.now()) {
+    const current = await archiveFile(id,artist,title,Date.now()+3000);
+    if (!current || current.name !== file.name || current.bytes !== file.bytes ||
+        current.durationMs !== file.durationMs) throw unavailable();
+  }
+  entry.freshUntil = 0;
+  const path = id+'/'+encodeURIComponent(file.name);
+  const target = new URL('https://archive.org/download/'+path);
+  return { target, approved:url => url.href === target.href ||
+    (/^(?:ia|dn)\d+(?:\.[a-z0-9-]+)?\.archive\.org$/.test(url.hostname) &&
+      !url.search && /^\/\d{1,3}\/items\//.test(url.pathname) && url.pathname.split('/').slice(3).join('/') === path) };
+}
+
 
 function audiusArt(value) {
   if (!value) return null;
@@ -470,6 +548,7 @@ async function open(track, settings) {
   const video = track?.[youtubeVideo];
   const attachment = uploadedMedia.get(track);
   const entry = libraryEntries.get(track);
+  const archive = archiveRecordings.get(track);
   let target, approved;
   if (video) {
     const cached = pendingMedia.get(track);
@@ -491,6 +570,8 @@ async function open(track, settings) {
     }
     if (media) youtube.unavailable('media-open');
     throw missingAudio('YouTube', track, video, reason);
+  } else if (archive) {
+    ({target,approved} = await archiveTarget(archive));
   } else if (attachment) {
     target = attachment;
     approved = url => url.href === attachment.href;
@@ -507,11 +588,17 @@ async function open(track, settings) {
   }
   let response, url;
   try {
-    ({response,url} = await openResponse(target, approved, { Accept: 'audio/*, application/ogg, application/octet-stream' }));
+    ({response,url} = await openResponse(target, approved, { Accept: 'audio/*, application/ogg, application/octet-stream' },
+      MAX_REDIRECTS, archive ? 6000 : REQUEST_TIMEOUT_MS));
   } catch (error) {
     if (attachment) throw new MusicSourceError(422,'The Discord file expired or is unavailable. Send it again.',
       'A Discord-fájl lejárt vagy nem érhető el. Töltsd fel újra.');
     throw error;
+  }
+  if (archive && (!/^audio\/mpeg(?:;|$)/i.test(response.headers['content-type'] || '') ||
+      (response.headers['content-length'] && Number(response.headers['content-length']) !== archive.file.bytes))) {
+    response.destroy();
+    throw unavailable();
   }
   if (!validAudioType(response.headers['content-type'], url)) {
     response.destroy();
@@ -528,4 +615,4 @@ function monitor(response) {
   return response;
 }
 
-module.exports = { resolve, open, youtubeMetadata, libraryTracks, upload, localAudio, localSize, MAX_UPLOAD, searchAudius, audiusArt, sanitizeSourceSettings, normalizeSettings, isPublicAddress, MusicSourceError };
+module.exports = { resolve, open, youtubeMetadata, libraryTracks, upload, localAudio, localSize, MAX_UPLOAD, searchAudius, searchArchive, normalizeTitle, audiusArt, sanitizeSourceSettings, normalizeSettings, isPublicAddress, MusicSourceError };

@@ -49,7 +49,15 @@ A próba jelzi például, ha egy rang választópaneljét csak a rang megszerzé
 
 ## NEXA Music Center
 
-### Közös YouTube-lejátszás a Discordon
+### Zene YouTube-linkkel, feltöltés nélkül
+
+Lépj be egy hangcsatornába, indítsd el a `/play` parancsot, és a `query` mezőbe másold be a YouTube-linket. A NEXA a szerverről játssza le az elérhető hangot. Ehhez külön gép vagy DJ nem kell.
+
+Ha a YouTube nem ad hangot, a bot a szerver zenetárában, majd az Audiuson keres. Ha nincs pontos egyezés, az Internet Archive CC0 vagy Public Domain Mark jelölésű felvételeit is ellenőrzi. Csak egyező előadó és teljes cím esetén választ automatikusan. Az archívumból egyértelműen azonosítható, egyetlen nyilvános MP3-at tartalmazó tételeket fogad el. A cím és az előadó egyezése önmagában nem garantálja, hogy a két felvétel azonos.
+
+Ha nincs alkalmas forrás, a Discord hangcsatornájában nyisd meg a **🚀 Alkalmazások → Watch Together** menüt, és a keresőbe másold be a NEXA válaszában kapott linket. A webes lejátszóban a **Link másolása** gomb is segít. A többiek a **Csatlakozás** gombbal léphetnek be. Ez külön Discord-tevékenység, saját lejátszási listával. A NEXA nem indítja el helyetted. A szerveren engedélyezni kell a tevékenységeket, és a YouTube korlátozhatja a beágyazást.
+
+### Közös YouTube-lejátszás DJ-vel
 
 1. A DJ csatlakozik a hangcsatornához, majd asztali Chrome-ban vagy Edge-ben a szerver **Zene** oldaláról megnyitja a **DJ-módot**. Ehhez webes zenei hozzáférés, zenevezérlési jogosultság és beszédjog szükséges.
 2. A **DJ-mód indítása** után a DJ a **NEXA DJ** böngészőlapot választja a lap hangjával együtt. A lapot a zenehallgatás végéig nyitva kell hagyni. A megosztás kizárólag erre a lapra vonatkozik. A bot csak a hangot kapja meg.

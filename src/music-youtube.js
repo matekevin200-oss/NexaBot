@@ -205,4 +205,5 @@ function permitted(url) {
   return url.protocol === 'https:' && !url.port && !url.username && !url.password &&
     url.hostname.endsWith('.googlevideo.com') && url.pathname === '/videoplayback';
 }
-module.exports = { youtubeLink, publicAudio, permitted, unavailable };
+const WATCH_TOGETHER = 'https://discord.com/application-directory/880218394199220334';
+module.exports = { youtubeLink, publicAudio, permitted, unavailable, WATCH_TOGETHER };
