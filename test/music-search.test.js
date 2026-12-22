@@ -373,7 +373,8 @@ test('Padka without an available recording offers a safe browser handoff without
     options:{getSubcommand:()=> 'lejatszas',getString:()=> 'https://youtu.be/9y_Qf_0inKk?si=share',getChannel:()=>null},editReply:async payload=>payload});
   assert.match(reply.content,/Padka/);
   const buttons=reply.components[0].toJSON().components;
-  assert.equal(buttons[0].url,'https://nexa.example.org/dashboard/guild/'+id+'/music#share=9y_Qf_0inKk');
-  assert.match(buttons[1].custom_id,/upload/);
+  assert.equal(buttons[0].url,'https://nexa.example.org/dashboard/guild/'+id+'/music/dj#video=9y_Qf_0inKk');
+  assert.equal(buttons[1].url,'https://nexa.example.org/dashboard/guild/'+id+'/music#share=9y_Qf_0inKk');
+  assert.match(buttons[2].custom_id,/upload/);
   assert.doesNotMatch(JSON.stringify(reply),/147000000000000002|googlevideo/);
 });

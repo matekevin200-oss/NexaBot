@@ -74,6 +74,7 @@ src/music-search.js
 src/music-companion.js
 src/music-player.js
 src/music-web.js
+src/music-dj.js
 src/music-live.js
 src/music.js
 src/voice-rooms.js

@@ -49,7 +49,18 @@ A próba jelzi például, ha egy rang választópaneljét csak a rang megszerzé
 
 ## NEXA Music Center
 
-Lépj be egy hangcsatornába. A `/play` parancsnál írd a szám címét vagy az előadó nevét a `query` mezőbe az első találat lejátszásához. A `/zene kereses` és a `/music search` legfeljebb öt lejátszható Audius-találatot mutat. A listából a keresést indító tag három percig választhat.
+### Közös YouTube-lejátszás a Discordon
+
+1. A DJ csatlakozik a hangcsatornához, majd asztali Chrome-ban vagy Edge-ben a szerver **Zene** oldaláról megnyitja a **DJ-módot**. Ehhez webes zenei hozzáférés, zenevezérlési jogosultság és beszédjog szükséges.
+2. A **DJ-mód indítása** után a DJ a **NEXA DJ** böngészőlapot választja a lap hangjával együtt. A lapot a zenehallgatás végéig nyitva kell hagyni. A megosztás kizárólag erre a lapra vonatkozik. A bot csak a hangot kapja meg.
+3. A szobában a zenevezérlésre jogosult tagok a `/play` parancs `query` mezőjébe illesztik a YouTube-linket. A következő link a várólistára kerül. A privát válaszban szüneteltetni, léptetni, hangerőt állítani, új számot kérni és a listát megnézni is lehet. A frissítés az aktuális állapotot mutatja.
+4. A DJ a **Megosztás befejezése** gombbal zárhatja le a kapcsolatot. A lap bezárása, a hangcsatornából kilépés, a jogosultság megszűnése vagy 30 perc tétlenség is bontja a megosztást. Új kapcsolathoz új engedély kell.
+
+Ha a bot szerverén a YouTube bejelentkezést kér, a Discord-válasz **DJ-mód indítása** gombja a kiválasztott videót készíti elő. A böngésző kérheti a lejátszás kézi indítását. Nem minden videó engedélyezi a beágyazást. Amennyiben a videó hangja nem indul el, a NEXA megpróbálja a szerverhez rendelt forrást vagy azonos című és előadójú felvételt. Csak megosztásra engedélyezett tartalmat használj.
+
+### Cím szerinti keresés és szerveres lejátszás
+
+Lépj be egy hangcsatornába. A `/play` parancsnál írd a szám címét vagy az előadó nevét a `query` mezőbe az első találat lejátszásához. A `/zene kereses` és a `/music search` legfeljebb öt zenetári vagy Audius-találatot mutat. A listából a keresést indító tag három percig választhat.
 
 A `/zene panel` vagy a `/musicpanel` paranccsal helyezd ki a panelt a zenekérések szövegcsatornájába. A hangcsatornában lévő tagok itt közvetlenül is beírhatják a címet, vagy használhatják a **Zenekeresés** gombot. A rövid zenekérések értelmezéséhez a bot a ticketek Gemini-beállításait használja (`GEMINI_API_KEY`, `NEXA_TICKET_GEMINI_MODEL`). A Gemini kiesésekor az eredeti szöveg alapján keres. A webes irányítópult **Zene** menüjében is kereshetsz és vezérelheted a kiválasztott csatornát.
 
@@ -60,6 +71,8 @@ A **Cím vagy link** gombbal előadót, számcímet vagy YouTube-linket adhatsz 
 Ha nincs elérhető külön hangsáv, a NEXA az adott nyilvános videó közvetlenül elérhető, hangot is tartalmazó MP4 vagy WebM változatát is ellenőrzi. Csak a hang jut el a Discordra.
 
 Ha csak a cím és az előadó érhető el, a NEXA az Audiuson is keres. Azonos előadó és teljes cím esetén elindíthatja a találatot. Más verziók közül te választhatsz. A közvetlen HTTPS hangfájlok tartományát a **Zene** menüben vagy a `NEXA_MUSIC_ALLOWED_HOSTS` változóban lehet engedélyezni. A **Zene → Jogosultságok és hangforrások** részben egy YouTube- vagy Spotify-linkhez saját engedélyezett hangforrást is rendelhetsz.
+
+A hangforrás-hozzárendelésben a két URL után egy harmadik mező is megadható, például `YouTube-link | HTTPS-hanglink | Előadó - Számcím`. A névvel ellátott szám a címével és az eredeti linkkel is indítható. A kétmezős sorok továbbra is használhatók.
 
 **Üzemeltetői hangpróba** – A `NEXA_MUSIC_PROBE` opcionális beállítás formája `videóazonosító@Unix-időbélyeg`, másodpercben. Indításkor a bot a megadott időtől számított 15 percen belül folyamatonként egyszer ellenőrzi a nyilvános forrást. A `NEXA MUSIC check · decoded-audio` azt jelzi, hogy az FFmpeg hangot dekódolt. A próba nem csatlakozik Discordra, nem ír fájlt és nem változtat a várólistákon. A naplóban csak az eredmény és a hibakategória jelenik meg. A próba után ürítsd a változót.
 

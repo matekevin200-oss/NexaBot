@@ -4,7 +4,8 @@
 // of Node. Never forward a playlist, tracking data or an arbitrary host.
 function youtubeLink(value) {
   if (typeof value !== 'string' || value.length > 2048) return '';
-  const text = value.trim().replace(/^<([^<>]+)>$/, '$1');
+  // Accept a single Markdown share link as well as a raw address.
+  const text = value.trim().replace(/^\[[^\[\]\r\n]{1,250}\]\(([^()\s]+)\)$/u, '$1').replace(/^<([^<>]+)>$/, '$1');
   if (/[\s\\<>\u0000-\u001f\u007f]/u.test(text) ||
       !/^(?:https?:\/\/)?(?:(?:(?:www|music|m)\.)?youtube\.com|(?:www\.)?youtube-nocookie\.com|(?:www\.)?youtu\.be)\//i.test(text)) return '';
   let url;
@@ -179,19 +180,24 @@ function audioFrom(data, id) {
   return { ...format, title:video.title, artist:video.author };
 }
 
-async function publicAudio(id, retryRequest) {
+async function publicAudio(id, retryRequest, onFailure) {
   if (typeof id !== 'string' || !/^[\w-]{11}$/.test(id)) return null;
   try {
     return audioFrom(await player(id, retryRequest), id);
   } catch (error) {
     const problem = failure(error);
     unavailable('player-'+problem.message);
-    if (!problem.retry) return null;
+    if (!problem.retry) {
+      onFailure?.(problem.message);
+      return null;
+    }
   }
   try {
     return audioFrom(await watchPage(id, retryRequest), id);
   } catch (error) {
-    return unavailable('watch-'+failure(error).message);
+    const problem = failure(error);
+    onFailure?.(problem.message);
+    return unavailable('watch-'+problem.message);
   }
 }
 

@@ -110,7 +110,7 @@ async function lookup(guildId,query) {
 
 // Automatically substitute only the same artist AND the complete recording
 // title. Covers, mixes, similarly named artists and loose matches need a pick.
-async function recording(guildId, userId, metadata) {
+async function recording(guildId, userId, metadata, settings) {
   const title = normalize((metadata?.title || '').replace(/[\[(](?:official\s+)?(?:(?:music|lyric|lyrics)\s+)?(?:video|audio|lyrics|visualizer|klip)[\])]/giu, ' '));
   const artist = normalize((metadata?.artist || '').replace(/\s*-\s*Topic$/i, ''));
   const name = title.startsWith(artist+' ') ? title.slice(artist.length+1) : title;
@@ -118,12 +118,14 @@ async function recording(guildId, userId, metadata) {
       /@|(?:\d[ ().+-]*){10,}/.test(metadata.artist+metadata.title) ||
       require('./ai').looksSensitive(metadata.artist+' '+metadata.title)) return null;
   if (!searches.consume(guildId+':'+userId).allowed || !guildSearches.consume(guildId).allowed) return null;
+  const approved = sources.libraryTracks(settings).filter(item=>normalize(item.artist||'')===artist && normalize(item.title)===name);
+  if (approved.length===1) return approved[0];
   const tracks = await lookup(guildId, artist+' '+name);
   return tracks.find(track => track.source==='audius' && normalize(track.artist || '')===artist &&
     [name,artist+' '+name].includes(normalize(track.title))) || null;
 }
 
-async function find(guildId, userId, input, plainMessage = false) {
+async function find(guildId, userId, input, plainMessage = false, settings) {
   const text = typeof input === 'string' ? input.replace(/\s+/gu, ' ').trim() : '';
   if (text.length < 2 || text.length > 200 || isLink(text)) {
     throw problem(400, 'Enter a song or artist name (2–200 characters).', 'Adj meg egy számcímet vagy előadót (2–200 karakter).');
@@ -137,6 +139,12 @@ async function find(guildId, userId, input, plainMessage = false) {
   }
 
   const literal=localTitle(text);
+  const key=normalize(literal);
+  const approved=sources.libraryTracks(settings).filter(item=>{
+    const title=normalize(item.title),artist=normalize(item.artist||'');
+    return title===key || artist+' '+title===key || title+' '+artist===key;
+  });
+  if (key && approved.length) return approved.slice(0,LIMIT);
   let tracks;
   try {
     // Explicit searches try the actual title first. Ordinary panel messages
@@ -169,7 +177,7 @@ function offer(guildId, userId, channelId, tracks) {
   return tracks.map(track => {
     const id = randomBytes(16).toString('hex');
     choices.set(id, { guildId, userId, channelId, track, expires: now + LIFETIME });
-    return { id, title: track.title, artist: track.artist, durationMs: track.durationMs, artworkUrl: track.artworkUrl };
+    return { id, source:track.source, title: track.title, artist: track.artist, durationMs: track.durationMs, artworkUrl: track.artworkUrl };
   });
 }
 

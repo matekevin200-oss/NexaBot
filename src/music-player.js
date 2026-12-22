@@ -7,6 +7,7 @@ const { recordError } = require('./telemetry');
 const sources = require('./music-sources');
 const catalog = require('./music-search');
 const companion = require('./music-companion');
+const dj = require('./music-dj');
 
 // Only used to rate-limit a second source when a queued public stream expires.
 const youtubeRequesters = new WeakMap();
@@ -75,6 +76,7 @@ function readConfig(config = {}) {
     requireSameVoice: values.requireSameVoice !== false,
     sourceHosts,
     sourceLinks,
+    sourceTitles:values.sourceTitles && typeof values.sourceTitles==='object' ? values.sourceTitles : {},
     panelChannelId: safeId(values.panelChannelId),
     panelMessageId: safeId(values.panelMessageId)
   };
@@ -329,6 +331,7 @@ function destroyConnection(state) {
 function haltTrack(state) {
   const dispose = state.disposeSource;
   state.resource = null;
+  state.djStream = null;
   state.disposeSource = null;
   state.current = null;
   state.player.stop(true);
@@ -543,13 +546,17 @@ async function startTrack(state, track) {
   try {
     const opened=Date.now();
     const live = liveInputs.has(track);
-    try { stream = live ? liveInputs.get(track).stream : await sources.open(track,state.settings); }
+    const hosted = track.source==='dj';
+    try {
+      stream = hosted ? dj.open(track,state.guild.id,state.voiceChannelId)
+        : live ? liveInputs.get(track).stream : await sources.open(track,state.settings);
+    }
     catch (error) {
       if (shuttingDown) throw error;
       if (error.status === 422 && youtubeRequesters.has(track) && alternativeQuery(error)) {
         // The player response can succeed but its temporary audio URL can
         // expire before the queue reaches this track. Never pick a loose match.
-        const match = await catalog.recording(state.guild.id, youtubeRequesters.get(track), track).catch(() => null);
+        const match = await catalog.recording(state.guild.id, youtubeRequesters.get(track), track, state.settings).catch(() => null);
         if (!match || shuttingDown) throw error;
         track = match;
       } else if (track.source !== 'audius' || ![502,504].includes(error.status) || Date.now()-opened > 4000) {
@@ -568,7 +575,16 @@ async function startTrack(state, track) {
         if (metadata.artist && !track.artist) track.artist = metadata.artist;
       }
       changed(state);
-    }, track.source==='local' || track.source==='upload', live);
+    }, track.source==='local' || track.source==='upload', live || hosted);
+    if (hosted) {
+      state.djStream=stream;
+      stream.once('close',()=>{
+        if (state.djStream===stream && stream.readableEnded) state.djStream=null;
+        if (!stream.readableEnded) event(state,()=>{
+          if (resource && state.resource===resource) return trackFailed(state);
+        });
+      });
+    }
     if (live) stream.once('close', () => event(state, () => {
       if (state.current === track) return advance(state,'skip');
     }));
@@ -593,6 +609,7 @@ function remember(state, track) {
 }
 
 async function playQueued(state) {
+  state.queue=state.queue.filter(track=>track.source!=='dj' || dj.isCurrent(track));
   let failed;
   for (let attempts = 0; state.queue.length && attempts < 3; attempts++) {
     const next = state.queue[0];
@@ -629,6 +646,23 @@ async function advance(state, reason) {
 }
 
 async function trackFailed(state) {
+  const track=state.current;
+  if (state.djStream?.embedFailed && !state.djStream.heard && dj.isCurrent(track)) {
+    // Embedded playback was refused before any sound. Only fall back to
+    // this video's server mapping or an exact artist + title match.
+    const page='https://www.youtube.com/watch?v='+dj.video(track);
+    const alternate=await (state.settings.sourceLinks?.[page]
+      ? sources.resolve(page,state.settings,{playback:true})
+      : catalog.recording(state.guild.id,youtubeRequesters.get(track),track,state.settings)).catch(()=>null);
+    if (alternate && !shuttingDown && dj.isCurrent(track)) {
+      haltTrack(state);
+      try {
+        await startTrack(state,alternate);
+        changed(state);
+        return;
+      } catch {}
+    }
+  }
   void report(state.guild.id, 'decoder failed');
   state.error = trackError();
   await advance(state, 'failure');
@@ -681,7 +715,7 @@ async function editSettings(state, member, input) {
   }
   settings.requireSameVoice = settingBoolean(input.requireSameVoice, settings.requireSameVoice);
   if (input.sourceHosts !== undefined || input.sourceLinks !== undefined) {
-    const sourceConfig = sources.sanitizeSourceSettings(input.sourceHosts ?? settings.sourceHosts, input.sourceLinks ?? settings.sourceLinks);
+    const sourceConfig = sources.sanitizeSourceSettings(input.sourceHosts ?? settings.sourceHosts, input.sourceLinks ?? settings.sourceLinks, input.sourceTitles ?? settings.sourceTitles);
     Object.assign(settings, sourceConfig);
   }
   if (input.panelChannelId !== undefined || input.panelMessageId !== undefined) {
@@ -782,15 +816,19 @@ async function addTrack(state, member, input) {
     liveInputs.set(track,{stream:input.live,actor:member.id});
   } else if (input.audio) track = sources.localAudio(input.audio);
   else if (input.file) track = sources.upload(input.file);
+  if (!track && actorVoice(state.guild,member)===room.id) {
+    const link=require('./music-youtube').youtubeLink(input.input);
+    if (link) track=await dj.request(state.guild.id,room.id,link.slice(-11));
+  }
   if (!track) {
     try { track = await sources.resolve(input.input, state.settings, { playback: true }); }
     catch (error) {
       if (error.status !== 422 || !alternativeQuery(error)) throw error;
-      track = await catalog.recording(state.guild.id, member.id, error.metadata).catch(() => null);
+      track = await catalog.recording(state.guild.id, member.id, error.metadata, state.settings).catch(() => null);
       if (!track) throw error;
     }
   }
-  if (track.source === 'youtube' && !track.url) youtubeRequesters.set(track, member.id);
+  if ((track.source === 'youtube' && !track.url) || track.source==='dj') youtubeRequesters.set(track, member.id);
   state.manualLeave = false;
   await connect(state, room);
   if (input.live && (input.live.destroyed || actorVoice(state.guild,member) !== room.id)) {
@@ -846,15 +884,18 @@ async function runControl(state, action, input, config) {
     case 'pause':
       trackRequired(state);
       player.pause();
+      state.djStream?.emit('pausePlayer',true);
       break;
     case 'resume':
       trackRequired(state);
       player.unpause();
+      state.djStream?.emit('pausePlayer',false);
       break;
     case 'toggle':
       trackRequired(state);
       if ([voice.AudioPlayerStatus.Paused, voice.AudioPlayerStatus.AutoPaused].includes(player.state.status)) player.unpause();
       else player.pause();
+      state.djStream?.emit('pausePlayer',player.state.status===voice.AudioPlayerStatus.Paused);
       break;
     case 'skip':
       if (!state.current && !state.queue.length) trackRequired(state);
@@ -991,7 +1032,7 @@ async function search(guild, actorId, query, { channelId, plainMessage = false }
   const { member, settings } = await authorize(guild, actorId, 'play');
   const target = channelId || actorVoice(guild, member);
   if (target || plainMessage) checkSameVoice(guild, member, settings, target);
-  const tracks = await catalog.find(guild.id, actorId, query, plainMessage);
+  const tracks = await catalog.find(guild.id, actorId, query, plainMessage, settings);
   return tracks && catalog.offer(guild.id, actorId, target, tracks);
 }
 

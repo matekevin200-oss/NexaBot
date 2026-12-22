@@ -5037,6 +5037,10 @@ async function handleRequest(client, request, response, healthProvider = null, o
     const script=await require('node:fs/promises').readFile(require('node:path').resolve('assets','nexa-evolution.js'));
     return sendJavaScript(response,200,script);
   }
+  if (request.method === 'GET' && url.pathname === '/assets/nexa-dj.js') {
+    const script = await require('node:fs/promises').readFile(require('node:path').resolve('assets', 'nexa-dj.js'), 'utf8');
+    return sendJavaScript(response,200,script);
+  }
   if (request.method === 'GET' && url.pathname === '/assets/nexa-music.js') {
     const script = await require('node:fs/promises').readFile(require('node:path').resolve('assets', 'nexa-music.js'), 'utf8');
     const parse = require('./music-youtube').youtubeLink;
@@ -6028,9 +6032,9 @@ async function handleRequest(client, request, response, healthProvider = null, o
   }
 
 
-  const musicMatch = url.pathname.match(/^\/dashboard\/guild\/(\d{16,22})\/music(\/(?:state|upload))?$/);
+  const musicMatch = url.pathname.match(/^\/dashboard\/guild\/(\d{16,22})\/music(\/(?:state|upload|dj))?$/);
   if (musicMatch) {
-    const json = Boolean(musicMatch[2]) || (request.method === 'POST' && String(request.headers.accept || '').includes('application/json'));
+    const json = (Boolean(musicMatch[2]) && musicMatch[2]!=='/dj') || (request.method === 'POST' && String(request.headers.accept || '').includes('application/json'));
     const guild = client.guilds.cache.get(musicMatch[1]);
     const settings = guild ? getGuildConfig(guild.id) : null;
     const en = (session?.language || settings?.language) !== 'hu';
@@ -6053,6 +6057,12 @@ async function handleRequest(client, request, response, healthProvider = null, o
       }
 
       const music = require('./music-web');
+      if (musicMatch[2] === '/dj' && request.method==='GET') {
+        return sendHtml(response,200,music.djPage(session,member.voice?.channel?.name || (member.voice?.channelId && (en?'Your voice channel':'Saját hangcsatorna')),en),{
+          'Content-Security-Policy':"default-src 'self'; frame-src https://www.youtube.com; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'",
+          'Referrer-Policy':'strict-origin-when-cross-origin'
+        });
+      }
       if (musicMatch[2] === '/upload') {
         if (request.method !== 'POST') return respondError(405, denied);
         if (!session.csrf || request.headers['x-nexa-csrf'] !== session.csrf) return respondError(403, denied);
@@ -6075,7 +6085,7 @@ async function handleRequest(client, request, response, healthProvider = null, o
         if (!channelId || (form.get('channelId') && form.get('channelId') !== channelId)) {
           return respondError(403,en?'Join the selected voice channel first.':'Lépj be a kiválasztott hangcsatornába.');
         }
-        return sendJson(response,200,require('./music-live').issue(session, guild, channelId));
+        return sendJson(response,200,require('./music-live').issue(session, guild, channelId, form.get('mode')==='dj'));
       }
       const result = await music.mutate(guild, session.user.id, form);
       if (json) return sendJson(response, 200, result);
