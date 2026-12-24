@@ -1020,6 +1020,9 @@ function layout(title, content, session = null, branding = null, language = null
     || title.startsWith('NEXA • Rendszerellenőrzés')
   ));
   const pageLanguage = (language || session?.language || 'en') === 'hu' ? 'hu' : 'en';
+  if (activePage === 'home' && Date.now() < Date.UTC(2027, 0, 3)) {
+    content = `<section class="card section" style="text-align:center;margin:16px auto;padding:20px" aria-label="2027"><h2>${pageLanguage === 'hu' ? '🎆 Visszaszámlálás 2027-ig' : '🎆 Countdown to 2027'}</h2><p id="nexa-newyear-countdown" style="font-size:clamp(20px,4vw,36px);font-weight:700;font-variant-numeric:tabular-nums">2027.01.01. 00:00 CET</p></section><script>(function(){const el=document.getElementById('nexa-newyear-countdown');if(!el)return;const target=Date.UTC(2026,11,31,23);function tick(){const n=Math.max(0,Math.ceil((target-Date.now())/1000));if(!n){el.textContent=${JSON.stringify(pageLanguage === 'hu' ? 'Boldog új évet! 🎉' : 'Happy New Year! 🎉')};return;}const pad=x=>String(x).padStart(2,'0');el.textContent=Math.floor(n/86400)+' ${pageLanguage === 'hu' ? 'nap' : 'days'} · '+pad(Math.floor(n/3600)%24)+':'+pad(Math.floor(n/60)%60)+':'+pad(n%60);}tick();setInterval(tick,1000);})();</script>` + content;
+  }
   const isGuildSettingsPage = content.includes('class="guild-settings');
   const publicPaths = { home: '/', platform: '/platform', commands: '/commands', guide: '/tudaskozpont', privacy: '/privacy', terms: '/terms', discover: '/discover', 'network-events': '/network/events' };
   const publicPath = publicPaths[activePage];
