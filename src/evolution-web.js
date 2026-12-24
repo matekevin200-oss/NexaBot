@@ -70,7 +70,8 @@ function ownerHeading(session,view,primaryOwner,saved){
       ['system',t('System','Rendszer'),t('Check the Discord connection and service availability.','Ellenőrizd a Discord-kapcsolatot és a szolgáltatások elérhetőségét.')],
       ['access',t('Access','Hozzáférések'),t('Review who can manage NEXA and which servers they can access.','Itt láthatod, ki kezelheti a NEXÁ-t, és mely szerverekhez fér hozzá.')],
       ['audit',t('Audit log','Eseménynapló'),t('Review recent errors and changes made by owners.','Nézd át a legutóbbi hibákat és a tulajdonosok módosításait.')],
-      ['operations',t('Operations','Műveletek'),t('Manage maintenance, security controls and announcements.','Karbantartás, biztonsági beállítások és közlemények.')]
+      ['operations',t('Operations','Műveletek'),t('Manage maintenance and security controls.','Karbantartás és biztonsági beállítások.')],
+      ['announcements',t('Global announcements','Globális közlemények'),t('Create and send announcements across the NEXA network.','Közlemények létrehozása és küldése a NEXA szerverhálózatán.')]
     ]:[]),
     ['activity',t('Activity','Aktivitás'),t('See recorded activity for the servers you manage.','Nézd meg a kezelt szervereid naplózott aktivitását.')]
   ];
