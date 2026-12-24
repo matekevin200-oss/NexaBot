@@ -88,20 +88,13 @@ client.rest.request = (options) => {
   return discordRequest(options);
 };
 
-function buildNewYearCountdownCommand() {
-  return new (require('discord.js').SlashCommandBuilder)()
-    .setName('visszaszamlalo').setDescription('Újévi visszaszámlálás 2027-ig')
-    .setDefaultMemberPermissions(require('discord.js').PermissionFlagsBits.ManageGuild)
-    .setDMPermission(false);
-}
-
 async function registerCommands(readyClient) {
   const rest = new REST({ version: '10' }).setToken(process.env.DISCORD_TOKEN);
   await rest.put(
     Routes.applicationCommands(process.env.CLIENT_ID),
     {
       body: [...new Map([
-        buildNewYearCountdownCommand(),
+        ...require('./new-year').buildCommands(),
         buildSettingsCommand(),
         ...buildRpCommands(),
         buildSecurityCommand(),
@@ -323,19 +316,20 @@ client.once(Events.ClientReady, async (readyClient) => {
     await syncBelvGuildCommands(readyClient);
     require('./belv-roster').startBelvRosterMonitor(readyClient);
     require('./belv-activity').startJobs(readyClient);
+    require('./new-year').start(readyClient);
   }
 });
 
 client.on(Events.GuildMemberUpdate,(_old,member)=>{require('./belv-legal').syncAttorneyAggregate(member);});
 client.on(Events.InteractionCreate, async interaction => {
-  if (!interaction.isChatInputCommand() || interaction.commandName !== 'visszaszamlalo') return handleInteraction(interaction);
+  const newYear = require('./new-year');
+  if (!interaction.isChatInputCommand() || !newYear.isNewYearCommand(interaction.commandName)) return handleInteraction(interaction);
   try {
-    if (!interaction.inGuild() || !interaction.memberPermissions?.has(require('discord.js').PermissionFlagsBits.ManageGuild)) {
-      return await interaction.reply({content:'Ehhez Szerver kezelése jogosultság szükséges.',flags:64});
+    const owner = require('./config').getOwnerSettings();
+    if (owner.blacklistedUsers.includes(interaction.user.id) && interaction.user.id !== getBotOwnerId()) {
+      return await interaction.reply({content:'A NEXA Bot használata ennél a fióknál le van tiltva.',flags:64});
     }
-    const target = Math.floor(Date.UTC(2026,11,31,23)/1000);
-    const description = Date.now() >= target*1000 ? '🎉 Boldog új évet!' : '🎆 2027 kezdete: <t:'+target+':F>\nHátralévő idő: <t:'+target+':R>';
-    await interaction.reply({embeds:[{title:'🎆 NEXA – Újévi visszaszámláló',description,color:0x7657ff}],allowedMentions:{parse:[]}});
+    await newYear.handleInteraction(interaction);
   } catch(error) {
     console.error('New Year countdown:',error.message);
     if (!interaction.replied && !interaction.deferred) await interaction.reply({content:'A visszaszámláló nem hozható létre.',flags:64}).catch(()=>{});
