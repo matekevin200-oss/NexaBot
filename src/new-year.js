@@ -788,7 +788,13 @@ function service() {
       return result;
     }),
     isOwner: (id) => config.isBotOwner(id),
-    announcementChannelId: (guild) => config.getGuildConfig(guild.id)?.channels?.announcements || null,
+    announcementChannelId: (guild) => {
+      const configured = config.getGuildConfig(guild.id)?.channels?.announcements;
+      const canSend = ch => ch && [0,5].includes(ch.type) && ch.permissionsFor?.(guild.members.me)?.has(['ViewChannel','SendMessages','EmbedLinks']);
+      const channels = [...guild.channels.cache.values()];
+      const named = channels.filter(ch => /bejelent|közlemény|kozlemeny|hírek|hirek|announcement|news|general|általános|altalanos|chat|cseveg/i.test(ch.name || ''));
+      return [guild.channels.cache.get(configured), guild.systemChannel, ...named].find(canSend)?.id || null;
+    },
     log: (event, id, error) => {
       console.error(`[new-year] ${event}${id ? ` (${id})` : ''}:`, error?.message || error);
       telemetry.recordError(error instanceof Error ? error : new Error(String(error)), { command: `new_year_${event}`, guildId: /^\d{15,25}$/.test(String(id)) ? String(id) : undefined }).catch(() => {});
