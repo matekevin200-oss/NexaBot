@@ -6018,8 +6018,10 @@ async function handleRequest(client, request, response, healthProvider = null, o
         for (const guild of client.guilds.cache.values()) {
           if (settings.blacklistedGuilds.includes(guild.id)) { skipped++; continue; }
           const config = getGuildConfig(guild.id);
-          const channel = config.channels.announcements && guild.channels.cache.get(config.channels.announcements);
-          if (!channel?.isTextBased() || !channel.permissionsFor?.(guild.members.me)?.has(['ViewChannel','SendMessages','EmbedLinks'])) { skipped++; continue; }
+          const canSend = ch => ch && [0,5].includes(ch.type) && ch.permissionsFor?.(guild.members.me)?.has(['ViewChannel','SendMessages','EmbedLinks']);
+          const candidates = [guild.channels.cache.get(config.channels.announcements), guild.systemChannel, ...guild.channels.cache.filter(ch => /^(?:announcements?|bejelent[eé]s(?:ek)?|k[oö]zlem[eé]ny(?:ek)?|h[ií]rek|news|general|[aá]ltal[aá]nos|chat|cseveg[oő])$/i.test(ch.name || '')).values()];
+          const channel = candidates.find(canSend);
+          if (!channel) { skipped++; continue; }
           try {
             await channel.send({ embeds: [{ title, description: body, color: 0x7c5cff, ...(image ? { image: { url: image } } : {}) }], allowedMentions: { parse: [] } });
             sent++;
