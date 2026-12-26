@@ -16,6 +16,7 @@ src/evolution-theme.js
 src/evolution-panels.js
 src/evolution-web.js
 src/ai.js
+src/ai-member-rollout.js
 src/ai-tools.js
 src/diagnosis.js
 src/diagnosis-checks.js

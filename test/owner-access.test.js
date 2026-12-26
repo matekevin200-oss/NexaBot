@@ -293,3 +293,68 @@ test('Global AI defaults to enabled in AI servers only and only the primary owne
   await setOwnerSettings({...seed,aiGlobalAccess:'false'});
   assert.equal(can(outsider,here),false);
 });
+
+test('The approved AI rollout targets only the original live installation and guilds already joined at approval',()=>{
+  const {targets,CUTOFF}=require('../src/ai-member-rollout');
+  const bot='600000000000000000',env={CLIENT_ID:bot,RENDER:'true',RENDER_EXTERNAL_HOSTNAME:'nexabot-25vo.onrender.com'};
+  const owner={aiGlobalAccess:true,blacklistedGuilds:[limited],remoteDisabledModules:[]};
+  const {client,guilds}=fixture();
+  client.user={id:bot};
+  guilds[0].joinedTimestamp=CUTOFF-10000;
+  guilds[1].joinedTimestamp=CUTOFF+1;
+  guilds[2].members.me={joinedTimestamp:CUTOFF-1000};
+  guilds[3].joinedTimestamp=CUTOFF-1000;
+  owner.blacklistedGuilds.push(guilds[3].id);
+  assert.deepEqual(targets(client,owner,env,CUTOFF),[guilds[0].id,guilds[2].id]);
+  for(const [changes,vars,time] of [
+    [{aiGlobalAccess:false},{},CUTOFF],[{maintenance:true},{},CUTOFF],[{remoteDisabledModules:['ai']},{},CUTOFF],
+    [{},{RENDER_EXTERNAL_HOSTNAME:'another.example'},CUTOFF],[{},{CLIENT_ID:outsider},CUTOFF],
+    [{},{RENDER:'false'},CUTOFF],[{},{},CUTOFF+86400000]
+  ])assert.deepEqual(targets(client,{...owner,...changes},{...env,...vars},time),[]);
+});
+
+test('PostgreSQL enables only modules.ai with an atomic history entry, honors a fresh block and never overwrites a later opt-out',async t=>{
+  const {PGlite}=require('@electric-sql/pglite');
+  const {activate,CUTOFF}=require('../src/ai-member-rollout');
+  const db=new PGlite();
+  t.after(()=>db.close());
+  await db.exec(`CREATE TABLE nexabot_schema_migrations(version integer PRIMARY KEY,name text NOT NULL);
+    CREATE TABLE nexabot_owner_settings(settings_key text PRIMARY KEY,settings jsonb NOT NULL);
+    CREATE TABLE nexabot_guild_configs(guild_id text PRIMARY KEY,config jsonb NOT NULL,updated_at timestamptz);
+    CREATE TABLE nexabot_config_versions(guild_id text,config jsonb NOT NULL,previous jsonb,actor_id text CHECK(actor_id IS NULL));`);
+  const {client,guilds}=fixture();
+  const [a,b,c,departed,already,later]=guilds;
+  for(const g of [a,b,c,already])g.joinedTimestamp=CUTOFF-5000;
+  const env={CLIENT_ID:primary,RENDER:'true',RENDER_EXTERNAL_URL:'https://nexabot-25vo.onrender.com'};
+  client.user={id:primary};
+  const config={getOwnerSettings:()=>({aiGlobalAccess:true,remoteDisabledModules:[],blacklistedGuilds:[]}),
+    getBotOwnerId:()=>primary,dbQuery:db.query.bind(db),getGuildConfig:id=>cache.get(id)};
+  const original={language:'hu',modules:{ai:false,tickets:true},ai:{personalMemory:false},extra:{keep:1}};
+  const cache=new Map(guilds.map(g=>[g.id,structuredClone(original)]));
+  await db.query("INSERT INTO nexabot_owner_settings VALUES('global',$1)",[{blacklistedGuilds:[b.id]}]);
+  for(const g of [a,b,departed,already]){
+    if(g===already)cache.get(g.id).modules.ai=true;
+    await db.query('INSERT INTO nexabot_guild_configs(guild_id,config) VALUES ($1,$2)',[g.id,cache.get(g.id)]);
+  }
+  const read=async id=>(await db.query('SELECT config FROM nexabot_guild_configs WHERE guild_id=$1',[id])).rows[0]?.config;
+  // A failing history insert must roll back both the settings and the one-time marker.
+  await assert.rejects(activate(client,config,env,CUTOFF),{code:'23514'});
+  assert.deepEqual(await read(a.id),original);
+  assert.deepEqual(cache.get(a.id),original);
+  await db.exec('ALTER TABLE nexabot_config_versions DROP CONSTRAINT nexabot_config_versions_actor_id_check');
+  assert.equal(await activate(client,config,env,CUTOFF),2);
+  assert.deepEqual(await read(a.id),{...original,modules:{ai:true,tickets:true}});
+  assert.deepEqual(cache.get(a.id),await read(a.id));
+  assert.deepEqual(await read(b.id),original);
+  assert.deepEqual(await read(departed.id),original);
+  assert.deepEqual(await read(c.id),{modules:{ai:true}});
+  const history=await db.query('SELECT * FROM nexabot_config_versions ORDER BY guild_id');
+  assert.equal(history.rows.length,2);
+  assert.deepEqual(history.rows[0].previous,original);
+  assert.equal(history.rows[0].actor_id,primary);
+  await db.query('UPDATE nexabot_guild_configs SET config=$1 WHERE guild_id=$2',[original,a.id]);
+  later.joinedTimestamp=CUTOFF+1;
+  assert.equal(await activate(client,config,env,CUTOFF+50000),0);
+  assert.deepEqual(await read(a.id),original);
+  assert.equal(await read(later.id),undefined);
+});
