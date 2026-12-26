@@ -410,8 +410,9 @@ test('webes banner: helyes cél, kétnyelvű, szintaktikailag érvényes szkript
   for (const lang of ['hu', 'en']) {
     const html = ny.webBanner(lang, T - 1000);
     assert.ok(html.includes(String(T)));
-    const script = html.match(/<script>([\s\S]*)<\/script>/)[1];
-    assert.doesNotThrow(() => new Function(script));
+    assert.ok(html.includes('src="/assets/nexa-midnight.js'));
+    assert.doesNotMatch(html,/<script>/,'the dashboard CSP disallows inline scripts');
+    assert.doesNotThrow(() => new Function(require('node:fs').readFileSync('assets/nexa-midnight.js','utf8')));
   }
   assert.match(ny.webBanner('hu'), /Visszaszámlálás 2027-ig/);
   assert.match(ny.webBanner('en'), /Countdown to 2027/);

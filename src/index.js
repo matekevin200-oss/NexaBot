@@ -95,6 +95,7 @@ async function registerCommands(readyClient) {
     {
       body: [...new Map([
         ...require('./new-year').buildCommands(),
+        require('./capsule-ui').buildCommand(),
         buildSettingsCommand(),
         ...buildRpCommands(),
         buildSecurityCommand(),
@@ -319,6 +320,7 @@ client.once(Events.ClientReady, async (readyClient) => {
     require('./belv-roster').startBelvRosterMonitor(readyClient);
     require('./belv-activity').startJobs(readyClient);
     require('./new-year').start(readyClient);
+    require('./time-capsule').start();
   }
 });
 

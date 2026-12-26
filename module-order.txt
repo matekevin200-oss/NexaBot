@@ -179,4 +179,7 @@ src/arena-discord.js
 src/arena-web.js
 src/lfg.js
 src/announcement-art.js
+src/midnight.js
+src/time-capsule.js
+src/capsule-ui.js
 src/new-year.js

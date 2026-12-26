@@ -44,6 +44,8 @@ Az adatokat csak a funkciók működéséhez és biztonsági ellenőrzéshez sz�
 
 A NEXA Arena a nevezéskor menti a megjelenített nevet és a Discord-felhasználó azonosítóját. A versenyhez tárolja a szerver, a csatorna és a panel azonosítóját, a nevezési sorrendet, a csapatokat és a meccsek eredményeit. Az ágrajz eléréséhez bejelentkezés és az adott csatornához való hozzáférés szükséges. A sorsolás előtt visszalépő játékos adatai lekerülnek a listáról. A bot a 30 napja változatlan versenyadatokat a következő napi takarításkor törli az adatbázisból. A Discordon közzétett panelt a szerver kezelői külön törölhetik.
 
+Az időkapszula a Discord-fiókod azonosítóját, a levél azonosítóját, a létrehozás és a nyitás időpontját, valamint a szerver által AES-256-GCM eljárással titkosított szöveget tárolja. A levél a nyitás időpontjától 30 napig érhető el a szerző számára. A lejárt leveleket a következő napi takarítás törli. A webes időkapszulában korábban is végleg törölheted a levelet. A bot a tartalmat nem használja AI-tanulásra, és nem küld automatikus üzenetet. Az újévi képeslap szövegét a böngésző helyben dolgozza fel.
+
 ## 5. Adatbiztonság
 
 A titkos kulcsok szerveroldali környezeti változókban vagy hitelesített titkosítással tárolódnak. Jogosultság-ellenőrzést, biztonságos munkameneteket, sebességkorlátozást és naplózást alkalmazunk.

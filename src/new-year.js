@@ -185,42 +185,7 @@ function webBannerVisible(now = Date.now()) {
 }
 
 function webBanner(language = 'hu', now = Date.now()) {
-  const hu = language === 'hu';
-  const labels = hu ? ['nap', 'óra', 'perc', 'másodperc'] : ['days', 'hours', 'minutes', 'seconds'];
-  const t = {
-    title: hu ? '🎆 Visszaszámlálás 2027-ig' : '🎆 Countdown to 2027',
-    note: hu ? '2027. január 1., 00:00 (magyar idő szerint)' : 'January 1, 2027, 00:00 (Hungarian time)',
-    done: hu ? '🎉 Boldog új évet 2027! 🎉' : '🎉 Happy New Year 2027! 🎉',
-    doneNote: hu ? 'A NEXA csapata boldog, sikeres új évet kíván!' : 'The NEXA team wishes you a happy and successful new year!'
-  };
-  const cells = ['d', 'h', 'm', 's'].map((u, i) =>
-    `<div class="nexa-ny-cell"><b data-u="${u}">--</b><span>${labels[i]}</span></div>`).join('');
-  const css = '.nexa-ny{text-align:center;margin:16px auto;padding:22px 16px}'
-    + '.nexa-ny h2{margin:0 0 14px}'
-    + '.nexa-ny-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;max-width:560px;margin:0 auto}'
-    + '.nexa-ny-cell{background:rgba(118,87,255,.14);border:1px solid rgba(118,87,255,.35);border-radius:14px;padding:12px 4px}'
-    + '.nexa-ny-cell b{display:block;font-size:clamp(22px,6vw,40px);font-variant-numeric:tabular-nums;line-height:1.1}'
-    + '.nexa-ny-cell span{font-size:clamp(11px,2.6vw,14px);opacity:.8}'
-    + '.nexa-ny-note{margin:12px 0 0;opacity:.8;font-size:14px}'
-    + '.nexa-ny.done{background:linear-gradient(135deg,rgba(255,200,61,.18),rgba(118,87,255,.18))}'
-    + '.nexa-ny.done h2{font-size:clamp(24px,5vw,40px);animation:nexa-ny-pop 1.4s ease-in-out infinite alternate}'
-    + '@keyframes nexa-ny-pop{from{transform:scale(1)}to{transform:scale(1.05)}}'
-    + '@media (prefers-reduced-motion:reduce){.nexa-ny.done h2{animation:none}}';
-  const js = '(function(){var root=document.getElementById("nexa-newyear");if(!root)return;'
-    + 'var target=' + TARGET_MS + ',offset=' + now + '-Date.now();'
-    + 'var q=function(u){return root.querySelector("[data-u="+u+"]")};'
-    + 'var pad=function(n){return String(n).padStart(2,"0")};'
-    + 'var done=' + JSON.stringify(t.done) + ',doneNote=' + JSON.stringify(t.doneNote) + ';'
-    + 'var timer;function tick(){clearTimeout(timer);var now=Date.now()+offset;var n=Math.max(0,Math.ceil((target-now)/1000));'
-    + 'if(n<=0){root.classList.add("done");root.querySelector("h2").textContent=done;'
-    + 'root.querySelector(".nexa-ny-grid").hidden=true;root.querySelector(".nexa-ny-note").textContent=doneNote;return;}'
-    + 'q("d").textContent=Math.floor(n/86400);q("h").textContent=pad(Math.floor(n/3600)%24);'
-    + 'q("m").textContent=pad(Math.floor(n/60)%60);q("s").textContent=pad(n%60);'
-    + 'if(!document.hidden)timer=setTimeout(tick,1000-((now%1000)+1000)%1000+5);}'
-    + 'document.addEventListener("visibilitychange",tick);tick();})();';
-  return `<section id="nexa-newyear" class="card section nexa-ny" aria-label="2027"><h2>${t.title}</h2>`
-    + `<div class="nexa-ny-grid" role="timer" aria-live="off">${cells}</div>`
-    + `<p class="nexa-ny-note">${t.note}</p></section><style>${css}</style><script>${js}</script>`;
+  return require('./midnight').banner(language,now,TARGET_MS);
 }
 
 /* ------------------------------------------------------------------ */

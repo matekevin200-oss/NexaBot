@@ -47,6 +47,14 @@ A szerver tulajdonosa és a **Szerver kezelése** joggal rendelkezők a webes be
 
 A próba jelzi például, ha egy rang választópaneljét csak a rang megszerzése után lehet elolvasni. A mentett paneladatokat és a Discord aktuális jogosultságait használja. A csatornákból nem olvas üzeneteket, rangokat és engedélyeket sem módosít. A kezelő elől rejtett csatornák, privát NEXA-ticketek, egyéni felülírások és időkorlátok kimaradnak.
 
+## ✦ Szilveszter és személyes időkapszula
+
+A `/ujev?lang=hu` és a `/ujev?lang=en` oldalon teljes képernyőn is követheted a visszaszámlálást 2027. január 1. budapesti éjfélig. A főoldali köszöntő január 4-én eltűnik. A képeslapot saját felirattal, három színvilágban mentheted 1600 × 900 képpontos PNG-ként. A böngésződ készíti el. A megosztás gomb csak az oldal címét másolja.
+
+A Discordon az `/idokapszula` parancs a saját leveleidet listázza. Új levélhez válaszd ki a `mikor` mezőt. Az angol parancs `/time-capsule`, az opció neve `when`. A weben az `/idokapszula` oldalon ugyanazzal a Discord-fiókkal jelentkezz be. A nyitás időpontja a következő budapesti újév vagy 7, 30, illetve 100 nap múlva lehet. Három, egyenként legfeljebb 750 karakteres levelet tarthatsz meg. A weben megerősítés után bármikor törölheted őket. Nincs automatikus értesítés.
+
+Az üzemeltetéshez PostgreSQL szükséges. A bot induláskor létrehozza a táblát. A legalább 32 bájtos, véletlenszerű `NEXA_CAPSULE_KEY` értéket az első használat előtt érdemes beállítani. Ennek hiányában a bot a legalább 32 bájtos `DISCORD_CLIENT_SECRET` értékből származtat külön kulcsot. A használt titok cseréje vagy utólagos átállás másik kulcsra migráció nélkül olvashatatlanná teszi a régi leveleket. A kulcsot a mentésektől elkülönítve őrizd.
+
 ## 🏆 NEXA Arena
 
 Versenyt szerverkezelési vagy eseménykezelési joggal készíthetsz elő. A **`/arena`** parancs a csatorna aktuális versenyét mutatja. Új versenyhez add meg a **nev** mezőt is.

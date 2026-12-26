@@ -2992,6 +2992,7 @@ ${session && !picker?account:''}
 ${login?'':`<a class="button small" href="${picker?'/profile':dashboard}">${picker?esc(session.user.global_name||session.user.username):session?t('Dashboard','Kezelőfelület'):t('Sign in','Belépés')} ${icon('arrow')}</a>`}</div></header>
 <main id="main" class="shell">${body}</main>
 <footer class="shell"><a class="brand" href="/">${mark}NEXA</a>
+<a href="/idokapszula">${t('Time capsule','Időkapszula')}</a>
 <a href="/privacy">${t('Privacy','Adatvédelem')}</a><a href="/terms">${t('Terms','Feltételek')}</a>
 <a href="/tudaskozpont">${t('Help','Tudásközpont')}</a>${session?`<a href="/logout">${t('Sign out','Kilépés')}</a>`:''}
 <label>${t('Effects','Effektek')} <select id="motion">
@@ -3021,9 +3022,11 @@ async function home(client,session,lang,promoted) {
     'Kezeld a ticketeket, moderáld a beszélgetéseket és jutalmazd az aktív tagokat egyetlen felületen.')}</p>
     <div class="flex wrap">${process.env.CLIENT_ID?`<a class="button primary" href="${esc(invite)}">${t('Add to Discord','Bot meghívása')} ${icon('external')}</a>`:''}
     <a class="button" href="${session?'/dashboard':'/login'}">${t('Open dashboard','Kezelőfelület')} ${icon('arrow')}</a></div></div>${logo()}</section>
+    ${require('./new-year').webBannerVisible()?require('./new-year').webBanner(lang):''}
     <section class="metrics" aria-label="${t('Live statistics','Élő statisztikák')}">
     ${[['servers','servers',t('Servers','Szerverek')],['people','members',t('Server memberships','Szervertagságok')],['signal','latency',t('Gateway latency','Válaszidő')]].map(([glyph,key,label])=>
       `<div>${icon(glyph)}<div><span>${label}</span><strong id="${key}">${num(data[key])}${key==='latency' && data.latency!=null?' ms':''}</strong></div>${key==='latency'?'<svg id="trend" viewBox="0 0 160 42" aria-hidden="true"><polyline fill="none" stroke="currentColor" stroke-width="2"/></svg>':''}</div>`).join('')}</section>
+    ${require('./midnight').library(lang,!require('./new-year').webBannerVisible())}
     <section class="block split" id="demo"><div><p class="label">${t('Interactive demo','Interaktív bemutató')}</p>
     <h2>${t('Try a ticket.','Próbálj ki egy ticketet.')}</h2><p>${t('Sample data only. Try the steps a member and a moderator take to resolve a request.',
     'Mintaadatokkal követheted végig, hogyan kér segítséget egy tag, és hogyan válaszol a moderátor.')}</p>
@@ -3190,7 +3193,7 @@ async function route(client,request,response,url,session,h) {
   }
   return true;
 }
-module.exports={enabled,surface,ownerHeading,ownerSummary,guildHeading,musicHeading,navIcon,reference,commandList,settingSearch,route,login,home,picker,opened,stats,editor};
+module.exports={page,enabled,surface,ownerHeading,ownerSummary,guildHeading,musicHeading,navIcon,reference,commandList,settingSearch,route,login,home,picker,opened,stats,editor};
 
 },
 "src/ai.js": function(module, exports, require) {
@@ -6276,6 +6279,8 @@ module.exports = {
 const { Locale } = require('discord.js');
 const ENGLISH_LOCALES = Object.values(Locale).filter((locale) => locale !== 'hu');
 const TRANSLATIONS = Object.freeze({
+  idokapszula: ['time-capsule','Open your own letters or choose a time to write one.'],
+  'idokapszula.mikor':['when','When should the letter open?'],
   arena: ['arena','Open the channel tournament or prepare a new knockout competition.'],
   'arena.nev': ['name','New tournament name. Leave blank for the current tournament.'],
   'arena.csapat': ['team-size','Players per team. Defaults to 1v1.'],
@@ -14303,10 +14308,10 @@ function publicInfoPage(kind, session, language = 'hu') {
     commands: ['Commands', evolution.enabled()?'Search by command or topic. The commands available in Discord depend on your permissions and server settings.':'NEXA Bot combines clear Discord panels with slash commands for precise actions.', [
       ['Moderation', '/ban, /unban, /kick, /timeout, /untimeout, /warn, /warnings, /clearwarns, /clear, /slowmode, /lock, /unlock, /nick'],
       ['Information', '/userinfo, /serverinfo, /avatar, /help'],
-      ['Community', '/szint, /szint-ranglista, /otlet, /szavazas, /rangpanel, /nyeremenyjatek'],
+      ['Community', '/arena, /time-capsule, /szint, /szint-ranglista, /otlet, /szavazas, /rangpanel, /nyeremenyjatek'],
       ['System', '/beallitas, /vedelem, /nexa, /szolgalat, /chronoguard, /aegis']
     ]],
-    privacy: ['Privacy notice', 'The bot stores only the Discord identifiers, server settings, moderation cases and usage statistics required for its features. Historical billing records are retained where required by law. Secret keys remain server-side or use authenticated encryption. Private AI conversations are not exposed in the Owner Center; personal memory requires explicit consent.', []],
+    privacy: ['Privacy notice', 'NEXA stores Discord IDs, settings, moderation cases and activity statistics. Arena retains registration names and results for 30 days after the last change. Time capsules store encrypted letters linked to your Discord account and expire 30 days after unlocking. You can delete them earlier on the website. Greeting cards are created locally in your browser. Historical billing records are retained where required by law. Secret keys remain server-side or use authenticated encryption. Private AI conversations are not exposed in the Owner Center; personal memory requires explicit consent.', []],
     terms: ['Terms of service', 'NEXA is currently free. Server owners remain responsible for lawful permissions, moderation and local rules. Access may be suspended for abuse, unsafe API load, or a security risk.', []]
   } : {
     platform: ['NEXA Platform', 'Production szintű Discord üzemeltetési rendszer biztonságos automatizálással, élő felügyelettel és owner által vezérelt integrációkkal.', [
@@ -14323,10 +14328,10 @@ function publicInfoPage(kind, session, language = 'hu') {
     commands: ['Parancsok', evolution.enabled()?'Keress parancsnév vagy témakör alapján. A Discordon az elérhető parancsokat a jogosultságaid és a szerver beállításai határozzák meg.':'A NEXA Bot fő funkciói átlátható Discord-panelekről és slash parancsokkal is elérhetők.', [
       ['Moderáció', '/ban, /unban, /kick, /timeout, /untimeout, /warn, /warnings, /clearwarns, /clear, /slowmode, /lock, /unlock, /nick'],
       ['Információ', '/userinfo, /serverinfo, /avatar, /help'],
-      ['Közösség', '/szint, /szint-ranglista, /otlet, /szavazas, /rangpanel, /nyeremenyjatek'],
+      ['Közösség', '/arena, /idokapszula, /szint, /szint-ranglista, /otlet, /szavazas, /rangpanel, /nyeremenyjatek'],
       ['Rendszer', '/beallitas, /vedelem, /nexa, /szolgalat, /chronoguard, /aegis']
     ]],
-    privacy: ['Adatvédelmi tájékoztató', 'A bot csak a működéshez szükséges Discord-azonosítókat, szerverbeállításokat, moderációs eseteket és használati statisztikát tárolja. A korábbi számlaadatokat a jogszabályban előírt ideig őrizzük. A titkos kulcsok szerveroldali környezeti változók vagy hitelesített titkosítással tárolt értékek. Az Owner Center nem jelenít meg privát AI-beszélgetéseket; a személyes memória külön beleegyezést igényel.', []],
+    privacy: ['Adatvédelmi tájékoztató', 'A NEXA Discord-azonosítókat, beállításokat, moderációs eseteket és használati statisztikát tárol. Az Arena az utolsó változás után 30 napig őrzi a nevezési neveket és eredményeket. Az időkapszula a fiókodhoz kötött leveleket titkosítva tárolja. A nyitás után 30 nappal lejárnak, de a weben előbb is törölheted őket. A képeslap a böngésződben készül. A korábbi számlaadatokat a jogszabályban előírt ideig őrizzük. A titkos kulcsok szerveroldali környezeti változók vagy hitelesített titkosítással tárolt értékek. Az Owner Center nem jelenít meg privát AI-beszélgetéseket; a személyes memória külön beleegyezést igényel.', []],
     terms: ['Felhasználási feltételek', 'A NEXA jelenleg ingyenes. A szervertulajdonos felel a jogosultságok, moderáció és helyi szabályzat jogszerű beállításáért. Visszaélés, veszélyes API-terhelés, vagy biztonsági kockázat esetén a hozzáférés felfüggeszthető.', []]
   };
   const [title, description, sections] = pages[kind] || pages.commands;
@@ -15579,6 +15584,7 @@ async function profilePage(client, session) {
     ? guilds.slice(0, 12).map(({ oauthGuild, botGuild }) => `<a class="language-card" href="/dashboard/guild/${escapeHtml(botGuild.id)}/control">${guildIcon(oauthGuild)}<div><b>${escapeHtml(oauthGuild.name)}</b><span>${Number(botGuild.memberCount || 0).toLocaleString(en ? 'en-GB' : 'hu-HU')} ${en ? 'members' : 'tag'}</span></div></a>`).join('')
     : `<div class="notice warn">${en ? 'No manageable NEXA server is connected to this account yet.' : 'Ehhez a fiókhoz még nem tartozik kezelhető NEXA-szerver.'}</div>`;
   const content = `<section class="card profile-hero">${avatar}<div class="profile-identity"><div class="section-kicker">NEXA IDENTITY CENTER</div><h1>${escapeHtml(user.global_name || user.username)}</h1><div class="muted">@${escapeHtml(user.username)}</div><code>${escapeHtml(user.id)}</code></div><span class="badge ${isOwnerUser(user.id) ? 'ultimate' : 'pro'}">${escapeHtml(access)}</span></section>
+  <div class="flex wrap"><a class="btn" href="/idokapszula">✧ ${en?'My time capsule':'Időkapszulám'}</a>${require('./new-year').webBannerVisible()?`<a class="btn secondary" href="/ujev">${en?'New Year 2027':'Szilveszter 2027'}</a>`:''}</div>
   <div class="stats"><div class="stat"><div class="stat-value">${guilds.length}</div><div class="stat-label">${en ? 'Managed servers' : 'Kezelt szerverek'}</div></div><div class="stat"><div class="stat-value">${isOwnerUser(user.id) ? 'OWNER' : 'ADMIN'}</div><div class="stat-label">${en ? 'Access tier' : 'Hozzáférés'}</div></div><div class="stat"><div class="stat-value">${en ? 'EN' : 'HU'}</div><div class="stat-label">${en ? 'Interface language' : 'Felület nyelve'}</div></div><div class="stat"><div class="stat-value">SECURE</div><div class="stat-label">Discord OAuth2</div></div></div>
   <div class="grid"><section class="card section"><div class="section-kicker">${en ? 'LANGUAGE' : 'NYELV'}</div><h2>${en ? 'Choose your dashboard language' : 'Válaszd ki a dashboard nyelvét'}</h2><p class="muted">${en ? 'Your choice is saved in a secure browser cookie and remains active after signing in again.' : 'A választást biztonságos böngészősüti menti, ezért az újabb belépés után is megmarad.'}</p><div class="language-grid"><a class="language-card${en ? ' active' : ''}" href="/language?lang=en&return=%2Fprofile"><strong>🇬🇧</strong><div><b>English</b><span>${en ? 'Current language' : 'Angol felület'}</span></div></a><a class="language-card${en ? '' : ' active'}" href="/language?lang=hu&return=%2Fprofile"><strong>🇭🇺</strong><div><b>Magyar</b><span>${en ? 'Hungarian interface' : 'Jelenlegi nyelv'}</span></div></a></div></section><section class="card section"><div class="section-kicker">${en ? 'ACCOUNT SECURITY' : 'FIÓKBIZTONSÁG'}</div><h2>${en ? 'Protected Discord session' : 'Védett Discord-munkamenet'}</h2><div class="status-list"><div class="status-row"><strong>Discord OAuth2</strong><span class="status-ok">✓ ${en ? 'Authenticated' : 'Hitelesítve'}</span></div><div class="status-row"><strong>CSRF</strong><span class="status-ok">✓ ${en ? 'Protected forms' : 'Védett űrlapok'}</span></div><div class="status-row"><strong>Owner Center</strong><span class="${isOwnerUser(user.id) ? 'status-ok' : 'muted'}">${isOwnerUser(user.id) ? `✓ ${en ? 'Authorized' : 'Engedélyezve'}` : `— ${en ? 'No owner access' : 'Nincs owner-hozzáférés'}`}</span></div></div></section></div>
   <section class="card section" style="margin-top:16px"><div class="section-kicker">${en ? 'SERVER ACCESS' : 'SZERVERHOZZÁFÉRÉS'}</div><h2>${en ? 'Servers you can manage' : 'Általad kezelhető szerverek'}</h2><div class="language-grid">${serverRows}</div></section>`;
@@ -16900,6 +16906,18 @@ async function handleRequest(client, request, response, healthProvider = null, o
     return redirect(response, destination, languageCookie(language), 303);
   }
 
+  if(request.method==='GET' && url.pathname==='/assets/nexa-midnight.js'){
+    const source=await require('node:fs/promises').readFile(require('node:path').resolve('assets','nexa-midnight.js'),'utf8');
+    return sendJavaScript(response,200,source);
+  }
+  if(request.method==='GET' && url.pathname==='/ujev'){
+    const lang=url.searchParams.has('lang')?publicLanguage(url,request):session?.language||publicLanguage(url,request);
+    const html=require('./midnight').celebration(lang,Date.now(),require('./new-year').TARGET_MS);
+    return sendHtml(response,200,evolution.page(lang,'/ujev',session,lang==='hu'?'Szilveszter 2027':'New Year 2027',html),publicLanguageHeaders(url));
+  }
+  if(url.pathname==='/idokapszula'){
+    return require('./capsule-ui').route(request,response,url,session,{readBody,redirect,errorPage,sendHtml});
+  }
   if(request.method==='GET'&&url.pathname==='/assets/nexa-arena.js'){
     const source=await require('node:fs/promises').readFile(require('node:path').resolve('assets','nexa-arena.js'),'utf8');
     return sendJavaScript(response,200,source);
@@ -16977,7 +16995,7 @@ async function handleRequest(client, request, response, healthProvider = null, o
     const state = randomToken(24);
     for(const[key,value]of oauthStates)if((typeof value==='object'?value.expiresAt:value)<Date.now())oauthStates.delete(key);
     const returnTo=url.searchParams.get('returnTo')||'';
-    const safeReturnTo = returnTo===power.PATH ? power.PATH : hamburgReturnTo(returnTo) || (require('./arena-web').path.test(returnTo) || membership.membershipPath.test(returnTo) || /^(?:\/owner\/themes|\/owner\?view=access|\/(?:owner\/)?support(?:\/\d{1,19})?|\/dashboard\/guild\/\d{16,22}\/(?:control|music|level|next\/(?:analytics|journey))|\/helpdesk(?:\/\d{16,22}(?:\/\d{1,19})?)?|\/case\/\d{16,22}\/\d{1,19}|\/network\/events\/[a-f0-9]{16})$/.test(returnTo) ? returnTo : null);
+    const safeReturnTo = returnTo===power.PATH ? power.PATH : hamburgReturnTo(returnTo) || (returnTo==='/idokapszula' || require('./arena-web').path.test(returnTo) || membership.membershipPath.test(returnTo) || /^(?:\/owner\/themes|\/owner\?view=access|\/(?:owner\/)?support(?:\/\d{1,19})?|\/dashboard\/guild\/\d{16,22}\/(?:control|music|level|next\/(?:analytics|journey))|\/helpdesk(?:\/\d{16,22}(?:\/\d{1,19})?)?|\/case\/\d{16,22}\/\d{1,19}|\/network\/events\/[a-f0-9]{16})$/.test(returnTo) ? returnTo : null);
     oauthStates.set(state, {expiresAt:Date.now() + 10 * 60 * 1000,returnTo:safeReturnTo});
     const authorize = new URL('https://discord.com/oauth2/authorize');
     authorize.search = new URLSearchParams({
@@ -25189,8 +25207,8 @@ const CATEGORIES = Object.freeze({
   utility: {
     emoji: '🧰',
     title: 'Utility',
-    text: '`/userinfo` `/serverinfo` `/avatar` `/beallitas`\n`/emlekezteto letrehozas|lista|torles`\n`/hitelesites panel` – admin tagellenőrző panel',
-    en: '`/userinfo` `/serverinfo` `/avatar` `/beallitas`\n`/emlekezteto letrehozas|lista|torles`\n`/hitelesites panel` – admin verification panel'
+    text: '`/idokapszula` – privát levél a jövőbe, a `mikor` mezővel választhatsz időpontot.\n`/userinfo` `/serverinfo` `/avatar` `/beallitas`\n`/emlekezteto letrehozas|lista|torles`\n`/hitelesites panel` – admin tagellenőrző panel',
+    en: '`/time-capsule` – choose `when` to write a private letter to yourself.\n`/userinfo` `/serverinfo` `/avatar` `/beallitas`\n`/emlekezteto letrehozas|lista|torles`\n`/hitelesites panel` – admin verification panel'
   },
   security: {
     emoji: '🔒',
@@ -25553,6 +25571,7 @@ async function registerCommands(readyClient) {
     {
       body: [...new Map([
         ...require('./new-year').buildCommands(),
+        require('./capsule-ui').buildCommand(),
         buildSettingsCommand(),
         ...buildRpCommands(),
         buildSecurityCommand(),
@@ -25777,6 +25796,7 @@ client.once(Events.ClientReady, async (readyClient) => {
     require('./belv-roster').startBelvRosterMonitor(readyClient);
     require('./belv-activity').startJobs(readyClient);
     require('./new-year').start(readyClient);
+    require('./time-capsule').start();
   }
 });
 
@@ -27244,6 +27264,10 @@ async function handleInteraction(interaction) {
     if (((interaction.isChatInputCommand() || interaction.isAutocomplete()) && interaction.commandName === hamburg.COMMAND)
       || (interaction.isButton() && interaction.customId.startsWith('eh:duty:'))) {
       return await hamburg.handleInteraction(interaction);
+    }
+    if ((interaction.isChatInputCommand() && interaction.commandName==='idokapszula') ||
+        ((interaction.isButton() || interaction.isModalSubmit()) && String(interaction.customId||'').startsWith('capsule:'))) {
+      return await require('./capsule-ui').handle(interaction);
     }
     if ((interaction.isChatInputCommand() && interaction.commandName==='arena') ||
         ((interaction.isButton() || interaction.isStringSelectMenu()) && String(interaction.customId||'').startsWith('arena:'))) {
@@ -53549,6 +53573,343 @@ async function handleMessage(message){
 module.exports={topicFor,lines,makeBackground,drawMotif,allowedLogo,renderBanner,applyArt,shouldRender,watchedChannel,handleMessage};
 
 },
+"src/midnight.js": function(module, exports, require) {
+'use strict';
+const fs=require('node:fs');
+const {resolve}=require('node:path');
+let styles;
+const css=()=>styles??=fs.readFileSync(resolve('assets/nexa-midnight.css'),'utf8');
+function banner(language,now,target,full=false,external=false) {
+  const hu=language==='hu',t=(a,b)=>hu?a:b, done=now>=target;
+  const labels=t(['nap','óra','perc','másodperc'],['days','hours','minutes','seconds']);
+  const seconds=Math.max(0,Math.ceil((target-now)/1000));
+  const digits=[Math.floor(seconds/86400),Math.floor(seconds/3600)%24,Math.floor(seconds/60)%60,seconds%60];
+  const title=t('Visszaszámlálás 2027-ig','Countdown to 2027');
+  const end=t('Boldog új évet!','Happy New Year!');
+  const href='/ujev?lang='+language;
+  const heading=full?'h1':'h2';
+  return `${external?'':`<style>${css()}</style>`}
+    <section class="mn-wrap${full?' mn-large':''}" data-midnight data-target="${target}" data-now="${external?0:now}" data-locale="${language}" data-done="${end}" data-title="${title}" id="nexa-newyear" aria-label="${title}">
+      <div class="mn-stage${done?' mn-done':''}" data-stage>
+        <canvas aria-hidden="true" width="1600" height="780" data-sky></canvas>
+        <div class="mn-inner">
+          <div class="mn-kicker"><span>✦</span> NEXA　 /　 BUDAPEST</div>
+          <${heading} class="mn-title" data-title-text>${done?end:title}</${heading}>
+          <div class="mn-clock" role="timer" aria-live="off"${done?' hidden':''}>
+            ${labels.map((label,i)=>`<div><b data-digit>${String(digits[i]).padStart(2,'0')}</b><span>${label}</span></div>`).join('')}
+          </div>
+          <p class="mn-date">${t('2027. január 1. · budapesti idő szerint','1 January 2027 · Budapest time')}</p>
+          <div class="mn-buttons">${full?
+            `<button type="button" class="mn-primary" data-full>⛶　${t('Teljes képernyő','Full screen')}</button>
+            <button type="button" data-share>${t('Link másolása','Copy link')}</button><a href="#card" class="mn-action">${t('Képeslap','Greeting card')} ↓</a>`:
+            `<a class="mn-action mn-primary" href="${href}">${t('Szilveszteri oldal','New Year’s Eve')} ↗</a><a class="mn-action" href="/idokapszula">${t('Levél a jövőbe','Write to your future self')}</a>`}
+          </div>
+          <output data-share-status aria-live="polite"></output>
+        </div>
+        <button type="button" class="mn-exit" data-exit hidden>✕　${t('Kilépés','Exit')}</button>
+      </div>
+    </section>
+    ${external?'':'<script defer src="/assets/nexa-midnight.js?v=1"></script>'}`;
+}
+function celebration(language,now,target) {
+  const t=(hu,en)=>language==='hu'?hu:en;
+  return banner(language,now,target,true)+`<section class="mn-studio" id="card">
+    <div><div class="mn-kicker">✦　NEXA　 /　 STUDIO</div>
+    <h2>${t('Saját újévi képeslap','Your New Year card')}</h2>
+    <p>${t('Köszöntsd a szerveredet saját üzenettel. A kép a böngésződben készül, a szöveget nem mentjük.',
+      'Send your community a personal wish. Your browser creates the image locally. We do not save the text.')}</p>
+    <label>${t('Szerver vagy aláírás','Server or signature')}<input data-sign maxlength="36" placeholder="NEXA Community" autocomplete="off"></label>
+    <label>${t('Jókívánság','Greeting')}<input data-wish maxlength="76" placeholder="${t('Boldog új évet!','Happy New Year!')}" autocomplete="off"></label>
+    <fieldset><legend>${t('Színvilág','Palette')}</legend>
+      ${['ice','aurora','gold'].map((v,n)=>`<label class="mn-tone"><input type="radio" name="palette" value="${v}"${n===0?' checked':''}>
+        ${t(['Jégkék','Sarki fény','Pezsgő'],['Ice','Aurora','Gold'])[n]}</label>`).join('')}</fieldset>
+    <button type="button" class="mn-primary" data-download>↓　${t('Kép mentése','Download PNG')}</button>
+    </div>
+    <div><canvas width="1600" height="900" data-card aria-label="${t('Képeslap előnézete','Greeting card preview')}"></canvas>
+      <small>1600 × 900　·　PNG</small></div>
+  </section>`+capsuleLink(language);
+}
+function capsuleLink(language){
+  const t=(hu,en)=>language==='hu'?hu:en;
+  return `<section class="mn-invite"><div><div class="mn-kicker">✧　${t('IDŐKAPSZULA','TIME CAPSULE')}</div>
+    <h2>${t('Mit üzensz a jövőbeli önmagadnak?','What would you tell your future self?')}</h2>
+    <p>${t('Írj egy privát levelet. Nyisd ki újévkor, vagy várj 7, 30 vagy 100 napot.',
+      'Seal a private letter. Open it at New Year or in 7, 30 or 100 days.')}</p></div>
+    <a class="mn-action mn-primary" href="/idokapszula">${t('Levelet írok','Write a letter')} ↗</a></section>`;
+}
+function library(language,withStyles=true) {
+  const t=(hu,en)=>language==='hu'?hu:en;
+  const tools=[
+    [t('Ügyfélszolgálat','Support'),t('Ticket nyitása és követése.','Open and track a support request.'),'/support','01'],
+    [t('Időkapszula','Time capsule'),t('Írj magadnak egy később nyíló levelet.','Send your future self a private note.'),'/idokapszula','02'],
+    [t('Parancstár','Commands'),t('Keress funkciót név vagy leírás alapján.','Find a feature by name or description.'),'/commands','03'],
+    [t('Közösségek','Communities'),t('Fedezz fel csatlakozható szervereket.','Discover communities to join.'),'/discover','04']
+  ];
+  return `${withStyles?`<style>${css()}</style>`:''}<section class="mn-quick"><div class="mn-kicker">NEXA　/　${t('GYORSELÉRÉS','SHORTCUTS')}</div>
+    <div class="mn-links">${tools.map(([name,desc,url,i])=>`<a href="${url}"><span>${i}　/　↗</span><strong>${name}</strong><small>${desc}</small></a>`).join('')}</div>
+    </section>`;
+}
+module.exports={banner,celebration,capsuleLink,library,css};
+
+},
+"src/time-capsule.js": function(module, exports, require) {
+'use strict';
+const {randomBytes,hkdfSync,createCipheriv,createDecipheriv}=require('node:crypto');
+const {TARGET_MS,zonedTimeToUtc}=require('./new-year');
+
+const SCHEMA=`CREATE TABLE IF NOT EXISTS nexabot_time_capsule(
+  user_id text NOT NULL, slot smallint NOT NULL CHECK(slot BETWEEN 1 AND 3),
+  id text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(),
+  opens_at timestamptz NOT NULL, sealed text NOT NULL,
+  PRIMARY KEY(user_id, slot), UNIQUE(user_id, id)
+);
+CREATE INDEX IF NOT EXISTS nexabot_capsule_opening ON nexabot_time_capsule(opens_at);`;
+class CapsuleError extends Error {
+  constructor(status,hu,en){super(en);this.status=status;this.hu=hu;}
+}
+function missing(){throw new CapsuleError(404,'Ez a levél nem elérhető.','This letter is unavailable.');}
+function key(){
+  const secret=process.env.NEXA_CAPSULE_KEY || process.env.DISCORD_CLIENT_SECRET;
+  if(!secret || Buffer.byteLength(secret)<32)throw new CapsuleError(503,'A biztonságos tárolás még nincs beállítva.','Secure storage is not configured.');
+  return hkdfSync('sha256',Buffer.from(secret),'NEXA','private-time-capsule-v1',32);
+}
+function seal(value,aad){
+  const iv=randomBytes(12);
+  const cipher=createCipheriv('aes-256-gcm',key(),iv);
+  cipher.setAAD(Buffer.from(aad));
+  const bytes=Buffer.concat([cipher.update(value,'utf8'),cipher.final()]);
+  return Buffer.concat([iv,cipher.getAuthTag(),bytes]).toString('base64url');
+}
+function unseal(value,aad){
+  const bytes=Buffer.from(value,'base64url');
+  const decipher=createDecipheriv('aes-256-gcm',key(),bytes.subarray(0,12));
+  decipher.setAuthTag(bytes.subarray(12,28));
+  decipher.setAAD(Buffer.from(aad));
+  return Buffer.concat([decipher.update(bytes.subarray(28)),decipher.final()]).toString('utf8');
+}
+function newYear(now) {
+  if(now<TARGET_MS)return TARGET_MS;
+  let year=new Date(now).getUTCFullYear()+1;
+  if(zonedTimeToUtc(year,1,1)<=now)year++;
+  return zonedTimeToUtc(year,1,1);
+}
+function deadlines(now=Date.now()) {
+  return {newyear:newYear(now),week:now+7*86400000,month:now+30*86400000,hundred:now+100*86400000};
+}
+function options(hu,now=Date.now()){
+  const year=new Date(newYear(now)+3600000).getUTCFullYear();
+  return {newyear:hu?year+' első perce':year+' at midnight',week:hu?'7 nap múlva':'In 7 days',
+    month:hu?'30 nap múlva':'In 30 days',hundred:hu?'100 nap múlva':'In 100 days'};
+}
+function repository(query,clock=Date.now) {
+  let setup;
+  async function sql(statement,args=[]) {
+    const result=await query(statement,args);
+    if(!result)throw new CapsuleError(503,'A tároló átmenetileg nem elérhető.','Storage temporarily unavailable.');
+    return result;
+  }
+  async function init(){
+    setup??=sql(SCHEMA).catch(e=>{setup=null;throw e;});
+    await setup;
+  }
+  async function cleanup(){
+    await init();
+    await sql("DELETE FROM nexabot_time_capsule WHERE opens_at<=now()-interval '30 days'");
+  }
+  async function list(uid) {
+    await init();
+    return (await sql(`SELECT id,created_at,opens_at,opens_at<=now() AS ready FROM nexabot_time_capsule
+      WHERE user_id=$1 AND opens_at>now()-interval '30 days' ORDER BY opens_at`,[uid])).rows;
+  }
+  async function save(uid,when,text,expected){
+    const value=typeof text==='string'?text.trim():'';
+    if(!value || value.length>750 || value.includes('\0'))
+      throw new CapsuleError(400,'Írj 1–750 karaktert.','Write 1–750 characters.');
+    await init();
+    const id=randomBytes(12).toString('hex');
+    const choices=deadlines(clock());
+    if(!Object.hasOwn(choices,when))missing();
+    if(when==='newyear' && Number(expected)!==choices.newyear)
+      throw new CapsuleError(409,'Már elmúlt éjfél. Válassz új időpontot.','Midnight has passed. Choose a new date.');
+    const opens=choices[when],encrypted=seal(value,JSON.stringify([uid,id,opens]));
+    const result=await sql(`INSERT INTO nexabot_time_capsule(user_id,slot,id,opens_at,sealed)
+      SELECT $1,s,$2,$3,$4 FROM generate_series(1,3) AS s
+      WHERE NOT EXISTS(SELECT 1 FROM nexabot_time_capsule WHERE user_id=$1 AND slot=s AND opens_at>now()-interval '30 days')
+      ORDER BY s LIMIT 1
+      ON CONFLICT (user_id,slot) DO UPDATE SET id=EXCLUDED.id,created_at=now(),opens_at=EXCLUDED.opens_at,sealed=EXCLUDED.sealed
+      WHERE nexabot_time_capsule.opens_at<=now()-interval '30 days' RETURNING id,opens_at`,
+      [uid,id,new Date(opens),encrypted]);
+    if(!result.rows.length)throw new CapsuleError(409,'Legfeljebb három leveled lehet. Frissítsd a listát.','You can keep three letters. Refresh your list.');
+    return result.rows[0];
+  }
+  async function open(uid,id){
+    await init();
+    const r=(await sql(`SELECT sealed,opens_at FROM nexabot_time_capsule WHERE user_id=$1 AND id=$2
+      AND opens_at<=now() AND opens_at>now()-interval '30 days'`,[uid,id])).rows[0];
+    if(!r)missing();
+    return unseal(r.sealed,JSON.stringify([uid,id,new Date(r.opens_at).getTime()]));
+  }
+  async function remove(uid,id){
+    await init();
+    if(!(await sql('DELETE FROM nexabot_time_capsule WHERE user_id=$1 AND id=$2 RETURNING id',[uid,id])).rows.length)missing();
+  }
+  return {list,open,save,remove,cleanup};
+}
+const store=repository((...args)=>require('./config').dbQuery(...args));
+function start(){
+  const sweep=()=>store.cleanup().catch(()=>console.warn('NEXA capsule storage unavailable'));
+  void sweep();
+  setInterval(sweep,86400000).unref();
+}
+module.exports={repository,store,start,SCHEMA,CapsuleError,options,deadlines,newYear};
+
+},
+"src/capsule-ui.js": function(module, exports, require) {
+'use strict';
+const {SlashCommandBuilder,MessageFlags,escapeMarkdown}=require('discord.js');
+const {esc}=require('./platform-web');
+const {CapsuleError,store,options,newYear}=require('./time-capsule');
+const config=require('./config');
+const actions=require('./rate-limit').createWindowLimiter({limit:12,windowMs:60000});
+const path='/idokapszula';
+const terms=['newyear','week','month','hundred'];
+const kind=hu=>(a,b)=>hu?a:b;
+function buildCommand(){
+  return new SlashCommandBuilder().setName('idokapszula')
+    .setDescription('Privát leveleid megnyitása. Új levélhez válassz időpontot.').setDMPermission(false)
+    .addStringOption(o=>o.setName('mikor').setDescription('Mikor nyíljon ki az új leveled?').addChoices(
+      ...terms.map((value,i)=>({name:['Újév éjfélkor','7 nap múlva','30 nap múlva','100 nap múlva'][i],value,
+        name_localizations:{'en-US':['New Year at midnight','In 7 days','In 30 days','In 100 days'][i],
+          'en-GB':['New Year at midnight','In 7 days','In 30 days','In 100 days'][i]}}))));
+}
+function errorText(e,hu) {
+  const t=kind(hu);
+  if(e instanceof CapsuleError)return t(e.hu,e.message);
+  if(e.status===403)return t('Nincs hozzáférésed az időkapszulához.','You cannot access the time capsule.');
+  return t('A művelet nem sikerült. Próbáld újra később.','Unable to complete the request. Try again later.');
+}
+const privatePayload={flags:MessageFlags.Ephemeral,allowedMentions:{parse:[]}};
+async function handle(i) {
+  const hu=require('./i18n').localeFor(i.guildId)==='hu',t=kind(hu),uid=i.user.id;
+  const slash=i.isChatInputCommand(),when=slash?i.options.getString('mikor'):null;
+  if(!slash || !when)await i.deferReply({flags:MessageFlags.Ephemeral});
+  try {
+    await require('./platform-moderation').commandAccess({guild:i.guild,guildId:i.guildId,user:i.user,commandName:'idokapszula'});
+    if(when && terms.includes(when)){
+      const now=Date.now();
+      return await i.showModal({custom_id:'capsule:write:'+when+':'+uid+':'+newYear(now),title:t('Levél a jövőbe','Letter to the future'),
+        components:[{type:1,components:[{type:4,custom_id:'letter',style:2,required:true,min_length:1,max_length:750,
+          label:options(hu,now)[when],placeholder:t('Mit szeretnél felidézni? Ne írj jelszót vagy titkot.','What should you remember? Leave out secrets.') }]}]});
+    }
+    const [,action,id,owner,expected]=String(i.customId||'').split(':');
+    if(!slash && uid!==owner)throw new CapsuleError(403,'Ezt csak a szerző használhatja.','Only the author can do that.');
+    const reply=payload=>i.editReply({...payload,allowedMentions:{parse:[]}});
+    const stamp=at=>'<t:'+Math.floor(new Date(at).getTime()/1000)+':F>';
+    if(action==='write' && i.isModalSubmit()){
+      const saved=await store.save(uid,id,i.fields.getTextInputValue('letter'),expected);
+      return reply({content:t('Leveled lezárva. Megnyithatod ekkor','Your letter is sealed. Opens')+' '+stamp(saved.opens_at)+'. '+t('Megtalálod az `/idokapszula` paranccsal.','Use `/time-capsule` to find it.')});
+    }
+    if(action==='read' && i.isButton()){
+      const text=await store.open(uid,id);
+      return reply({embeds:[{title:t('Levél a múltból','Letter from the past'),color:0x5dcaff,
+        description:escapeMarkdown(text).replace(/</g,'‹').replace(/@/g,'＠')}]});
+    }
+    if(!slash)throw new CapsuleError(400,'Érvénytelen művelet.','Invalid action.');
+    const list=await store.list(uid),buttons=[];
+    const lines=list.map((item,n)=>{
+      if(item.ready)buttons.push({type:2,style:1,custom_id:'capsule:read:'+item.id+':'+uid,label:t('Megnyitás','Open')+' #'+(n+1)});
+      return (item.ready?'✉️':'🔒')+' **#'+(n+1)+'**  '+stamp(item.opens_at);
+    });
+    const target=new URL(path,config.dashboardUrl());
+    if(target.protocol==='https:')buttons.push({type:2,style:5,url:target.href,label:t('Leveleim a weben','My letters online')});
+    return reply({embeds:[{title:t('NEXA  /  Időkapszula','NEXA  /  Time capsule'),color:0x409aff,
+      description:[...lines,t('Írj magadnak az `/idokapszula` paranccsal, és válaszd ki a `mikor` mezőt. A levél a nyitás után 30 napig érhető el.',
+        'Use `/time-capsule` with the `when` option to write to yourself. Letters expire 30 days after unlocking.')].join('\n\n')}],
+      components:buttons.length?[{type:1,components:buttons}]:[]});
+  }catch(e){
+    const content=errorText(e,hu);
+    if(i.deferred)return i.editReply({content,allowedMentions:{parse:[]}});
+    if(!i.replied)return i.reply({...privatePayload,content});
+  }
+}
+
+function render(session,rows,view={}) {
+  const hu=session.language==='hu',t=kind(hu);
+  const date=v=>new Intl.DateTimeFormat(hu?'hu-HU':'en-GB',{timeZone:'Europe/Budapest',dateStyle:'long',timeStyle:'short'}).format(new Date(v));
+  const form=(action,id='')=>`<form method="post" action="${path}"><input type="hidden" name="action" value="${action}"><input type="hidden" name="csrf" value="${esc(session.csrf)}"><input type="hidden" name="id" value="${esc(id)}">`;
+  const action=(op,id,text)=>form(op,id)+`<button type="submit">${text}</button></form>`;
+  const now=Date.now();
+  const compose=rows.length<3?`${form('write')}
+    <input type="hidden" name="expected" value="${newYear(now)}">
+    <label>${t('Üzenet magadnak','Message to yourself')}
+      <textarea name="letter" rows="6" required maxlength="750" autocomplete="off" placeholder="${t('Mi az, amire most büszke vagy?','What are you proud of today?')}"></textarea></label>
+    <label>${t('Mikor nyíljon ki?','When should it open?')}<select name="when">${Object.entries(options(hu,now)).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select></label>
+    <p>${t('Legfeljebb 750 karakter. Ne írj jelszót vagy más érzékeny adatot. Lezárás után a levelet csak törölheted a megnyitásig.',
+      'Up to 750 characters. Leave out passwords and sensitive information. Once sealed you can only delete it until it opens.')}</p>
+    <button class="primary" type="submit">${t('Levél lezárása','Seal letter')}  ↗</button></form>`:
+    `<p>${t('Mindhárom hely foglalt. Új levélhez szabadíts fel egy helyet.','All three slots are full. Delete a letter to free up space.')}</p>`;
+  const letters=rows.map((entry,i)=>`<article>
+    <strong>${entry.ready?'✉':'🔒'}　${t('Levél','Letter')} 0${i+1}</strong>
+    <p>${entry.ready?t('Megnyitható','Ready to open'):t('Megnyílik','Opens')} · ${date(entry.opens_at)}</p>
+    ${view.id===entry.id&&view.letter?`<blockquote>${esc(view.letter)}</blockquote>`:''}
+    ${view.confirm===entry.id?`<p>${t('Végleg törlöd ezt a levelet?','Permanently delete this letter?')}</p>
+    <div class="cp-row">${action('delete',entry.id,t('Végleges törlés','Delete permanently'))}<a href="${path}">${t('Mégse','Cancel')}</a></div>`:
+      `<div class="cp-row">${entry.ready?action('read',entry.id,t('Megnyitás','Open')):''}${action('confirm',entry.id,t('Törlés','Delete'))}</div>`}
+    </article>`).join('');
+  return `<style>
+    .capsules{max-width:1060px;margin:36px auto 60px}.capsules .cp-lead{font-size:clamp(34px,6vw,68px);line-height:1.04;letter-spacing:-.05em;margin:10px 0 16px}
+    .cp-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(345px,100%),1fr));gap:18px;margin:30px 0}
+    .cp-pane{min-width:0;background:linear-gradient(145deg,#10264a,#08132c 70%);padding:clamp(18px,3vw,30px);border:1px solid #264674;border-radius:22px}
+    .capsules p{font-size:15px;line-height:1.6;color:#b1c8e6;margin:12px 0 20px}
+    .capsules .cp-pane h2{color:#f0f7ff;margin:0 0 20px;font-size:23px}
+    .cp-pane article{padding:18px 0;border-top:1px solid #294361}
+    .cp-pane textarea,.cp-pane select{resize:vertical;display:block;width:100%;margin:8px 0 18px;font:inherit;border:1px solid #42658e;border-radius:12px;color:#eef6ff;background:#06132b;padding:12px}
+    .cp-pane blockquote{margin:12px 0 20px;padding:12px 16px;white-space:pre-wrap;overflow-wrap:anywhere;border-left:3px solid #8ae5ff;background:#06132b;color:#eff8ff}
+    .cp-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.capsules .cp-info{color:#95e4ff}
+  </style><section class="capsules"><div class="label">NEXA　 /　 ${t('IDŐKAPSZULA','TIME CAPSULE')}</div>
+    <h1 class="cp-lead">${t('Levél a jövőbe','Letter to the future')}</h1>
+    <p>${t('A leveleidet a saját Discord-fiókoddal nyithatod meg. Az időpontok budapesti idő szerint jelennek meg.',
+      'Open your letters with your own Discord account. Times are shown in Budapest time.')}</p>
+    ${view.notice?`<p class="cp-info" role="status">${esc(view.notice)}</p>`:''}
+    <div class="cp-grid"><section class="cp-pane"><h2>${t('Új levél','New letter')}</h2>${compose}</section>
+    <section class="cp-pane"><h2>${t('Leveleim','My letters')}　${rows.length} / 3</h2>${letters||`<p>${t('Még nincs elmentett leveled.','No saved letters yet.')}</p>`}
+    <p>${t('A nyitás után 30 napig olvasható. A bot nem küld automatikus üzenetet.','Available for 30 days after unlocking. No automated messages.')}</p>
+    <a class="text-link" href="${path}">${t('Lista frissítése','Refresh list')} ↻</a></section></div></section>`;
+}
+async function route(request,response,url,session,h){
+  const t=kind(session?.language==='hu'), uid=session?.user.id;
+  if(!uid)return h.redirect(response,'/login?returnTo='+encodeURIComponent(path));
+  const state=config.getOwnerSettings();
+  const fail=(status,text)=>h.sendHtml(response,status,h.errorPage('NEXA',text,session));
+  if(!config.isOwnerUser(uid)&&(state.maintenance||state.blacklistedUsers.includes(uid)))return fail(403,t('Nincs hozzáférés.','Access denied.'));
+  const view={};
+  try {
+    if(request.method==='POST'){
+      const form=await h.readBody(request);
+      if(!session.csrf || form.get('csrf')!==session.csrf)return fail(403,t('Lejárt űrlap.','Expired form.'));
+      if(!actions.consume(uid).allowed)return fail(429,t('Próbáld újra egy perc múlva.','Try again in one minute.'));
+      const id=form.get('id'), action=form.get('action');
+      if(action==='write'){
+        await store.save(uid,form.get('when'),form.get('letter'),form.get('expected'));
+        return h.redirect(response,path+'?saved=1',null,303);
+      }
+      if(!/^[a-f0-9]{24}$/.test(id||''))return fail(400,t('Érvénytelen levél.','Invalid letter.'));
+      if(action==='read'){view.letter=await store.open(uid,id);view.id=id;}
+      else if(action==='confirm')view.confirm=id;
+      else if(action==='delete'){
+        await store.remove(uid,id);
+        return h.redirect(response,path+'?deleted=1',null,303);
+      }else return fail(400,t('Hibás művelet.','Invalid action.'));
+    } else if(request.method!=='GET')return fail(405,'GET / POST');
+    if(url.searchParams.has('saved'))view.notice=t('Leveledet lezártam.','Your letter is sealed.');
+    if(url.searchParams.has('deleted'))view.notice=t('A leveled törölve.','Letter deleted.');
+    const rows=await store.list(uid);
+    return h.sendHtml(response,200,require('./evolution-web').page(session.language,path,session,t('Időkapszula','Time capsule'),render(session,rows,view)));
+  } catch(e){return fail(e instanceof CapsuleError?e.status:503,errorText(e,session.language==='hu'));}
+}
+module.exports={buildCommand,handle,route,render,path};
+
+},
 "src/new-year.js": function(module, exports, require) {
 'use strict';
 
@@ -53737,42 +54098,7 @@ function webBannerVisible(now = Date.now()) {
 }
 
 function webBanner(language = 'hu', now = Date.now()) {
-  const hu = language === 'hu';
-  const labels = hu ? ['nap', 'óra', 'perc', 'másodperc'] : ['days', 'hours', 'minutes', 'seconds'];
-  const t = {
-    title: hu ? '🎆 Visszaszámlálás 2027-ig' : '🎆 Countdown to 2027',
-    note: hu ? '2027. január 1., 00:00 (magyar idő szerint)' : 'January 1, 2027, 00:00 (Hungarian time)',
-    done: hu ? '🎉 Boldog új évet 2027! 🎉' : '🎉 Happy New Year 2027! 🎉',
-    doneNote: hu ? 'A NEXA csapata boldog, sikeres új évet kíván!' : 'The NEXA team wishes you a happy and successful new year!'
-  };
-  const cells = ['d', 'h', 'm', 's'].map((u, i) =>
-    `<div class="nexa-ny-cell"><b data-u="${u}">--</b><span>${labels[i]}</span></div>`).join('');
-  const css = '.nexa-ny{text-align:center;margin:16px auto;padding:22px 16px}'
-    + '.nexa-ny h2{margin:0 0 14px}'
-    + '.nexa-ny-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;max-width:560px;margin:0 auto}'
-    + '.nexa-ny-cell{background:rgba(118,87,255,.14);border:1px solid rgba(118,87,255,.35);border-radius:14px;padding:12px 4px}'
-    + '.nexa-ny-cell b{display:block;font-size:clamp(22px,6vw,40px);font-variant-numeric:tabular-nums;line-height:1.1}'
-    + '.nexa-ny-cell span{font-size:clamp(11px,2.6vw,14px);opacity:.8}'
-    + '.nexa-ny-note{margin:12px 0 0;opacity:.8;font-size:14px}'
-    + '.nexa-ny.done{background:linear-gradient(135deg,rgba(255,200,61,.18),rgba(118,87,255,.18))}'
-    + '.nexa-ny.done h2{font-size:clamp(24px,5vw,40px);animation:nexa-ny-pop 1.4s ease-in-out infinite alternate}'
-    + '@keyframes nexa-ny-pop{from{transform:scale(1)}to{transform:scale(1.05)}}'
-    + '@media (prefers-reduced-motion:reduce){.nexa-ny.done h2{animation:none}}';
-  const js = '(function(){var root=document.getElementById("nexa-newyear");if(!root)return;'
-    + 'var target=' + TARGET_MS + ',offset=' + now + '-Date.now();'
-    + 'var q=function(u){return root.querySelector("[data-u="+u+"]")};'
-    + 'var pad=function(n){return String(n).padStart(2,"0")};'
-    + 'var done=' + JSON.stringify(t.done) + ',doneNote=' + JSON.stringify(t.doneNote) + ';'
-    + 'var timer;function tick(){clearTimeout(timer);var now=Date.now()+offset;var n=Math.max(0,Math.ceil((target-now)/1000));'
-    + 'if(n<=0){root.classList.add("done");root.querySelector("h2").textContent=done;'
-    + 'root.querySelector(".nexa-ny-grid").hidden=true;root.querySelector(".nexa-ny-note").textContent=doneNote;return;}'
-    + 'q("d").textContent=Math.floor(n/86400);q("h").textContent=pad(Math.floor(n/3600)%24);'
-    + 'q("m").textContent=pad(Math.floor(n/60)%60);q("s").textContent=pad(n%60);'
-    + 'if(!document.hidden)timer=setTimeout(tick,1000-((now%1000)+1000)%1000+5);}'
-    + 'document.addEventListener("visibilitychange",tick);tick();})();';
-  return `<section id="nexa-newyear" class="card section nexa-ny" aria-label="2027"><h2>${t.title}</h2>`
-    + `<div class="nexa-ny-grid" role="timer" aria-live="off">${cells}</div>`
-    + `<p class="nexa-ny-note">${t.note}</p></section><style>${css}</style><script>${js}</script>`;
+  return require('./midnight').banner(language,now,TARGET_MS);
 }
 
 /* ------------------------------------------------------------------ */

@@ -231,6 +231,7 @@ ${session && !picker?account:''}
 ${login?'':`<a class="button small" href="${picker?'/profile':dashboard}">${picker?esc(session.user.global_name||session.user.username):session?t('Dashboard','Kezelőfelület'):t('Sign in','Belépés')} ${icon('arrow')}</a>`}</div></header>
 <main id="main" class="shell">${body}</main>
 <footer class="shell"><a class="brand" href="/">${mark}NEXA</a>
+<a href="/idokapszula">${t('Time capsule','Időkapszula')}</a>
 <a href="/privacy">${t('Privacy','Adatvédelem')}</a><a href="/terms">${t('Terms','Feltételek')}</a>
 <a href="/tudaskozpont">${t('Help','Tudásközpont')}</a>${session?`<a href="/logout">${t('Sign out','Kilépés')}</a>`:''}
 <label>${t('Effects','Effektek')} <select id="motion">
@@ -260,9 +261,11 @@ async function home(client,session,lang,promoted) {
     'Kezeld a ticketeket, moderáld a beszélgetéseket és jutalmazd az aktív tagokat egyetlen felületen.')}</p>
     <div class="flex wrap">${process.env.CLIENT_ID?`<a class="button primary" href="${esc(invite)}">${t('Add to Discord','Bot meghívása')} ${icon('external')}</a>`:''}
     <a class="button" href="${session?'/dashboard':'/login'}">${t('Open dashboard','Kezelőfelület')} ${icon('arrow')}</a></div></div>${logo()}</section>
+    ${require('./new-year').webBannerVisible()?require('./new-year').webBanner(lang):''}
     <section class="metrics" aria-label="${t('Live statistics','Élő statisztikák')}">
     ${[['servers','servers',t('Servers','Szerverek')],['people','members',t('Server memberships','Szervertagságok')],['signal','latency',t('Gateway latency','Válaszidő')]].map(([glyph,key,label])=>
       `<div>${icon(glyph)}<div><span>${label}</span><strong id="${key}">${num(data[key])}${key==='latency' && data.latency!=null?' ms':''}</strong></div>${key==='latency'?'<svg id="trend" viewBox="0 0 160 42" aria-hidden="true"><polyline fill="none" stroke="currentColor" stroke-width="2"/></svg>':''}</div>`).join('')}</section>
+    ${require('./midnight').library(lang,!require('./new-year').webBannerVisible())}
     <section class="block split" id="demo"><div><p class="label">${t('Interactive demo','Interaktív bemutató')}</p>
     <h2>${t('Try a ticket.','Próbálj ki egy ticketet.')}</h2><p>${t('Sample data only. Try the steps a member and a moderator take to resolve a request.',
     'Mintaadatokkal követheted végig, hogyan kér segítséget egy tag, és hogyan válaszol a moderátor.')}</p>
@@ -429,4 +432,4 @@ async function route(client,request,response,url,session,h) {
   }
   return true;
 }
-module.exports={enabled,surface,ownerHeading,ownerSummary,guildHeading,musicHeading,navIcon,reference,commandList,settingSearch,route,login,home,picker,opened,stats,editor};
+module.exports={page,enabled,surface,ownerHeading,ownerSummary,guildHeading,musicHeading,navIcon,reference,commandList,settingSearch,route,login,home,picker,opened,stats,editor};

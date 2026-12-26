@@ -18,8 +18,8 @@ const CATEGORIES = Object.freeze({
   utility: {
     emoji: '🧰',
     title: 'Utility',
-    text: '`/userinfo` `/serverinfo` `/avatar` `/beallitas`\n`/emlekezteto letrehozas|lista|torles`\n`/hitelesites panel` – admin tagellenőrző panel',
-    en: '`/userinfo` `/serverinfo` `/avatar` `/beallitas`\n`/emlekezteto letrehozas|lista|torles`\n`/hitelesites panel` – admin verification panel'
+    text: '`/idokapszula` – privát levél a jövőbe, a `mikor` mezővel választhatsz időpontot.\n`/userinfo` `/serverinfo` `/avatar` `/beallitas`\n`/emlekezteto letrehozas|lista|torles`\n`/hitelesites panel` – admin tagellenőrző panel',
+    en: '`/time-capsule` – choose `when` to write a private letter to yourself.\n`/userinfo` `/serverinfo` `/avatar` `/beallitas`\n`/emlekezteto letrehozas|lista|torles`\n`/hitelesites panel` – admin verification panel'
   },
   security: {
     emoji: '🔒',
