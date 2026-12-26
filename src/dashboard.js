@@ -5896,6 +5896,23 @@ async function handleRequest(client, request, response, healthProvider = null, o
       await recordAudit(enabled ? 'owner_rp_enable' : 'owner_rp_disable', { actorId: session.user.id, guildId, targetId: guildId });
       return redirect(response, '/owner?saved=1');
     }
+    if (request.method === 'POST' && url.pathname === '/owner/ai-access/global') {
+      const en=session.language==='en';
+      const fail=(status,hu,english)=>sendHtml(response,status,errorPage('NEXA AI',en?english:hu,session));
+      if(!isBotOwner(session.user.id))return fail(403,'Csak a fő owner módosíthatja.','Only the primary owner can change this.');
+      const form=await readBody(request);
+      if(!session.csrf || form.get('csrf')!==session.csrf)return fail(403,'Lejárt űrlap.','Expired form.');
+      const value=form.get('access');
+      if(!['members','list'].includes(value) || form.getAll('access').length!==1)
+        return fail(400,'Érvénytelen beállítás.','Invalid access mode.');
+      const settings=getOwnerSettings();
+      const aiGlobalAccess=value==='members';
+      if(settings.aiGlobalAccess!==aiGlobalAccess){
+        await setOwnerSettings({...settings,aiGlobalAccess});
+        await recordAudit(aiGlobalAccess?'owner_ai_members_enable':'owner_ai_members_disable',{actorId:session.user.id});
+      }
+      return redirect(response,'/owner?view=access&saved=1#global-ai',null,303);
+    }
     if (request.method === 'POST' && (url.pathname === '/owner/ai-access' || url.pathname === '/owner/ai-access/remove')) {
       if(!isBotOwner(session.user.id))return sendHtml(response,403,errorPage('Fő owner jogosultság szükséges','A globális AI-engedélylistát csak a fő owner módosíthatja.',session));
       const form = await readBody(request);

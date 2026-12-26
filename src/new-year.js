@@ -81,6 +81,15 @@ function refreshDelay(msLeft) {
 
 const NO_MENTIONS = Object.freeze({ parse: [] });
 
+function bigScreenUrl() {
+  const fallback='https://nexabot-25vo.onrender.com/ujev?lang=hu';
+  try {
+    const site=new URL(process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || fallback);
+    if(site.protocol==='https:' && !site.username && !site.password)return site.origin+'/ujev?lang=hu';
+  }catch{}
+  return fallback;
+}
+
 function countdownMessage(now = Date.now(), targetMs = TARGET_MS) {
   const left = targetMs - now;
   const ts = Math.floor(targetMs / 1000);
@@ -89,9 +98,10 @@ function countdownMessage(now = Date.now(), targetMs = TARGET_MS) {
     embeds: [{
       title: '🎆 NEXA – Újévi visszaszámláló',
       description: `### 🕛 2027 kezdetéig\n# ${text}\n\n⏳ Élő visszaszámlálás: <t:${ts}:R>\n📅 <t:${ts}:F>\n🇭🇺 Magyar idő szerint: 2027. január 1., 00:00`,
-      color: COLOR_ACTIVE,
-      footer: { text: 'NEXA • ez az üzenet automatikusan frissül' }
+      color: left<=10000 ? COLOR_PARTY : COLOR_ACTIVE,
+      footer: { text: 'NEXA • Az utolsó percet nézd nagyban a weben!' }
     }],
+    components: [{type:1,components:[{type:2,style:5,label:'Visszaszámlálás nagyban',url:bigScreenUrl()}]}],
     allowedMentions: NO_MENTIONS
   };
 }
@@ -104,6 +114,7 @@ function celebrationEdit(guildName = 'közösség') {
       color: COLOR_PARTY,
       footer: { text: 'NEXA • Happy New Year 2027!' }
     }],
+    components: [{type:1,components:[{type:2,style:5,label:'Újévi képeslap készítése',url:bigScreenUrl()+'#card'}]}],
     allowedMentions: NO_MENTIONS
   };
 }

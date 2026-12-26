@@ -1,4 +1,4 @@
-const { getGuildConfig, isBotOwner } = require('./config');
+const { getGuildConfig, isBotOwner, moduleEnabled } = require('./config');
 
 const style = `<style>
 .nx-access{display:grid;gap:14px;min-width:0;overflow-wrap:anywhere}
@@ -39,6 +39,9 @@ function ownerAccessPanel({ session, settings, guilds, delegates, aiUsers, canSe
     label: session.user.global_name || session.user.username || 'Fő tulajdonos'
   };
   const owners = [primary, ...delegates];
+  const t=(hu,en)=>session.language==='en'?en:hu;
+  const members=settings.aiGlobalAccess;
+  const active=guilds.filter(g=>moduleEnabled(g.id,'ai') && !settings.blacklistedGuilds.includes(g.id)).length;
   const handle = (user) => user.username ? '@' + esc(user.username) : esc(user.id);
   const identity = (user) => `<strong>${esc(user.label)}</strong>
     ${user.username ? `<small>${handle(user)}</small>` : ''}
@@ -100,6 +103,20 @@ function ownerAccessPanel({ session, settings, guilds, delegates, aiUsers, canSe
     </div>`;
   }).join('');
   return `${style}<div class="nx-access" id="access">
+    <section class="nx-box" id="global-ai" data-ai-access="${members?'members':'list'}">
+      <div class="nx-title"><h2>${t('Globális AI-hozzáférés','Global AI access')}</h2>
+        <span class="nx-label${members?' nx-primary':''}">${members?t('Bekapcsolva · minden tag','On · all members'):t('Csak az engedélylista','Allowlist only')}</span>
+      </div>
+      <p>${members?t('A szerverek tagjai ott használhatják a NEXA AI-t, ahol az AI modul aktív.','Members can use NEXA AI in servers with the AI module enabled.'):
+        t('Csak az ownerek és az AI-engedélylistán lévő fiókok használhatják a NEXA AI-t.','Access is limited to owners and users on the AI allowlist.')}</p>
+      <p>${t('Aktív AI-modullal rendelkező szerverek','Servers with the AI module enabled')}　<strong>${active} / ${guilds.length}</strong></p>
+      <form method="post" action="/owner/ai-access/global">${csrf}
+        <input type="hidden" name="access" value="${members?'list':'members'}">
+        <button class="btn ${members?'secondary':'primary'}" type="submit">${members?t('Váltás engedélylistára','Switch to allowlist'):t('Engedélyezés minden tagnak','Allow all members')}</button>
+      </form>
+      <small>${t('A lista megmarad. A kapcsoló nem módosít szerverbeállítást, kezelői jogot vagy személyes memóriaengedélyt. A több kérés növelheti a Gemini-keret használatát.',
+        'Your list is preserved. Server settings, management permissions and personal memory consent stay unchanged. More requests may use more Gemini quota.')}</small>
+    </section>
     <section class="nx-box">
       <div class="nx-title"><h2>Owner Center hozzáférések</h2><span class="nx-label">${owners.length} fiók</span></div>
       <p>Csak a fő tulajdonos módosíthatja ezt a listát. A szerverek száma a jelenlegi láthatósági szabályokat is figyelembe veszi.</p>

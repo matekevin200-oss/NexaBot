@@ -24,9 +24,6 @@
 .mn-stage.mn-focus .mn-buttons,.mn-stage:fullscreen .mn-buttons{display:none}
 .mn-stage.mn-focus .mn-clock,.mn-stage:fullscreen .mn-clock{max-width:780px}
 .mn-stage.mn-focus .mn-clock b,.mn-stage:fullscreen .mn-clock b{font-size:clamp(30px,5.5vw,110px)}
-.mn-stage.mn-last .mn-clock>div:not(:last-child){display:none}
-.mn-stage.mn-last .mn-clock{display:block}
-.mn-stage.mn-last .mn-clock b{font-size:clamp(48px,12cqw,136px)}
 .mn-stage.mn-done .mn-title{color:#ffdf9a}
 .mn-large{margin:32px 0}.mn-large .mn-inner{padding-block:clamp(42px,8cqw,102px)}
 .mn-studio,.mn-invite{display:grid;grid-template-columns:1fr 1.3fr;gap:clamp(18px,4vw,48px);align-items:center;padding:clamp(18px,3vw,34px);border:1px solid var(--mn-line);border-radius:22px;background:#081632;margin:22px 0}
@@ -56,3 +53,61 @@
 @container(max-width:410px){.mn-quick .mn-links{grid-template-columns:1fr}.mn-wrap .mn-clock span{font-size:9px}}
 @media(max-width:820px){.mn-studio,.mn-invite{grid-template-columns:1fr}.mn-invite .mn-action{justify-self:start}}
 @media(max-height:500px) and (orientation:landscape){.mn-wrap .mn-stage:is(:fullscreen,.mn-focus) .mn-inner{padding:48px 20px 10px;max-width:68%}}
+
+/* The final minute shares the same scene in-page, in a dialog and in native fullscreen. */
+.mn-wrap .mn-screen{position:fixed;inset:0;width:100%;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border:0;background:#030d23;overflow:hidden;color:#fff;container-type:inline-size}
+.mn-screen::backdrop{background:#030d23}
+html:has(.mn-screen[open]){overflow:hidden}
+.mn-wrap .mn-stage.mn-final{height:clamp(450px,58cqw,690px)}
+.mn-wrap .mn-stage.mn-final:is(.mn-focus,:fullscreen){height:100dvh;overflow:hidden}
+.mn-wrap .mn-stage.mn-final:before,.mn-final .mn-inner,.mn-stage:is(:fullscreen,.mn-focus) .mn-expand{display:none}
+.mn-wrap .mn-exit,.mn-wrap .mn-expand{position:absolute;top:max(14px,env(safe-area-inset-top));right:max(16px,env(safe-area-inset-right));z-index:2;min-height:40px;padding:9px 14px;font-size:13px;border-radius:20px;background:#051436bd;color:#e3efff;border:1px solid #9db8ec66}
+.mn-wrap button[data-preview]{color:#ffe2a6;border-color:#96754f;background:linear-gradient(120deg,#403144,#162442)}
+.mn-wrap button:is([data-preview],.mn-exit,.mn-expand):hover{border-color:#fff}
+.mn-wrap button:focus-visible{outline:3px solid #a9efff;outline-offset:3px}
+.mn-hint{margin:-12px 0 32px;color:#b5cce6;font-size:14px;line-height:1.55}
+.mn-face{position:absolute;inset:0;container-type:size;--beam:#83ebff;--shine:#cae2ff;--halo:#248eff40;background:radial-gradient(ellipse at 50% 48%,transparent 25%,#01081c25)}
+.mn-face[data-tone=aurora]{--beam:#70ffea;--shine:#efbaff;--halo:#8b63ff44}
+.mn-face[data-tone=gold],.mn-last .mn-face{--beam:#ffda8a;--shine:#fff1b7;--halo:#ffa9494d}
+.mn-face .mn-sign,.mn-face .mn-city{position:absolute;display:flex;align-items:center;font-size:clamp(11px,1.3cqmin,18px);font-weight:760;letter-spacing:.22em;line-height:1.2;color:#dcedff}
+.mn-sign{top:max(14px,env(safe-area-inset-top));left:max(20px,env(safe-area-inset-left));height:40px;gap:14px}
+.mn-sign strong{letter-spacing:.12em;text-transform:uppercase;font-size:11px;color:#ffddac;border:1px solid #c19366a3;border-radius:20px;padding:5px 11px;background:#261e32b8}
+.mn-face .mn-city{bottom:max(4cqh,env(safe-area-inset-bottom));width:100%;justify-content:center;text-shadow:0 2px 6px #000;letter-spacing:.32em;color:var(--shine)}
+.mn-dial,.mn-toast{position:absolute;top:46%;left:50%;transform:translate(-50%,-50%);text-align:center}
+.mn-dial{width:min(94cqw,75cqh);aspect-ratio:1;container-type:size;color:var(--beam);border-radius:50%;background:radial-gradient(circle,#051630ee 17%,#0a1a39db 52%,var(--halo) 60%,transparent 69%)}
+.mn-dial:before{content:"";position:absolute;inset:10%;box-shadow:0 0 14cqw var(--halo),inset 0 0 10cqw var(--halo);border:1px solid #d5f7ff35;border-radius:50%}
+.mn-dial svg{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke:currentColor;filter:drop-shadow(0 0 6px var(--beam))}
+.mn-dial span,.mn-toast span{display:block;text-transform:uppercase;font-weight:650;letter-spacing:.28em;color:var(--shine);line-height:1.3}
+.mn-dial span{position:absolute;left:0;right:0;font-size:max(10px,3.8cqw)}
+.mn-until{top:17%}
+.mn-dial .mn-unit{bottom:17%;font-size:max(10px,3.1cqw)}
+.mn-face b{font-family:Arial,sans-serif;font-weight:900;line-height:1;letter-spacing:-.055em;padding-right:.055em;font-variant-numeric:tabular-nums;color:#fff}
+.mn-dial b{position:absolute;inset:0;display:grid;place-items:center;font-size:50cqw}
+.mn-last .mn-dial b{font-size:62cqw}
+.mn-last .mn-until{top:15%}
+.mn-last .mn-unit{bottom:15%}
+.mn-toast{width:96%;overflow-wrap:anywhere;filter:drop-shadow(0 6px 12px #02061ada)}
+.mn-toast b{display:block;font-size:min(37cqw,45cqh);margin:1cqh auto}
+.mn-toast strong{display:block;font-weight:800;font-size:min(10cqw,10cqh);line-height:1.1;letter-spacing:-.05em;color:white;text-shadow:0 0 36px var(--halo)}
+.mn-toast span{font-size:clamp(12px,2.2cqmin,32px);color:var(--beam)}
+.mn-toast [data-signature]{margin:3cqh auto 0;text-transform:none;font-weight:600;letter-spacing:.04em;font-size:min(5.4cqw,4.6cqh);max-width:92%}
+.mn-toast [data-signature]:empty{display:none}
+@supports (background-clip:text){
+  .mn-face b{background:linear-gradient(#fff 19%,var(--shine) 38%,var(--beam) 50%,#fff 51%,var(--shine) 68%,var(--beam) 84%);background-clip:text;color:transparent;filter:drop-shadow(0 0 4cqw var(--halo))}
+}
+@container(max-width:375px){
+  .mn-face .mn-sign{gap:7px;letter-spacing:.1em;left:12px}
+  .mn-face .mn-sign strong{font-size:9px;padding:4px 7px}
+  .mn-face .mn-expand{font-size:11px;right:10px;padding:7px 10px}
+}
+@container(max-height:425px) and (orientation:landscape){
+  .mn-face .mn-sign{left:10px;display:grid;gap:7px;text-align:center}
+  .mn-toast span:first-child{visibility:hidden}
+  .mn-toast strong{font-size:8cqh}
+}
+@media (prefers-reduced-motion:no-preference){
+  body:not([data-mode=off],[data-mode=eco]) .mn-dial [data-sweep]{transition:stroke-dashoffset .36s ease-out}
+  body:not([data-mode=off],[data-mode=eco]) .mn-dial [data-hand]{transition:transform .36s ease-out}
+  body:not([data-mode=off],[data-mode=eco]) .mn-toast:not([hidden]){animation:mn-reveal .6s ease-out both}
+}
+@keyframes mn-reveal{from{opacity:.55;transform:translate(-50%,-50%) scale(.82)}to{opacity:1;transform:translate(-50%,-50%)}}

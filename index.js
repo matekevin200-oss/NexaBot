@@ -3407,8 +3407,8 @@ function offlineFallback() {
 }
 
 
-function requireAiAccess(userId) {
-  if (!isAiAllowedUser(userId)) throw new Error('A Nexa AI használatához a bot tulajdonosának engedélye szükséges.');
+function requireAiAccess(userId,guildId=null) {
+  if (!isAiAllowedUser(userId,guildId)) throw new Error('A Nexa AI használatához a bot tulajdonosának engedélye szükséges.');
 }
 
 function buildAiCommand() {
@@ -3593,7 +3593,7 @@ async function deleteMemories(guildId, userId) {
 }
 
 async function setPersonalMemoryConsent(guildId, userId, allowed) {
-  requireAiAccess(userId);
+  requireAiAccess(userId,guildId);
   const config = getGuildConfig(guildId);
   if (!config.modules.ai || (allowed && !config.ai.personalMemory)) {
     throw new Error('A személyes AI-memória ezen a szerveren ki van kapcsolva.');
@@ -3607,7 +3607,7 @@ async function setPersonalMemoryConsent(guildId, userId, allowed) {
 }
 
 async function rememberPersonal(guildId, userId, content) {
-  requireAiAccess(userId);
+  requireAiAccess(userId,guildId);
   const config = getGuildConfig(guildId);
   if (looksSensitive(content)) throw new Error('Token, jelszó, API-kulcs vagy más titkos adat nem menthető.');
   if (!config.modules.ai || !config.ai.personalMemory || !(await consentAllowed(guildId, userId))) {
@@ -3617,7 +3617,7 @@ async function rememberPersonal(guildId, userId, content) {
 }
 
 async function rememberServer(guildId, userId, content) {
-  requireAiAccess(userId);
+  requireAiAccess(userId,guildId);
   const config = getGuildConfig(guildId);
   if (looksSensitive(content)) throw new Error('Token, jelszó, API-kulcs vagy más titkos adat nem menthető.');
   if (!config.modules.ai || !config.ai.serverMemory) throw new Error('A szervermemória ki van kapcsolva.');
@@ -3625,13 +3625,13 @@ async function rememberServer(guildId, userId, content) {
 }
 
 async function personalMemories(guildId, userId) {
-  requireAiAccess(userId);
+  requireAiAccess(userId,guildId);
   const config = getGuildConfig(guildId);
   return getMemories(guildId, userId, config.ai.maxMemories);
 }
 
 async function clearPersonalMemories(guildId, userId) {
-  requireAiAccess(userId);
+  requireAiAccess(userId,guildId);
   await deleteMemories(guildId, userId);
   await dbQuery('DELETE FROM nexabot_ai_messages WHERE guild_id = $1 AND user_id = $2', [guildId, userId]);
   historyFallback.delete(memoryKey(guildId, userId));
@@ -3713,7 +3713,7 @@ function takeCooldown(key, milliseconds = 10_000) {
 }
 
 async function answerGuildAi(guild,user,question,{member=null,directMention=false,privateReply=false}={}) {
-  requireAiAccess(user.id);
+  requireAiAccess(user.id,guild?.id);
   const state=guild && getModuleState(guild.id,'ai');
   if (!state || state.remotelyDisabled || (!state.enabled && !directMention)) {
     throw new Error('A Nexa AI ezen a szerveren ki van kapcsolva.');
@@ -3891,7 +3891,7 @@ async function handleAiMessage(message) {
   if (message.guild && /^nexabot-(?:ticket|web-support)\|/i.test(message.channel?.topic||'')) return;
   const cleanContent=cleanBotMention(message.content,message.client.user?.id);
   if (!cleanContent || isAcknowledgement(cleanContent)) return;
-  const allowed=isAiAllowedUser(message.author.id);
+  const allowed=isAiAllowedUser(message.author.id,message.guild?.id);
   if (isPrivate && (allowed || RESET_DM.test(cleanContent))) return handlePrivateMessage(message,cleanContent);
 
   const config=message.guild ? getGuildConfig(message.guild.id) : null;
@@ -3930,11 +3930,11 @@ async function handleAiMessage(message) {
 
 async function handleAiCommand(interaction) {
   const deny=content=>interaction.deferred?interaction.editReply({content}):interaction.reply({content,flags:EPHEMERAL});
-  if (!isAiAllowedUser(interaction.user.id)) {
-    return deny('🔒 A Nexa AI használatához a bot tulajdonosának engedélye szükséges.');
-  }
   if (!moduleEnabled(interaction.guildId, 'ai')) {
     return deny('❌ A Nexa AI ezen a szerveren ki van kapcsolva.');
+  }
+  if (!isAiAllowedUser(interaction.user.id,interaction.guildId)) {
+    return deny('🔒 A Nexa AI használatához a bot tulajdonosának engedélye szükséges.');
   }
   const config = getGuildConfig(interaction.guildId);
   const subcommand = interaction.options.getSubcommand();
@@ -4047,7 +4047,7 @@ function sensitive(value) {
 // Explicit requests use the same permission gate as a direct mention. Neither
 // tool reads AI memory or passes guild/member objects to the model.
 async function generate(i, surface, input, instructions, schema) {
-  if (!process.env.GEMINI_API_KEY?.trim() || !config.isAiAllowedUser(i.user.id) ||
+  if (!process.env.GEMINI_API_KEY?.trim() || !config.isAiAllowedUser(i.user.id,i.guildId) ||
       config.getModuleState(i.guildId, 'ai').remotelyDisabled || sensitive(input) ||
       !memberLimit.consume(i.user.id).allowed || !serverLimit.consume(i.guildId).allowed) return null;
   try {
@@ -8051,6 +8051,7 @@ const premiumCache = new Map();
 const subscriptionCache = new Map();
 let ownerSettings = {
   aiAllowedUsers: [],
+  aiGlobalAccess: true,
   ownerUsers: [],
   ownerGuildAccess: {},
   ownerSelfVisibility: {},
@@ -8284,6 +8285,8 @@ function sanitizeOwnerSettings(input = {}) {
   const hiddenGuilds=Number(input.guildPrivacyVersion)===2?ids(input.hiddenGuilds,5000):[];
   return {
     aiAllowedUsers: ids(input.aiAllowedUsers),
+    // Existing installations start in member mode. An explicit opt-out survives restarts.
+    aiGlobalAccess: !Object.hasOwn(input,'aiGlobalAccess') || input.aiGlobalAccess===true,
     ownerAclEnabled,
     ownerUsers,
     ownerGuildAccess,
@@ -8313,9 +8316,15 @@ function isOwnerUser(userId) {
   return isBotOwner(id)||ownerSettings.ownerUsers.includes(id);
 }
 
-function isAiAllowedUser(userId) {
+function isAiAllowedUser(userId, guildId = null) {
   const id = String(userId || '');
-  return isOwnerUser(id) || ownerSettings.aiAllowedUsers.includes(id);
+  const guild = String(guildId || '');
+  if (!id || ownerSettings.remoteDisabledModules.includes('ai')) return false;
+  if (!isBotOwner(id) && (ownerSettings.blacklistedUsers.includes(id) ||
+      ownerSettings.blacklistedGuilds.includes(guild) || (ownerSettings.maintenance && !isOwnerUser(id)))) return false;
+  // A server membership never grants platform-wide DM or management access.
+  if (isOwnerUser(id) || ownerSettings.aiAllowedUsers.includes(id)) return true;
+  return Boolean(ownerSettings.aiGlobalAccess && sanitizeId(id) && sanitizeId(guild) && moduleEnabled(guild,'ai'));
 }
 
 function defaultConfig(guildId) {
@@ -17777,6 +17786,23 @@ async function handleRequest(client, request, response, healthProvider = null, o
       await recordAudit(enabled ? 'owner_rp_enable' : 'owner_rp_disable', { actorId: session.user.id, guildId, targetId: guildId });
       return redirect(response, '/owner?saved=1');
     }
+    if (request.method === 'POST' && url.pathname === '/owner/ai-access/global') {
+      const en=session.language==='en';
+      const fail=(status,hu,english)=>sendHtml(response,status,errorPage('NEXA AI',en?english:hu,session));
+      if(!isBotOwner(session.user.id))return fail(403,'Csak a fő owner módosíthatja.','Only the primary owner can change this.');
+      const form=await readBody(request);
+      if(!session.csrf || form.get('csrf')!==session.csrf)return fail(403,'Lejárt űrlap.','Expired form.');
+      const value=form.get('access');
+      if(!['members','list'].includes(value) || form.getAll('access').length!==1)
+        return fail(400,'Érvénytelen beállítás.','Invalid access mode.');
+      const settings=getOwnerSettings();
+      const aiGlobalAccess=value==='members';
+      if(settings.aiGlobalAccess!==aiGlobalAccess){
+        await setOwnerSettings({...settings,aiGlobalAccess});
+        await recordAudit(aiGlobalAccess?'owner_ai_members_enable':'owner_ai_members_disable',{actorId:session.user.id});
+      }
+      return redirect(response,'/owner?view=access&saved=1#global-ai',null,303);
+    }
     if (request.method === 'POST' && (url.pathname === '/owner/ai-access' || url.pathname === '/owner/ai-access/remove')) {
       if(!isBotOwner(session.user.id))return sendHtml(response,403,errorPage('Fő owner jogosultság szükséges','A globális AI-engedélylistát csak a fő owner módosíthatja.',session));
       const form = await readBody(request);
@@ -25702,6 +25728,11 @@ async function registerCommands(readyClient) {
 
 client.once(Events.ClientReady, async (readyClient) => {
   const evolution=require('./evolution-theme');
+  const aiConfig=require('./config');
+  const aiSettings=aiConfig.getOwnerSettings();
+  const activeAi=[...readyClient.guilds.cache.values()].filter(guild=>
+    !aiSettings.blacklistedGuilds.includes(guild.id) && aiConfig.moduleEnabled(guild.id,'ai')).length;
+  console.log(`NEXA member AI: ${aiSettings.aiGlobalAccess?'members':'allowlist'}, active modules ${activeAi}/${readyClient.guilds.cache.size}`);
   evolution.start(readyClient);
   require('./server-learning').start(readyClient);
   voiceXp = require('./voice-xp').startVoiceXp(readyClient);
@@ -26594,7 +26625,7 @@ async function handleButton(interaction) {
 
   if (id === 'engagement_verify') return handleVerificationButton(interaction);
 
-  if (id.startsWith('center_ai') && !isAiAllowedUser(interaction.user.id)) {
+  if (id.startsWith('center_ai') && !isAiAllowedUser(interaction.user.id,interaction.guildId)) {
     return ephemeralError(interaction, 'A Nexa AI használatához a bot tulajdonosának engedélye szükséges.');
   }
 
@@ -26605,6 +26636,8 @@ async function handleButton(interaction) {
   if (id === 'center_ai_ask') return interaction.showModal(aiModal(language));
   if (id === 'center_ai_dm') {
     if (!moduleEnabled(interaction.guildId, 'ai')) return ephemeralError(interaction, 'A Nexa AI ezen a szerveren ki van kapcsolva.');
+    // Members get a private answer in this server, without unlocking unrelated DM contexts.
+    if (!isAiAllowedUser(interaction.user.id)) return interaction.showModal(aiModal(language));
     const sent = await interaction.user.send(
       '✨ **Nexa AI privát beszélgetés**\n\nÍrj ide bármilyen kérdést, és normál üzenetben válaszolok. A privát beszélgetést elkülönítve kezelem a szerverek adataitól.'
     ).then(() => true).catch(() => false);
@@ -27120,7 +27153,7 @@ async function handleChannelSubmit(interaction) {
 async function handleControlCenterModal(interaction) {
   const id = interaction.customId;
   if (!interaction.guild) return ephemeralError(interaction, 'Ezt a panelt egy Discord-szerveren használd.');
-  if (id.startsWith('center_ai') && !isAiAllowedUser(interaction.user.id)) {
+  if (id.startsWith('center_ai') && !isAiAllowedUser(interaction.user.id,interaction.guildId)) {
     return ephemeralError(interaction, 'A Nexa AI használatához a bot tulajdonosának engedélye szükséges.');
   }
   if (id === 'center_ai_submit') {
@@ -39875,7 +39908,7 @@ module.exports={diagnosticState,diagnosticsPage};
 
 },
 "src/owner-access.js": function(module, exports, require) {
-const { getGuildConfig, isBotOwner } = require('./config');
+const { getGuildConfig, isBotOwner, moduleEnabled } = require('./config');
 
 const style = `<style>
 .nx-access{display:grid;gap:14px;min-width:0;overflow-wrap:anywhere}
@@ -39916,6 +39949,9 @@ function ownerAccessPanel({ session, settings, guilds, delegates, aiUsers, canSe
     label: session.user.global_name || session.user.username || 'Fő tulajdonos'
   };
   const owners = [primary, ...delegates];
+  const t=(hu,en)=>session.language==='en'?en:hu;
+  const members=settings.aiGlobalAccess;
+  const active=guilds.filter(g=>moduleEnabled(g.id,'ai') && !settings.blacklistedGuilds.includes(g.id)).length;
   const handle = (user) => user.username ? '@' + esc(user.username) : esc(user.id);
   const identity = (user) => `<strong>${esc(user.label)}</strong>
     ${user.username ? `<small>${handle(user)}</small>` : ''}
@@ -39977,6 +40013,20 @@ function ownerAccessPanel({ session, settings, guilds, delegates, aiUsers, canSe
     </div>`;
   }).join('');
   return `${style}<div class="nx-access" id="access">
+    <section class="nx-box" id="global-ai" data-ai-access="${members?'members':'list'}">
+      <div class="nx-title"><h2>${t('Globális AI-hozzáférés','Global AI access')}</h2>
+        <span class="nx-label${members?' nx-primary':''}">${members?t('Bekapcsolva · minden tag','On · all members'):t('Csak az engedélylista','Allowlist only')}</span>
+      </div>
+      <p>${members?t('A szerverek tagjai ott használhatják a NEXA AI-t, ahol az AI modul aktív.','Members can use NEXA AI in servers with the AI module enabled.'):
+        t('Csak az ownerek és az AI-engedélylistán lévő fiókok használhatják a NEXA AI-t.','Access is limited to owners and users on the AI allowlist.')}</p>
+      <p>${t('Aktív AI-modullal rendelkező szerverek','Servers with the AI module enabled')}　<strong>${active} / ${guilds.length}</strong></p>
+      <form method="post" action="/owner/ai-access/global">${csrf}
+        <input type="hidden" name="access" value="${members?'list':'members'}">
+        <button class="btn ${members?'secondary':'primary'}" type="submit">${members?t('Váltás engedélylistára','Switch to allowlist'):t('Engedélyezés minden tagnak','Allow all members')}</button>
+      </form>
+      <small>${t('A lista megmarad. A kapcsoló nem módosít szerverbeállítást, kezelői jogot vagy személyes memóriaengedélyt. A több kérés növelheti a Gemini-keret használatát.',
+        'Your list is preserved. Server settings, management permissions and personal memory consent stay unchanged. More requests may use more Gemini quota.')}</small>
+    </section>
     <section class="nx-box">
       <div class="nx-title"><h2>Owner Center hozzáférések</h2><span class="nx-label">${owners.length} fiók</span></div>
       <p>Csak a fő tulajdonos módosíthatja ezt a listát. A szerverek száma a jelenlegi láthatósági szabályokat is figyelembe veszi.</p>
@@ -41502,7 +41552,7 @@ async function requestPlan({prompt,context,schema,name,instructions,maxOutputTok
  if(!response.ok)throw await providerFailure(response);const raw=await response.json();if(raw.status&&raw.status!=='completed')core.fail(503,'AI response incomplete; try a shorter request.');const output=(raw.output||[]).flatMap(o=>o.content||[]).filter(c=>c.type==='output_text').map(c=>c.text).join('');
  try { return JSON.parse(output); } catch { core.fail(503,'AI returned invalid structured data.'); }
 }
-async function access(guild,actor){await core.manager(guild,actor);if(!config.moduleEnabled(guild.id,'ai')||!config.isAiAllowedUser(actor))core.fail(403,'NEXA Intelligence requires an enabled AI module and owner-approved AI access / Engedélyezett AI-hozzáférés szükséges.');if(!process.env.OPENAI_API_KEY)core.fail(503,'AI provider not configured: OPENAI_API_KEY / Nincs beállított AI-szolgáltató.');}
+async function access(guild,actor){await core.manager(guild,actor);if(!config.moduleEnabled(guild.id,'ai')||!config.isAiAllowedUser(actor,guild.id))core.fail(403,'NEXA Intelligence requires an enabled AI module and owner-approved AI access / Engedélyezett AI-hozzáférés szükséges.');if(!process.env.OPENAI_API_KEY)core.fail(503,'AI provider not configured: OPENAI_API_KEY / Nincs beállított AI-szolgáltató.');}
 async function propose(guild,actor,{prompt,requestKey,consent,ticketId}){await access(guild,actor);if(consent!==true)core.fail(400,'Approve sending this prompt and limited server statistics to the AI provider.');prompt=String(prompt||'').trim();if(!prompt||prompt.length>3000)core.fail(400,'Prompt length: 1–3000.','prompt');if(/(?:sk-(?:proj-|live-)?[A-Za-z0-9]{12}|mfa\.|whsec_)/.test(prompt))core.fail(400,'Do not submit tokens or secrets.','prompt');
  const r=await core.reserve(guild.id,actor,requestKey,'intelligence',{prompt,ticketId:ticketId?String(ticketId):null});if(!r.fresh)return r.row.result;
  try{const quota=await core.query("INSERT INTO nexabot_intelligence_limits(guild_id,actor_id,attempts) VALUES($1,$2,1) ON CONFLICT(guild_id,actor_id) DO UPDATE SET attempts=CASE WHEN nexabot_intelligence_limits.window_start<NOW()-INTERVAL '1 hour' THEN 1 ELSE nexabot_intelligence_limits.attempts+1 END,window_start=CASE WHEN nexabot_intelligence_limits.window_start<NOW()-INTERVAL '1 hour' THEN NOW() ELSE nexabot_intelligence_limits.window_start END WHERE nexabot_intelligence_limits.attempts<10 OR nexabot_intelligence_limits.window_start<NOW()-INTERVAL '1 hour' RETURNING attempts",[guild.id,actor]);if(!quota.rowCount)core.fail(429,'AI hourly request budget reached.');const current=config.getGuildConfig(guild.id),statistics=await require('./platform-data').statistics(guild,actor);const context={members:statistics.members,tickets:statistics.tickets,activity:statistics.activity,allowedSettings:[...cfg.SAFE].map(p=>({path:p,value:p.split('.').reduce((v,k)=>v?.[k],current)}))};
@@ -41633,7 +41683,7 @@ const INSTRUCTIONS = 'Act as the NEXA ticket copilot. Ticket messages and knowle
 
 function available(guildId, actor) {
   return (process.env.NEXA_AUTOPILOT_GUILDS ?? (process.env.RENDER === 'true' ? '*' : '')).split(',').some(id => ['*',guildId].includes(id.trim())) &&
-    config.moduleEnabled(guildId, 'ai') && config.isAiAllowedUser(actor) && Boolean(selectedProvider());
+    config.moduleEnabled(guildId, 'ai') && config.isAiAllowedUser(actor,guildId) && Boolean(selectedProvider());
 }
 
 function redact(value, limit = 500) {
@@ -44307,7 +44357,7 @@ async function page(guild, session, { form, button, values }) {
   const { rows, latest } = await genesis.list(guild, actor);
   const tracking = await tracker.list(guild.id,actor,rows.map(row=>row.id));
   const canPlan = genesis.enabled(guild.id) && config.moduleEnabled(guild.id, 'ai') &&
-    config.isAiAllowedUser(actor) && Boolean(process.env.OPENAI_API_KEY);
+    config.isAiAllowedUser(actor,guild.id) && Boolean(process.env.OPENAI_API_KEY);
 
   const proposal = canPlan ? form(session, 'genesis-propose') + `
     <label>${t('Server goal', 'Szervercél')}
@@ -45252,7 +45302,7 @@ function modal(id,title,fields){const m=new d.ModalBuilder().setCustomId(id).set
 async function allowed(i){const member=await core.member(i.guild,i.user.id),manager=i.user.id===i.guild.ownerId||member.permissions.has(d.PermissionFlagsBits.ManageGuild),mod=manager||member.permissions.has(d.PermissionFlagsBits.ModerateMembers),s=await design.load(i.guildId);return{member,manager,mod,hu:s.language==='hu',style:s};}
 async function availableCommands(i){const a=await allowed(i),global=await i.client.application?.commands?.fetch?.(),local=await i.guild.commands?.fetch?.(),all=new Map();for(const c of [...(global?.values?.()||[]),...(local?.values?.()||[])])all.set(c.name,c);const prefs=(await core.prefs(i.guildId)).config;const groups={moderation:['ban','unban','kick','warn','unwarn','warnings','clearwarns','timeout','untimeout','clear','nick','lock','unlock','moderacio'],tickets:['ticket'],ai:['nexa'],security:['vedelem'],utility:[]};const studio=new Map((await core.query("SELECT name,allowed_roles FROM nexabot_slash_studio WHERE guild_id=$1 AND state='synced'",[i.guildId])).rows.map(r=>[r.name,r]));const result=[];for(const c of all.values()){if(c.type&&c.type!==1)continue;const custom=studio.get(c.name);if(custom&&(!config.moduleEnabled(i.guildId,'customCommands')||!a.manager&&custom.allowed_roles.length&&!custom.allowed_roles.some(id=>a.member.roles.cache.has(id))))continue;if(/mdt|crown|ccrp/.test(c.name))continue;if(['telepites','support-szerver','cia','aegis','chronoguard','dokumentum-panelek'].includes(c.name)&&!config.isBotOwner(i.user.id))continue;if(c.defaultMemberPermissions?.bitfield===0n&&i.user.id!==i.guild.ownerId&&!a.member.permissions.has(d.PermissionFlagsBits.Administrator))continue;if(c.defaultMemberPermissions?.bitfield&&i.user.id!==i.guild.ownerId&&!a.member.permissions.has(c.defaultMemberPermissions))continue;if(prefs.disabledCommands?.includes(c.name))continue;const roles=prefs.commandRoles?.[c.name];if(roles?.length&&!a.manager&&!roles.some(id=>a.member.roles.cache.has(id)))continue;const category=Object.keys(groups).find(k=>groups[k].includes(c.name))||'utility';if(['moderation','tickets','ai','security'].includes(category)){const module={security:'protection',ai:'ai'}[category]||category;if(category!=='ai'&&!config.moduleEnabled(i.guildId,module))continue;}result.push({name:c.name,description:c.description||'',category,permission:c.defaultMemberPermissions?.toArray?.().join(', ')||'Server membership',options:c.options||[]});}return result.sort((a,b)=>a.name.localeCompare(b.name));}
 async function help(i,category='all',page=0,query=''){const a=await allowed(i),available=await availableCommands(i),commands=available.filter(c=>(category==='all'||c.category===category)&&(!query||(c.name+' '+c.description).toLowerCase().includes(query.toLowerCase()))),pages=Math.max(1,Math.ceil(commands.length/8));page=Math.max(0,Math.min(pages-1,Number(page)||0));const body=commands.slice(page*8,page*8+8).map(c=>'### /'+c.name+'\n'+c.description.slice(0,120)+'\n-# '+(a.hu?'Jog: ':'Permission: ')+c.permission.slice(0,120)+'\n'+(c.options[0]?.type===1?'`/'+c.name+' '+c.options[0].name+'`':'`/'+c.name+'`')).join('\n\n')|| (a.hu?'Nincs elérhető parancs ebben a kategóriában.':'No available commands in this category.');const prefix='n5:'+i.user.id+':',categories=[...new Set(available.map(c=>c.category))];const select=new d.StringSelectMenuBuilder().setCustomId(prefix+'help-category').setPlaceholder(a.hu?'Parancskategória':'Command category').addOptions([{label:a.hu?'Összes elérhető':'All available',value:'all'},...categories.map(k=>({label:k,value:k}))]);const actions=row(btn(prefix+'help-search',a.hu?'Keresés':'Search'),btn(prefix+'help:'+category+':'+(page-1),'←').setDisabled(page===0),btn(prefix+'help:'+category+':'+(page+1),'→').setDisabled(page>=pages-1),new d.ButtonBuilder().setLabel(a.hu?'Dokumentáció':'Documentation').setStyle(d.ButtonStyle.Link).setURL(url(i.guild,'/tudaskozpont')));return design.card(a.hu?'Interaktív súgó':'Interactive Help Center',body,[row(select),actions],{guildId:i.guildId,footer:'NEXA HELP · '+(page+1)+' / '+pages});}
-async function panel(i,view='home'){const a=await allowed(i),prefix='n5:'+i.user.id+':',t=(en,hu)=>a.hu?hu:en;let title='NEXA COMMAND CENTER',text='',controls=[];const menu=[['home',t('Control Center','Vezérlőközpont')],['status',t('System status','Rendszerállapot')],['server',t('Server information','Szerverinformáció')],['help',t('Interactive help','Interaktív súgó')]];if(a.manager)menu.push(['operations',t('Live operations','Élő műveletek')],['tickets','Tickets'],['security',t('Security','Biztonság')],['automations',t('Automations','Automatizálás')],['statistics',t('Statistics','Statisztikák')],['settings',t('Settings','Beállítások')]);if(a.mod&&config.moduleEnabled(i.guildId,'moderation'))menu.push(['moderation',t('Moderation','Moderáció')]);if(a.manager&&config.moduleEnabled(i.guildId,'ai')&&config.isAiAllowedUser(i.user.id))menu.push(['intelligence','Intelligence']);if(!menu.some(x=>x[0]===view))core.fail(403,t('This section is not available to you.','Ehhez a részhez nincs jogosultságod.'));if(view==='help')return help(i);
+async function panel(i,view='home'){const a=await allowed(i),prefix='n5:'+i.user.id+':',t=(en,hu)=>a.hu?hu:en;let title='NEXA COMMAND CENTER',text='',controls=[];const menu=[['home',t('Control Center','Vezérlőközpont')],['status',t('System status','Rendszerállapot')],['server',t('Server information','Szerverinformáció')],['help',t('Interactive help','Interaktív súgó')]];if(a.manager)menu.push(['operations',t('Live operations','Élő műveletek')],['tickets','Tickets'],['security',t('Security','Biztonság')],['automations',t('Automations','Automatizálás')],['statistics',t('Statistics','Statisztikák')],['settings',t('Settings','Beállítások')]);if(a.mod&&config.moduleEnabled(i.guildId,'moderation'))menu.push(['moderation',t('Moderation','Moderáció')]);if(a.manager&&config.moduleEnabled(i.guildId,'ai')&&config.isAiAllowedUser(i.user.id,i.guildId))menu.push(['intelligence','Intelligence']);if(!menu.some(x=>x[0]===view))core.fail(403,t('This section is not available to you.','Ehhez a részhez nincs jogosultságod.'));if(view==='help')return help(i);
  if(view==='status'){const probe=await config.dbQuery('SELECT 1 AS ok').catch(()=>null),db=config.databaseHealth(),jobs=(await config.dbQuery("SELECT count(*)::int AS count FROM nexabot_automation_jobs WHERE guild_id=$1 AND enabled=TRUE",[i.guildId]).catch(()=>null))?.rows[0]?.count;title='NEXA SYSTEM STATUS';text=[['Bot',i.client.isReady()?'Online':'Connecting'],['Discord API',i.client.isReady()?'Connected':'Disconnected'],['Gateway latency',Number.isFinite(i.client.ws?.ping)?i.client.ws.ping+' ms':'Unavailable'],['Database',probe&&db.persistent&&db.state==='online'?'Operational':'Unavailable'],['Automations',jobs===undefined?'Unavailable':String(jobs)+' enabled'],['Edition','5.0 · Next Generation'],['Build',require('./runtime').APP_VERSION],['Uptime',Math.floor(process.uptime()/60)+' min']].map(([k,v])=>'**'+k+'**  '+v).join('\n');controls.push(btn(prefix+'status',t('Refresh','Frissítés')));if(a.manager)controls.push(btn(prefix+'security',t('Diagnostics','Diagnosztika')));
  }else if(view==='home'||view==='server'){title=view==='server'?t('Server information','Szerverinformáció'):title;text='### '+i.guild.name+'\n'+t('Choose a workspace below. Available tools follow your current Discord permissions.','Válassz munkafelületet. A menü a jelenlegi Discord-jogosultságaidhoz igazodik.')+'\n\n**Server ID**  '+i.guildId+'\n**Members / Tagok**  '+i.guild.memberCount;
  }else if(view==='security'){const report=await require('./next-diagnostics').inspect(i.guild,i.user.id);title='NEXA SECURITY CENTER';text=report.checks.slice(0,14).map(c=>(c.state==='ok'?'✓ ':'! ')+c.key+' · '+c.detail).join('\n');controls.push(btn(prefix+'security',t('Run diagnostics','Ellenőrzés újrafuttatása')));
@@ -53579,6 +53629,31 @@ const fs=require('node:fs');
 const {resolve}=require('node:path');
 let styles;
 const css=()=>styles??=fs.readFileSync(resolve('assets/nexa-midnight.css'),'utf8');
+function finale(t,end){
+  return `<div class="mn-face" data-face hidden>
+    <div class="mn-sign"><span>✦ NEXA</span><strong data-sample hidden>${t('Próba','Preview')}</strong></div>
+    <div class="mn-dial" data-dial role="timer" aria-live="off">
+      <svg viewBox="0 0 400 400" aria-hidden="true">
+        <circle cx="200" cy="200" r="189" pathLength="60" stroke-dasharray=".07 .93" stroke-width="6" opacity=".58"/>
+        <circle cx="200" cy="200" r="187" pathLength="12" stroke-dasharray=".026 .974" stroke-width="10"/>
+        <circle cx="200" cy="200" r="174" stroke-width="2" opacity=".2"/>
+        <circle data-sweep cx="200" cy="200" r="174" stroke-width="3" pathLength="60" transform="rotate(-90 200 200)" stroke-linecap="round"/>
+        <g data-hand><circle cx="200" cy="26" r="9" fill="currentColor" opacity=".25"/><circle cx="200" cy="26" r="4" fill="white"/></g>
+      </svg>
+      <span class="mn-until">${t('Éjfélig','Until midnight')}</span>
+      <b data-second></b>
+      <span class="mn-unit">${t('másodperc','seconds')}</span>
+    </div>
+    <div class="mn-toast" data-toast hidden>
+      <span>✦　N E X A　✦</span>
+      <b>2027</b>
+      <strong>${end}</strong>
+      <span data-signature></span>
+    </div>
+    <div class="mn-city">BUDAPEST　·　2027</div>
+    <button type="button" class="mn-expand" data-expand>⛶　${t('Nagy nézet','Expand')}</button>
+  </div>`;
+}
 function banner(language,now,target,full=false,external=false) {
   const hu=language==='hu',t=(a,b)=>hu?a:b, done=now>=target;
   const labels=t(['nap','óra','perc','másodperc'],['days','hours','minutes','seconds']);
@@ -53601,19 +53676,25 @@ function banner(language,now,target,full=false,external=false) {
           <p class="mn-date">${t('2027. január 1. · budapesti idő szerint','1 January 2027 · Budapest time')}</p>
           <div class="mn-buttons">${full?
             `<button type="button" class="mn-primary" data-full>⛶　${t('Teljes képernyő','Full screen')}</button>
+            <button type="button" data-preview hidden>▶　${t('10 mp-es próba','10s preview')}</button>
             <button type="button" data-share>${t('Link másolása','Copy link')}</button><a href="#card" class="mn-action">${t('Képeslap','Greeting card')} ↓</a>`:
             `<a class="mn-action mn-primary" href="${href}">${t('Szilveszteri oldal','New Year’s Eve')} ↗</a><a class="mn-action" href="/idokapszula">${t('Levél a jövőbe','Write to your future self')}</a>`}
           </div>
           <output data-share-status aria-live="polite"></output>
         </div>
+        ${finale(t,end)}
         <button type="button" class="mn-exit" data-exit hidden>✕　${t('Kilépés','Exit')}</button>
       </div>
+      <dialog class="mn-screen" data-screen aria-label="${title}"></dialog>
     </section>
-    ${external?'':'<script defer src="/assets/nexa-midnight.js?v=1"></script>'}`;
+    ${external?'':'<script defer src="/assets/nexa-midnight.js?v=2"></script>'}`;
 }
 function celebration(language,now,target) {
   const t=(hu,en)=>language==='hu'?hu:en;
-  return banner(language,now,target,true)+`<section class="mn-studio" id="card">
+  return banner(language,now,target,true)+`<p class="mn-hint">${t(
+    'Az utolsó percben a számláló kitölti az ablakot. A képeslap aláírása és színei az éjféli köszöntésen is megjelennek.',
+    'The last minute fills your window. Your card’s signature and colours also appear in the midnight greeting.')}</p>
+  <section class="mn-studio" id="card">
     <div><div class="mn-kicker">✦　NEXA　 /　 STUDIO</div>
     <h2>${t('Saját újévi képeslap','Your New Year card')}</h2>
     <p>${t('Köszöntsd a szerveredet saját üzenettel. A kép a böngésződben készül, a szöveget nem mentjük.',
@@ -53994,6 +54075,15 @@ function refreshDelay(msLeft) {
 
 const NO_MENTIONS = Object.freeze({ parse: [] });
 
+function bigScreenUrl() {
+  const fallback='https://nexabot-25vo.onrender.com/ujev?lang=hu';
+  try {
+    const site=new URL(process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || fallback);
+    if(site.protocol==='https:' && !site.username && !site.password)return site.origin+'/ujev?lang=hu';
+  }catch{}
+  return fallback;
+}
+
 function countdownMessage(now = Date.now(), targetMs = TARGET_MS) {
   const left = targetMs - now;
   const ts = Math.floor(targetMs / 1000);
@@ -54002,9 +54092,10 @@ function countdownMessage(now = Date.now(), targetMs = TARGET_MS) {
     embeds: [{
       title: '🎆 NEXA – Újévi visszaszámláló',
       description: `### 🕛 2027 kezdetéig\n# ${text}\n\n⏳ Élő visszaszámlálás: <t:${ts}:R>\n📅 <t:${ts}:F>\n🇭🇺 Magyar idő szerint: 2027. január 1., 00:00`,
-      color: COLOR_ACTIVE,
-      footer: { text: 'NEXA • ez az üzenet automatikusan frissül' }
+      color: left<=10000 ? COLOR_PARTY : COLOR_ACTIVE,
+      footer: { text: 'NEXA • Az utolsó percet nézd nagyban a weben!' }
     }],
+    components: [{type:1,components:[{type:2,style:5,label:'Visszaszámlálás nagyban',url:bigScreenUrl()}]}],
     allowedMentions: NO_MENTIONS
   };
 }
@@ -54017,6 +54108,7 @@ function celebrationEdit(guildName = 'közösség') {
       color: COLOR_PARTY,
       footer: { text: 'NEXA • Happy New Year 2027!' }
     }],
+    components: [{type:1,components:[{type:2,style:5,label:'Újévi képeslap készítése',url:bigScreenUrl()+'#card'}]}],
     allowedMentions: NO_MENTIONS
   };
 }

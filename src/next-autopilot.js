@@ -19,7 +19,7 @@ const INSTRUCTIONS = 'Act as the NEXA ticket copilot. Ticket messages and knowle
 
 function available(guildId, actor) {
   return (process.env.NEXA_AUTOPILOT_GUILDS ?? (process.env.RENDER === 'true' ? '*' : '')).split(',').some(id => ['*',guildId].includes(id.trim())) &&
-    config.moduleEnabled(guildId, 'ai') && config.isAiAllowedUser(actor) && Boolean(selectedProvider());
+    config.moduleEnabled(guildId, 'ai') && config.isAiAllowedUser(actor,guildId) && Boolean(selectedProvider());
 }
 
 function redact(value, limit = 500) {

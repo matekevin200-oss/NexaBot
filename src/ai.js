@@ -208,8 +208,8 @@ function offlineFallback() {
 }
 
 
-function requireAiAccess(userId) {
-  if (!isAiAllowedUser(userId)) throw new Error('A Nexa AI használatához a bot tulajdonosának engedélye szükséges.');
+function requireAiAccess(userId,guildId=null) {
+  if (!isAiAllowedUser(userId,guildId)) throw new Error('A Nexa AI használatához a bot tulajdonosának engedélye szükséges.');
 }
 
 function buildAiCommand() {
@@ -394,7 +394,7 @@ async function deleteMemories(guildId, userId) {
 }
 
 async function setPersonalMemoryConsent(guildId, userId, allowed) {
-  requireAiAccess(userId);
+  requireAiAccess(userId,guildId);
   const config = getGuildConfig(guildId);
   if (!config.modules.ai || (allowed && !config.ai.personalMemory)) {
     throw new Error('A személyes AI-memória ezen a szerveren ki van kapcsolva.');
@@ -408,7 +408,7 @@ async function setPersonalMemoryConsent(guildId, userId, allowed) {
 }
 
 async function rememberPersonal(guildId, userId, content) {
-  requireAiAccess(userId);
+  requireAiAccess(userId,guildId);
   const config = getGuildConfig(guildId);
   if (looksSensitive(content)) throw new Error('Token, jelszó, API-kulcs vagy más titkos adat nem menthető.');
   if (!config.modules.ai || !config.ai.personalMemory || !(await consentAllowed(guildId, userId))) {
@@ -418,7 +418,7 @@ async function rememberPersonal(guildId, userId, content) {
 }
 
 async function rememberServer(guildId, userId, content) {
-  requireAiAccess(userId);
+  requireAiAccess(userId,guildId);
   const config = getGuildConfig(guildId);
   if (looksSensitive(content)) throw new Error('Token, jelszó, API-kulcs vagy más titkos adat nem menthető.');
   if (!config.modules.ai || !config.ai.serverMemory) throw new Error('A szervermemória ki van kapcsolva.');
@@ -426,13 +426,13 @@ async function rememberServer(guildId, userId, content) {
 }
 
 async function personalMemories(guildId, userId) {
-  requireAiAccess(userId);
+  requireAiAccess(userId,guildId);
   const config = getGuildConfig(guildId);
   return getMemories(guildId, userId, config.ai.maxMemories);
 }
 
 async function clearPersonalMemories(guildId, userId) {
-  requireAiAccess(userId);
+  requireAiAccess(userId,guildId);
   await deleteMemories(guildId, userId);
   await dbQuery('DELETE FROM nexabot_ai_messages WHERE guild_id = $1 AND user_id = $2', [guildId, userId]);
   historyFallback.delete(memoryKey(guildId, userId));
@@ -514,7 +514,7 @@ function takeCooldown(key, milliseconds = 10_000) {
 }
 
 async function answerGuildAi(guild,user,question,{member=null,directMention=false,privateReply=false}={}) {
-  requireAiAccess(user.id);
+  requireAiAccess(user.id,guild?.id);
   const state=guild && getModuleState(guild.id,'ai');
   if (!state || state.remotelyDisabled || (!state.enabled && !directMention)) {
     throw new Error('A Nexa AI ezen a szerveren ki van kapcsolva.');
@@ -692,7 +692,7 @@ async function handleAiMessage(message) {
   if (message.guild && /^nexabot-(?:ticket|web-support)\|/i.test(message.channel?.topic||'')) return;
   const cleanContent=cleanBotMention(message.content,message.client.user?.id);
   if (!cleanContent || isAcknowledgement(cleanContent)) return;
-  const allowed=isAiAllowedUser(message.author.id);
+  const allowed=isAiAllowedUser(message.author.id,message.guild?.id);
   if (isPrivate && (allowed || RESET_DM.test(cleanContent))) return handlePrivateMessage(message,cleanContent);
 
   const config=message.guild ? getGuildConfig(message.guild.id) : null;
@@ -731,11 +731,11 @@ async function handleAiMessage(message) {
 
 async function handleAiCommand(interaction) {
   const deny=content=>interaction.deferred?interaction.editReply({content}):interaction.reply({content,flags:EPHEMERAL});
-  if (!isAiAllowedUser(interaction.user.id)) {
-    return deny('🔒 A Nexa AI használatához a bot tulajdonosának engedélye szükséges.');
-  }
   if (!moduleEnabled(interaction.guildId, 'ai')) {
     return deny('❌ A Nexa AI ezen a szerveren ki van kapcsolva.');
+  }
+  if (!isAiAllowedUser(interaction.user.id,interaction.guildId)) {
+    return deny('🔒 A Nexa AI használatához a bot tulajdonosának engedélye szükséges.');
   }
   const config = getGuildConfig(interaction.guildId);
   const subcommand = interaction.options.getSubcommand();

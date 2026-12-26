@@ -605,7 +605,7 @@ async function handleButton(interaction) {
 
   if (id === 'engagement_verify') return handleVerificationButton(interaction);
 
-  if (id.startsWith('center_ai') && !isAiAllowedUser(interaction.user.id)) {
+  if (id.startsWith('center_ai') && !isAiAllowedUser(interaction.user.id,interaction.guildId)) {
     return ephemeralError(interaction, 'A Nexa AI használatához a bot tulajdonosának engedélye szükséges.');
   }
 
@@ -616,6 +616,8 @@ async function handleButton(interaction) {
   if (id === 'center_ai_ask') return interaction.showModal(aiModal(language));
   if (id === 'center_ai_dm') {
     if (!moduleEnabled(interaction.guildId, 'ai')) return ephemeralError(interaction, 'A Nexa AI ezen a szerveren ki van kapcsolva.');
+    // Members get a private answer in this server, without unlocking unrelated DM contexts.
+    if (!isAiAllowedUser(interaction.user.id)) return interaction.showModal(aiModal(language));
     const sent = await interaction.user.send(
       '✨ **Nexa AI privát beszélgetés**\n\nÍrj ide bármilyen kérdést, és normál üzenetben válaszolok. A privát beszélgetést elkülönítve kezelem a szerverek adataitól.'
     ).then(() => true).catch(() => false);
@@ -1131,7 +1133,7 @@ async function handleChannelSubmit(interaction) {
 async function handleControlCenterModal(interaction) {
   const id = interaction.customId;
   if (!interaction.guild) return ephemeralError(interaction, 'Ezt a panelt egy Discord-szerveren használd.');
-  if (id.startsWith('center_ai') && !isAiAllowedUser(interaction.user.id)) {
+  if (id.startsWith('center_ai') && !isAiAllowedUser(interaction.user.id,interaction.guildId)) {
     return ephemeralError(interaction, 'A Nexa AI használatához a bot tulajdonosának engedélye szükséges.');
   }
   if (id === 'center_ai_submit') {

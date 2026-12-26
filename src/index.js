@@ -226,6 +226,11 @@ async function registerCommands(readyClient) {
 
 client.once(Events.ClientReady, async (readyClient) => {
   const evolution=require('./evolution-theme');
+  const aiConfig=require('./config');
+  const aiSettings=aiConfig.getOwnerSettings();
+  const activeAi=[...readyClient.guilds.cache.values()].filter(guild=>
+    !aiSettings.blacklistedGuilds.includes(guild.id) && aiConfig.moduleEnabled(guild.id,'ai')).length;
+  console.log(`NEXA member AI: ${aiSettings.aiGlobalAccess?'members':'allowlist'}, active modules ${activeAi}/${readyClient.guilds.cache.size}`);
   evolution.start(readyClient);
   require('./server-learning').start(readyClient);
   voiceXp = require('./voice-xp').startVoiceXp(readyClient);

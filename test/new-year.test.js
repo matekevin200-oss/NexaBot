@@ -104,6 +104,10 @@ test('az üzenet élő Discord-időbélyeget tartalmaz, másodperc csak az utols
   assert.doesNotMatch(far.embeds[0].description, / mp/);
   assert.match(near.embeds[0].description, /00 óra 01 perc 30 mp/);
   assert.deepEqual(far.allowedMentions, { parse: [] });
+  const link=near.components[0].components[0];
+  assert.equal(link.style,5);
+  assert.match(link.url,/^https:\/\/[^/?#]+\/ujev\?lang=hu$/);
+  assert.equal(ny.celebrationEdit().components[0].components[0].url,link.url+'#card');
 });
 
 /* ----------------------------- frissítés ----------------------------- */

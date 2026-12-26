@@ -21,7 +21,7 @@ function sensitive(value) {
 // Explicit requests use the same permission gate as a direct mention. Neither
 // tool reads AI memory or passes guild/member objects to the model.
 async function generate(i, surface, input, instructions, schema) {
-  if (!process.env.GEMINI_API_KEY?.trim() || !config.isAiAllowedUser(i.user.id) ||
+  if (!process.env.GEMINI_API_KEY?.trim() || !config.isAiAllowedUser(i.user.id,i.guildId) ||
       config.getModuleState(i.guildId, 'ai').remotelyDisabled || sensitive(input) ||
       !memberLimit.consume(i.user.id).allowed || !serverLimit.consume(i.guildId).allowed) return null;
   try {
