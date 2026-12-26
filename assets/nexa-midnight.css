@@ -1,0 +1,58 @@
+.mn-wrap,.mn-studio,.mn-invite,.mn-quick{--mn-line:#6590ca50;--mn-light:#a6e8ff;--mn-muted:#afc7e4;--mn-white:#f5fbff;color:var(--mn-white);font-family:Inter,"Segoe UI",Arial,sans-serif;container-type:inline-size}
+.mn-wrap *,.mn-studio *,.mn-invite *,.mn-quick *{box-sizing:border-box}
+.mn-wrap [hidden]{display:none!important}
+.mn-wrap{margin:18px auto 36px;width:min(100%,1160px)}
+.mn-wrap .mn-stage{position:relative;isolation:isolate;border-radius:26px;overflow:hidden;border:1px solid #396198;background:radial-gradient(ellipse at 75% 62%,#185394,#071533 64%);box-shadow:0 12px 64px #01061947}
+.mn-wrap [data-sky]{position:absolute;inset:0;width:100%;height:100%;z-index:-2}
+.mn-wrap .mn-stage:before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,#030c24ee 2%,#061332c9 33%,transparent 66%)}
+.mn-wrap .mn-inner{max-width:62%;padding:clamp(24px,4cqw,52px);text-align:left}
+.mn-kicker,.mn-quick .mn-links span{font-size:11px;font-weight:750;color:#93deff;letter-spacing:.18em;line-height:1.55}
+.mn-kicker span{color:#ffdc94;font-size:16px}
+.mn-wrap .mn-title,.mn-studio h2,.mn-invite h2{color:#f5fbff;font-weight:740;line-height:1.1;letter-spacing:-.04em;margin:12px 0 22px;font-size:clamp(27px,3.7cqw,46px);text-wrap:balance}
+.mn-wrap .mn-clock{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;max-width:470px}
+.mn-wrap .mn-clock>div{background:linear-gradient(135deg,#3772bd44,#23548a25);border:1px solid var(--mn-line);border-radius:15px;text-align:center;padding:12px 2px}
+.mn-wrap .mn-clock b{display:block;color:#f5fbff;font-size:clamp(25px,4.2cqw,49px);line-height:1;font-weight:650;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
+.mn-wrap .mn-clock span{display:block;margin-top:8px;font-size:clamp(10px,1.3cqw,13px);line-height:1.4;color:#c7e9ff}
+.mn-wrap .mn-date,.mn-invite p,.mn-studio p{font-size:14px;line-height:1.6;color:var(--mn-muted);margin:14px 0 20px}
+.mn-wrap .mn-buttons{display:flex;flex-wrap:wrap;gap:8px}
+.mn-wrap button,.mn-studio button,a.mn-action{display:inline-flex;flex-shrink:0;align-items:center;justify-content:center;min-height:44px;background:#112449;color:#e3f2ff;border:1px solid #4d70a4;border-radius:12px;padding:12px 17px;font-size:14px;font-weight:650;line-height:1.3;cursor:pointer;text-decoration:none}
+.mn-wrap a.mn-primary,.mn-invite a.mn-primary,.mn-wrap button.mn-primary,.mn-studio button.mn-primary{color:#03112e;background:linear-gradient(115deg,#89e4ff,#76b9ff);border-color:#b9edff}
+.mn-action:hover,.mn-wrap button:hover,.mn-studio button:hover{filter:brightness(1.13)}
+.mn-wrap output:not(:empty){display:block;font-size:14px;margin-top:10px;overflow-wrap:anywhere}
+.mn-wrap .mn-stage:fullscreen,.mn-wrap .mn-stage.mn-focus{position:fixed;inset:0;width:100%;height:100dvh;border:none;border-radius:0;overflow:auto;z-index:10000;display:flex;align-items:center}
+.mn-wrap .mn-exit{position:absolute;top:18px;right:18px}
+.mn-stage.mn-focus .mn-buttons,.mn-stage:fullscreen .mn-buttons{display:none}
+.mn-stage.mn-focus .mn-clock,.mn-stage:fullscreen .mn-clock{max-width:780px}
+.mn-stage.mn-focus .mn-clock b,.mn-stage:fullscreen .mn-clock b{font-size:clamp(30px,5.5vw,110px)}
+.mn-stage.mn-last .mn-clock>div:not(:last-child){display:none}
+.mn-stage.mn-last .mn-clock{display:block}
+.mn-stage.mn-last .mn-clock b{font-size:clamp(48px,12cqw,136px)}
+.mn-stage.mn-done .mn-title{color:#ffdf9a}
+.mn-large{margin:32px 0}.mn-large .mn-inner{padding-block:clamp(42px,8cqw,102px)}
+.mn-studio,.mn-invite{display:grid;grid-template-columns:1fr 1.3fr;gap:clamp(18px,4vw,48px);align-items:center;padding:clamp(18px,3vw,34px);border:1px solid var(--mn-line);border-radius:22px;background:#081632;margin:22px 0}
+.mn-invite{grid-template-columns:1fr auto;margin-bottom:58px;background:linear-gradient(105deg,#0b2448,#0b1730)}
+.mn-invite h2,.mn-studio h2{font-size:clamp(24px,3.2cqw,36px);margin-bottom:8px}
+.mn-invite p{margin:6px 0}
+.mn-studio label,.mn-studio legend{display:block;color:#d4e8ff;font-size:14px;font-weight:600}
+.mn-studio input:not([type=radio]){width:100%;display:block;padding:11px;margin:6px 0 15px;border:1px solid #325887;border-radius:10px;background:#030d22;color:#eef6ff}
+.mn-studio fieldset{min-width:0;margin:12px 0 18px;padding:0;border:0;line-height:2}
+.mn-studio .mn-tone{white-space:nowrap;display:inline-flex;cursor:pointer;align-items:center;gap:5px;margin-right:12px;font-weight:450}
+.mn-studio .mn-tone input{width:16px;height:16px;cursor:pointer;min-height:0;margin:0;accent-color:#6ecbff}
+.mn-studio [data-card]{width:100%;height:auto;border-radius:16px;border:1px solid #597db571}
+.mn-studio small{color:var(--mn-muted);font-size:12px}
+.mn-quick{padding:42px 0 0}.mn-quick .mn-links{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:16px 0}
+.mn-quick .mn-links a{display:flex;flex-direction:column;justify-content:flex-start;gap:10px;padding:20px;border:1px solid var(--mn-line);border-radius:17px;background:linear-gradient(140deg,#142e55,#081630);text-decoration:none}
+.mn-quick .mn-links a:hover{border-color:var(--mn-light)}.mn-links strong{font-size:19px;color:#f2faff}.mn-links small{color:var(--mn-muted);font-size:14px;line-height:1.45}
+@container(max-width:780px){
+  .mn-quick .mn-links{grid-template-columns:1fr 1fr}
+  .mn-wrap .mn-inner{max-width:100%;padding:clamp(14px,5cqw,32px);padding-top:clamp(178px,55cqw,280px)}
+  .mn-wrap .mn-stage:before{background:linear-gradient(0deg,#030c24 5%,#030f2bea 55%,transparent 74%)}
+  .mn-wrap .mn-title{font-size:clamp(24px,6cqw,34px)}
+  .mn-wrap .mn-buttons>*{flex:1 1 auto;padding-inline:10px;font-size:13px}
+  .mn-wrap .mn-clock{gap:4px;max-width:none}.mn-wrap .mn-clock>div{border-radius:10px;padding:10px 0}
+  .mn-wrap .mn-stage.mn-focus,.mn-wrap .mn-stage:fullscreen{display:block}
+  .mn-wrap .mn-clock span{letter-spacing:-.02em}
+}
+@container(max-width:410px){.mn-quick .mn-links{grid-template-columns:1fr}.mn-wrap .mn-clock span{font-size:9px}}
+@media(max-width:820px){.mn-studio,.mn-invite{grid-template-columns:1fr}.mn-invite .mn-action{justify-self:start}}
+@media(max-height:500px) and (orientation:landscape){.mn-wrap .mn-stage:is(:fullscreen,.mn-focus) .mn-inner{padding:48px 20px 10px;max-width:68%}}

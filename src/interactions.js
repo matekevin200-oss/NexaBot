@@ -1276,6 +1276,14 @@ async function handleInteraction(interaction) {
       || (interaction.isButton() && interaction.customId.startsWith('eh:duty:'))) {
       return await hamburg.handleInteraction(interaction);
     }
+    if ((interaction.isChatInputCommand() && interaction.commandName==='idokapszula') ||
+        ((interaction.isButton() || interaction.isModalSubmit()) && String(interaction.customId||'').startsWith('capsule:'))) {
+      return await require('./capsule-ui').handle(interaction);
+    }
+    if ((interaction.isChatInputCommand() && interaction.commandName==='arena') ||
+        ((interaction.isButton() || interaction.isStringSelectMenu()) && String(interaction.customId||'').startsWith('arena:'))) {
+      return await require('./arena-discord').handle(interaction);
+    }
     const gameVoice = require('./game-voice-discord');
     if (((interaction.isChatInputCommand() || interaction.isAutocomplete()) && interaction.commandName === gameVoice.COMMAND)
       || (String(interaction.customId || '').startsWith(gameVoice.PREFIX) && (interaction.isButton() || interaction.isStringSelectMenu()

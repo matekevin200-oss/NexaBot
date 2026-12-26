@@ -1,0 +1,87 @@
+'use strict';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const { PGlite }=require('@electric-sql/pglite');
+const capsule=require('../src/time-capsule');
+const ui=require('../src/capsule-ui');
+const year=require('../src/new-year');
+const uid='123456789012345678',other='234567890123456789';
+
+test('Capsules respect Budapest midnight in consecutive years and exact relative deadlines',()=>{
+  const t=Date.parse('2026-12-31T23:00:00Z');
+  assert.equal(year.TARGET_MS,t);
+  assert.equal(capsule.newYear(t-1),t);
+  assert.equal(capsule.newYear(t),Date.parse('2027-12-31T23:00:00Z'));
+  assert.equal(capsule.deadlines(t).hundred-t,8640000000);
+  assert.match(capsule.options(true,t-1).newyear,/2027/);
+  assert.match(capsule.options(false,t+1).newyear,/2028/);
+});
+test('PostgreSQL isolates accounts, seals contents, enforces three slots, opening time and deletion',async t=>{
+  const db=new PGlite();
+  t.after(()=>db.close());
+  process.env.NEXA_CAPSULE_KEY='fixture'.repeat(6);
+  const fixed=Date.now();
+  // Move only the application clock. PostgreSQL remains the authority for opening.
+  let now=fixed;
+  const query=(q,args=[])=>args.length?db.query(q,args):db.exec(q).then(a=>a.at(-1));
+  const store=capsule.repository(query,()=>now);
+  await store.cleanup();
+  await assert.rejects(store.save(uid,'bad','hello'),{status:404});
+  await assert.rejects(store.save(uid,'week','  '),{status:400});
+  await assert.rejects(store.save(uid,'week','x'.repeat(751)),{status:400});
+  await assert.rejects(store.save(uid,'newyear','hello',capsule.newYear(now)-1),{status:409});
+  const data=await store.save(uid,'week','Secret sample');
+  await assert.rejects(store.open(uid,data.id),{status:404});
+  await assert.rejects(store.remove(other,data.id),{status:404});
+  assert.equal((await store.list(other)).length,0);
+  assert.equal((await store.list(uid))[0].ready,false);
+  assert.ok(!JSON.stringify((await query('SELECT * FROM nexabot_time_capsule WHERE user_id=$1',[uid])).rows).includes('Secret sample'));
+  await store.save(uid,'month','second');
+  await store.save(uid,'hundred','third');
+  await assert.rejects(store.save(uid,'month','extra'),{status:409});
+  await store.remove(uid,data.id);
+  now=fixed-8*86400000;
+  const due=await store.save(uid,'week','Szia én! ✨');
+  const restarted=capsule.repository(query);
+  assert.equal(await restarted.open(uid,due.id),'Szia én! ✨');
+  await assert.rejects(store.open(other,due.id),{status:404});
+  await query("UPDATE nexabot_time_capsule SET opens_at=opens_at-interval '1 second' WHERE id=$1",[due.id]);
+  await assert.rejects(store.open(uid,due.id));
+  await query("UPDATE nexabot_time_capsule SET opens_at=now()-interval '31 days' WHERE id=$1",[due.id]);
+  await store.cleanup();
+  assert.equal((await store.list(uid)).length,2);
+  assert.equal((await query('SELECT * FROM nexabot_time_capsule WHERE id=$1',[due.id])).rows.length,0);
+});
+test('The web form requires a session and CSRF, never trusts a posted user id, and escapes private messages',async t=>{
+  const save=t.mock.method(capsule.store,'save',async()=>({}));
+  const session={user:{id:uid},csrf:'nonce',language:'hu'};
+  let code,location;
+  const h={readBody:async r=>r.form,sendHtml:(_,c)=>{code=c;},errorPage:()=>'',redirect:(_,to)=>{location=to;}};
+  const action=(session,csrf)=>ui.route({method:'POST',form:new URLSearchParams({action:'write',user:other,csrf,when:'week',letter:'my note'})},{},new URL('https://example.net/idokapszula'),session,h);
+  await action(null,'nonce');
+  assert.equal(location,'/login?returnTo=%2Fidokapszula');
+  await action(session,'wrong');
+  assert.equal(code,403);
+  assert.equal(save.mock.callCount(),0);
+  await action(session,'nonce');
+  assert.deepEqual(save.mock.calls[0].arguments,[uid,'week','my note',null]);
+  assert.ok(!location.includes('note'));
+  const rendered=ui.render(session,[{id:'one',opens_at:new Date(),ready:true}],{id:'one',letter:'<img onerror=alert(1)>'});
+  assert.match(rendered,/&lt;img/);
+  assert.doesNotMatch(rendered,/<img /);
+});
+test('Discord author check, private modal submission, no letter echoed and no mentions',async t=>{
+  const save=t.mock.method(capsule.store,'save',async()=>({opens_at:new Date()}));
+  t.mock.method(require('../src/platform-moderation'),'commandAccess',async()=>{});
+  const base={guildId:other,guild:{id:other},user:{id:uid},options:{getString:()=> 'week'},isChatInputCommand:()=>true,showModal:async value=>value};
+  const modal=await ui.handle(base);
+  assert.match(modal.custom_id,/capsule:write:week:/);
+  const send=id=>ui.handle({...base,customId:modal.custom_id,user:{id},isChatInputCommand:()=>false,isModalSubmit:()=>true,
+    deferReply:async o=>assert.equal(o.flags,64),deferred:true,editReply:async o=>o,fields:{getTextInputValue:()=> '@everyone secret message'}});
+  await send(other);
+  assert.equal(save.mock.callCount(),0);
+  const msg=await send(uid);
+  assert.deepEqual(save.mock.calls[0].arguments,[uid,'week','@everyone secret message',modal.custom_id.split(':').at(-1)]);
+  assert.deepEqual(msg.allowedMentions,{parse:[]});
+  assert.ok(!JSON.stringify(msg).includes('secret message'));
+});

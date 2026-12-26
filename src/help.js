@@ -18,8 +18,8 @@ const CATEGORIES = Object.freeze({
   utility: {
     emoji: '🧰',
     title: 'Utility',
-    text: '`/userinfo` `/serverinfo` `/avatar` `/beallitas`\n`/emlekezteto letrehozas|lista|torles`\n`/hitelesites panel` – admin tagellenőrző panel',
-    en: '`/userinfo` `/serverinfo` `/avatar` `/beallitas`\n`/emlekezteto letrehozas|lista|torles`\n`/hitelesites panel` – admin verification panel'
+    text: '`/idokapszula` – privát levél a jövőbe, a `mikor` mezővel választhatsz időpontot.\n`/userinfo` `/serverinfo` `/avatar` `/beallitas`\n`/emlekezteto letrehozas|lista|torles`\n`/hitelesites panel` – admin tagellenőrző panel',
+    en: '`/time-capsule` – choose `when` to write a private letter to yourself.\n`/userinfo` `/serverinfo` `/avatar` `/beallitas`\n`/emlekezteto letrehozas|lista|torles`\n`/hitelesites panel` – admin verification panel'
   },
   security: {
     emoji: '🔒',
@@ -46,6 +46,8 @@ const CATEGORIES = Object.freeze({
     text: '`/szint` – XP forrásonként, szint és következő jutalom\n`/szint-ranglista` – szerver ranglista\n`/beallitas szintek` – üzenet, hangcsatorna, képernyőmegosztás, reakciók és jutalmak\n`/beallitas szint-rang` – válassz szintet és rangot. A NEXA rangja legyen a jutalomrang felett.\n⭐ Starboard – automatikus kiemelés a beállított reakciószámnál',
     en: '`/szint` – XP by source, level and next reward\n`/szint-ranglista` – server leaderboard\n`/settings levels` – message, voice, streaming and reaction XP, rewards\n`/settings level-role` – choose a level and a role below NEXA in the hierarchy.\n⭐ Starboard – automatic highlights at the configured reaction threshold'
   },
+  arena: {emoji:'🏆',title:'NEXA Arena',text:'`/arena` – versenypanel és élő ágrajz. Szervezőként a `nev` mezővel indíthatsz nevezést. A Meccsem gombbal jelöld a győztest. Eltérésnél a szervező dönt.',
+    en:'`/arena` – tournament panel and live bracket. Organizers can set `name` to open signups. Use My match to report the winner. Organizers resolve disputes.'},
   lfg: {emoji:'🎮',title:'Csapatkereső / LFG',text:'`/csapatkereso` – közös játék vagy program, létszámkorlát, hangcsatorna, kép, saját játékrang értesítése és gombos jelentkezés.',en:'`/csapatkereso` – find teammates for a game or activity, with capacity, voice channel, image, own game role notification and join/leave/close buttons.'},
   giveaway: {
     emoji: '🎁',
@@ -68,13 +70,13 @@ const CATEGORIES = Object.freeze({
 });
 
 function helpMenu(selected = null, language = 'hu') {
-  const englishTitles = { moderation: 'Moderation', utility: 'Utility', security: 'Security', tickets: 'Tickets', tasks:'Staff Tasks', levels: 'Levels', giveaway: 'Giveaway', ai: 'AI', admin: 'Admin' };
+  const englishTitles = { arena:'NEXA Arena', lfg:'Looking for group', moderation: 'Moderation', utility: 'Utility', security: 'Security', tickets: 'Tickets', tasks:'Staff Tasks', levels: 'Levels', giveaway: 'Giveaway', ai: 'AI', admin: 'Admin' };
   return new ActionRowBuilder().addComponents(
     new StringSelectMenuBuilder()
       .setCustomId('nexabot_help_category')
       .setPlaceholder(language === 'en' ? 'Choose a category…' : 'Válassz egy kategóriát…')
       .addOptions(Object.entries(CATEGORIES).map(([value, item]) => ({
-        label: language === 'en' ? englishTitles[value] : item.title,
+        label: language === 'en' ? (englishTitles[value] || item.title) : item.title,
         value,
         emoji: item.emoji,
         default: value === selected
@@ -92,10 +94,10 @@ function helpEmbed(category = null, language = 'hu') {
     .setFooter({ text: 'NEXA Bot 20.1.1 • AEGIS Platform' });
   }
   const item = CATEGORIES[category];
-  const englishTitles = { moderation: 'Moderation', utility: 'Utility', security: 'Security', tickets: 'Tickets', tasks:'Staff Tasks', levels: 'Levels', giveaway: 'Giveaway', ai: 'AI', admin: 'Admin' };
+  const englishTitles = { arena:'NEXA Arena', lfg:'Looking for group', moderation: 'Moderation', utility: 'Utility', security: 'Security', tickets: 'Tickets', tasks:'Staff Tasks', levels: 'Levels', giveaway: 'Giveaway', ai: 'AI', admin: 'Admin' };
   return new EmbedBuilder()
     .setColor(COLORS.primary)
-    .setTitle(`${item.emoji} ${language === 'en' ? englishTitles[category] : item.title}`)
+    .setTitle(`${item.emoji} ${language === 'en' ? (englishTitles[category] || item.title) : item.title}`)
     .setDescription(language === 'en' ? item.en : item.text)
     .setFooter({ text: language === 'en' ? 'NEXA Bot 20.1.1 • Choose another category from the menu' : 'NEXA Bot 20.1.1 • Válassz másik kategóriát a menüből' });
 }

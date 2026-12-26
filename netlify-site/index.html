@@ -7,13 +7,16 @@
   <meta name="description" content="NEXA — moderáció, ticketkezelés és közösségi automatizálás egy átlátható Discord-vezérlőközpontban.">
   <title>NEXA — Rendszer a háttérben. Közösség a középpontban.</title>
   <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/nexa-midnight.css">
+  <link rel="icon" href="/nexa-prism.svg" type="image/svg+xml">
   <script src="/config.js" defer></script>
   <script src="/site.js" defer></script>
+  <script src="/nexa-midnight.js" defer></script>
 </head>
 <body>
   <a class="skip" href="#main">Ugrás a tartalomhoz</a>
   <header class="nav">
-    <a class="logo" href="/" aria-label="NEXA kezdőlap"><span class="mark">N</span> NEXA</a>
+    <a class="logo" href="/" aria-label="NEXA kezdőlap"><img class="nx-mark" src="/nexa-prism.svg" alt=""> NEXA</a>
     <nav aria-label="Fő navigáció">
       <a href="#funkciok">Funkciók</a>
       <a href="#platform">Platform</a>
@@ -24,13 +27,14 @@
     <section class="hero" aria-labelledby="hero-title">
       <div class="glow" aria-hidden="true"></div>
       <p class="eyebrow"><span class="status-dot"></span> NEXA PLATFORM</p>
-      <h1 id="hero-title">Rendszer a háttérben.<br><span class="gradient">Közösség a középpontban.</span></h1>
+      <h1 id="hero-title">A szervered,<br><span class="gradient">összhangban.</span></h1>
       <p class="lead">Moderáció, ticketek, szolgálatkövetés és automatizálás egy átlátható felületen. A NEXA leveszi a napi működés terhét a csapatod válláról.</p>
       <div class="actions">
         <a class="button primary" href="/control/">Kezelőközpont megnyitása <span aria-hidden="true">↗</span></a>
         <a class="button secondary" href="#funkciok">Funkciók felfedezése <span aria-hidden="true">↓</span></a>
       </div>
       <p id="setup-note" class="setup-note" hidden>A vezérlőpult linkje még nincs beállítva. A Netlify környezeti változói között add meg a NEXA_DASHBOARD_URL értékét.</p>
+      <div data-midnight-entry hidden></div>
       <div class="hero-preview" aria-label="NEXA funkciók áttekintése">
         <div class="preview-header"><span class="preview-logo">N</span><span>NEXA / Overview</span><span class="preview-pill">CONTROL CENTER</span></div>
         <div class="preview-body">
@@ -48,6 +52,9 @@
       <p class="eyebrow">ESZKÖZÖK, AMIK EGYÜTT MŰKÖDNEK</p>
       <h2 id="features-title">A közösség minden fontos folyamata, összekapcsolva.</h2>
       <div class="cards">
+        <article><span class="feature-icon">✧</span><h3>Időkapszula</h3><p>Írj magadnak privát levelet. Újévkor vagy egy választott időpontban nyithatod meg.</p><a class="capsule-link" data-capsule-link hidden>Levél írása ↗</a></article>
+        <article><span class="feature-icon">♜</span><h3>NEXA Arena</h3><p>A nevezéstől a döntőig követheted a szerver bajnokságát. Indítás a Discordon az /arena paranccsal.</p></article>
+        <article><span class="feature-icon">♫</span><h3>Közös zene</h3><p>Keress számokat, állítsd össze a várólistát és kezeld a lejátszást a weben vagy a Discordon.</p></article>
         <article><span class="feature-icon">◈</span><h3>Moderáció</h3><p>Jogosultságok, figyelmeztetések, biztonsági eszközök és naplók.</p></article>
         <article><span class="feature-icon">▤</span><h3>Ticketkezelés</h3><p>Ügyek megnyitása, kezelése, lezárása és áttekintése.</p></article>
         <article><span class="feature-icon">◷</span><h3>Szolgálatkezelés</h3><p>Szolgálati idő, aktivitás és statisztikák egy helyen.</p></article>
