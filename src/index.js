@@ -227,6 +227,12 @@ async function registerCommands(readyClient) {
 client.once(Events.ClientReady, async (readyClient) => {
   const evolution=require('./evolution-theme');
   const aiConfig=require('./config');
+  try {
+    const changed=await require('./ai-member-rollout').activate(readyClient,aiConfig);
+    if(changed)console.log(`NEXA AI modules activated once: ${changed}`);
+  } catch(error) {
+    console.error('NEXA member AI rollout failed',error.code||'storage');
+  }
   const aiSettings=aiConfig.getOwnerSettings();
   const activeAi=[...readyClient.guilds.cache.values()].filter(guild=>
     !aiSettings.blacklistedGuilds.includes(guild.id) && aiConfig.moduleEnabled(guild.id,'ai')).length;
