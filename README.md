@@ -53,6 +53,10 @@ Az **Owner Center → Jogosultságok → Globális AI-hozzáférés** részen a 
 
 A tagok szerveren belül kérdezhetnek. A **Privát AI** gomb a külön engedéllyel nem rendelkező tagoknak csak általuk látható kérdésablakot nyit. A közvetlen üzenetben használható AI továbbra is az ownereké és az engedélylistán lévőké. A szerverenkénti ticketautomatizálás beállításait a kapcsoló nem módosítja.
 
+### AI-kérdések az Owner Centerben
+
+Az **Owner Center → AI-kérdések** oldalon a bot fő tulajdonosa az utolsó hét nap nyilvános AI-kérdéseit látja, szerver és kérdező szerint szűrve. A lista a bevezetéstől indul. A bot csak sikeres válasz után tárol hivatkozást a nyilvános AI-csatornában vagy a NEXA említésével feltett kérdésre. A nevet és a szöveget az oldal a Discordról kéri le, a fő tulajdonos aktuális tagságát és olvasási jogát is ellenőrzi. Az eredeti üzenet a kártyáról megnyitható. A DM-ek, ticketek, privát válaszok és a személyes memória kimaradnak.
+
 ## ✦ Szilveszter és személyes időkapszula
 
 A Discord-számlálón a **Visszaszámlálás nagyban** gomb nyitja meg a webes oldalt. A weben a **10 mp-es próba** bármikor leállítható a kilépés gombbal vagy az Esc billentyűvel. A próba csak a saját böngészőlapodra hat. Az utolsó percben a szilveszteri oldalon a látható számláló kitölti az ablakot. A főoldali számláló a helyén marad. Az utolsó tíz másodpercben a számok aranyszínűre váltanak. A színvilág és az aláírás a képeslapnál állítható. A megosztott link személyes adatot nem tartalmaz.

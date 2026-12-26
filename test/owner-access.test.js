@@ -358,3 +358,122 @@ test('PostgreSQL enables only modules.ai with an atomic history entry, honors a 
   assert.deepEqual(await read(a.id),original);
   assert.equal(await read(later.id),undefined);
 });
+
+test('AI questions require primary ownership and current read access, expire in a week and never copy Discord posts',async t=>{
+  const {PGlite}=require('@electric-sql/pglite');
+  const {ChannelType,Collection}=require('discord.js');
+  const db=new PGlite();
+  t.after(()=>db.close());
+  const config=require('../src/config');
+  const feed=require('../src/ai-questions');
+  const {handleAiMessage,handleAiCommand}=require('../src/ai');
+  const {client,guilds}=fixture(),guild=guilds[0],member={id:primary};
+  client.user={id:'111112222233333444'};
+  let canRead=true,isPublic=true,isMember=true;
+  const messages=new Map(),fetches=[];
+  guild.members.fetch=async ({user,force})=>user===primary && force && isMember?member:null;
+  guild.roles.everyone={id:guild.id};
+  const channel={
+    id:'987654321123456789',guildId:guild.id,name:'chat<unsafe>',type:ChannelType.GuildText,
+    permissionsFor:who=>({has:()=>who===member?canRead:isPublic}),
+    permissionOverwrites:{cache:new Collection()},sendTyping:async()=>{},
+    messages:{fetch:async opts=>{
+      fetches.push(opts);
+      if (!messages.has(opts.message)) throw new Error('Deleted');
+      return messages.get(opts.message);
+    }}
+  };
+  guild.channels.cache.set(channel.id,channel);
+  const author={id:ai,username:'test-user',globalName:'Éva <script>'};
+  const msg={client,guild,channel,id:'110000000001111111',author,member:{id:ai},
+    content:'<@'+client.user.id+'> Mi a Bluetooth?',mentions:{users:new Set([client.user.id])},
+    reply:async()=>{}};
+  await setOwnerSettings({ownerUsers:[delegate],aiGlobalAccess:true,blacklistedGuilds:[]});
+  await setGuildConfig(guild.id,{modules:{ai:true},channels:{ai:channel.id,ticketCategory:outsider}});
+  const ref=(changes={},text='Kérdés')=>feed.publicReference({...msg,...changes},text);
+  for (const data of [{guild:null},{author:{...author,bot:true}},{webhookId:ai},{editedTimestamp:1}]) assert.equal(ref(data),null);
+  for (const extra of [{nsfw:true},{parent:{nsfw:true}},{type:ChannelType.PrivateThread},
+    {type:ChannelType.DM},{parentId:outsider},{topic:'nexabot-ticket|test'},{topic:'nexabot-web-support|test'},
+    {permissionOverwrites:{cache:new Collection([['role',{deny:{any:()=>true}}]])}}]) {
+    assert.equal(ref({channel:{...channel,...extra}}),null);
+  }
+  for(const secret of ['token=example','test@example.org','+36 20 123 4567','https://invalid.test/?secret=a']) assert.equal(ref({},secret),null);
+  isPublic=false;
+  assert.equal(ref(),null);
+  isPublic=true;
+  const page='/owner?view=questions';
+  const {get,login}=await dashboardSession(t,client,page);
+  const viewer=await login(primary);
+  for (const cookie of [await login(delegate),await login(outsider)]) assert.equal((await get(page,cookie)).status,403);
+  await assert.rejects(feed.readPage(delegate,[guild]),/Primary/);
+  const unavailable=await get(page+'&lang=hu',viewer);
+  assert.match(await unavailable.text(),/lista most nem érhető el/);
+  t.mock.method(config,'dbQuery',db.query.bind(db));
+  await feed.prune();
+  const read=(filters={})=>feed.readPage(primary,guilds,filters);
+  const reply=t.mock.fn(async()=>{});
+  const save=t.mock.method(feed,'record');
+  await handleAiMessage({...msg,reply});
+  assert.equal(reply.mock.callCount(),1);
+  assert.equal(save.mock.callCount(),1);
+  await save.mock.calls[0].result;
+  await feed.record(ref());
+  const stored=(await db.query('SELECT * FROM nexabot_ai_questions')).rows;
+  assert.equal(stored.length,1);
+  assert.doesNotMatch(JSON.stringify(stored),/Bluetooth|Éva|test-user/);
+  messages.set(msg.id,msg);
+  assert.equal((await read({userId:delegate})).items.length,0);
+  assert.equal((await read({guildId:guilds[1].id})).items.length,0);
+  assert.equal((await read({before:"' OR TRUE"})).items.length,0);
+  assert.equal(fetches.length,0);
+  assert.equal((await read()).items[0].text,'Mi a Bluetooth?');
+  assert.deepEqual(fetches[0],{message:msg.id,force:true,cache:false});
+  const response=await get(page+'&guild='+guild.id+'&asker='+ai,viewer);
+  assert.equal(response.status,200);
+  assert.equal(response.headers.get('cache-control'),'no-store');
+  const html=await response.text();
+  for (const expected of ['Éva &lt;script&gt;','@test-user','Mi a Bluetooth?',ai,'chat&lt;unsafe&gt;',
+    'https://discord.com/channels/'+guild.id+'/'+channel.id+'/'+msg.id]) assert.ok(html.includes(expected),expected);
+  assert.doesNotMatch(html,/Éva <script>|chat<unsafe>/);
+  assert.doesNotMatch(await (await get(page+'&asker='+delegate,viewer)).text(),/Mi a Bluetooth/);
+  assert.doesNotMatch(await (await get(page+'&asker=%22%3E%3Cscript%3EtestZZ',viewer)).text(),/<script>testZZ/);
+  for (const extra of [{editedTimestamp:123},{content:'secret=pass'},{author:{id:delegate}},{channel:{...channel,id:ai}}]){
+    messages.set(msg.id,{...msg,...extra});
+    assert.equal((await read()).items.length,0);
+  }
+  messages.clear();
+  assert.equal((await read()).items.length,0);
+  messages.set(msg.id,msg);
+  canRead=false;
+  assert.equal((await read()).items.length,0);
+  canRead=true;
+  isPublic=false;
+  assert.equal((await read()).items.length,0);
+  isPublic=true;
+  isMember=false;
+  assert.equal((await read()).items.length,0);
+  isMember=true;
+  for(let i=0;i<10;i++){
+    const copy={...msg,id:'22000000000111111'+i};
+    messages.set(copy.id,copy);
+    await feed.record(ref(copy));
+  }
+  const first=await read();
+  assert.equal(first.items.length,10);
+  assert.ok(first.next);
+  const last=await read({before:first.next});
+  assert.equal(last.items.length,1);
+  assert.equal(last.items[0].id,msg.id);
+  assert.equal(last.next,null);
+  await db.query("UPDATE nexabot_ai_questions SET asked_at=now()-interval '7 days'");
+  assert.equal((await read()).items.length,0);
+  await feed.prune();
+  assert.equal((await db.query("SELECT * FROM nexabot_ai_questions")).rows.length,0);
+  save.mock.resetCalls();
+  const editReply=t.mock.fn(async()=>{});
+  await handleAiCommand({user:member,guildId:guild.id,guild,channel,member,deferred:true,editReply,
+    options:{getSubcommand:()=>'kerdes',getString:()=>'Mi a Bluetooth?'}});
+  assert.equal(editReply.mock.callCount(),1);
+  assert.equal(save.mock.callCount(),0);
+  assert.equal((await read()).items.length,0);
+});

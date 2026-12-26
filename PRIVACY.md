@@ -18,6 +18,12 @@ A szolgáltatások működéséhez a bot az alábbi adatokat kezelheti:
 
 A bot jelszót, bankkártyaadatot vagy Discord bejelentkezési jelszót nem kér és nem tárol. A privát AI-beszélgetések tartalmát az Owner Center nem jeleníti meg. A személyes AI-memória csak külön felhasználói engedéllyel kapcsolható be.
 
+### Nyilvános AI-kérdések
+
+A bot fő tulajdonosa az Owner Centerben hét napig visszakeresheti a NEXA AI által nyilvános csatornában megválaszolt kérdéseket. Ehhez a szerver, a csatorna, a kérdező és az üzenet Discord-azonosítóját, valamint az időpontot tároljuk. A lejárt bejegyzéseket az óránkénti takarítás törli. A név és a szöveg a megtekintéskor érkezik a Discordról, az oldalhoz ezekből külön másolatot nem tárolunk.
+
+A fő tulajdonosnak a Discordon is olvasási jogosultsággal kell rendelkeznie. A törölt, szerkesztett vagy időközben elrejtett üzenetek, a privát csatornák, a DM-ek és a ticketek kimaradnak. A saját nyilvános kérdésedet az eredeti Discord-üzenet törlésével veheted le a listáról.
+
 ### Szerverenkénti tudás és jóváhagyás
 
 A ticketmodult használó szervereken a NEXA a szerver nevéből, leírásából és nyilvános csatornáinak adataiból helyben állapítja meg a témát. Témacímkéket vagy a szerver kezelője által megadott leírást tárol. A hivatalos közleményeket és szabályokat szerverenként indexeli. A hivatkozott forrás szövegét és elérhetőségét válaszadáskor ellenőrzi.

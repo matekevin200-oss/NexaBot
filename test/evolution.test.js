@@ -483,6 +483,8 @@ test('Bilingual web in Chromium uses OAuth, CSRF, live previews and user-scoped 
   await page.waitForSelector('#workspace-navigation.open');
   await page.keyboard.press('Escape');
   assert.ok(await page.evaluate(()=>document.activeElement.matches('[data-open-tools]')));
+  await surface('/owner?view=questions&lang=hu','.nx-questions','questions');
+  assert.equal(await page.getAttribute('.n6-tabs [aria-current]','href'),'/owner?view=questions');
   await surface('/owner?view=access&lang=hu','.nx-access','access');
   assert.equal(new URL(await page.getAttribute('.header-end [lang=en]','href'),base).searchParams.get('return'),'/owner?view=access');
   await page.click('[data-sidebar-toggle]');

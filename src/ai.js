@@ -708,9 +708,12 @@ async function handleAiMessage(message) {
 
   if (allowed && (inAiChannel || mentioned && !state?.remotelyDisabled)) {
     void message.channel.sendTyping().catch(()=>null);
+    const questions=require('./ai-questions');
+    const reference=questions.publicReference(message,cleanContent);
     try {
       const answer=await answerGuildAi(message.guild,message.author,cleanContent,{member:message.member,directMention:mentioned});
       await message.reply({content:'✨ **NEXA AI**\n'+answer.slice(0,1850),allowedMentions:SAFE_MENTIONS});
+      if (reference) void questions.record(reference).catch(()=>null);
     } catch (error) {
       if (error.chatInput) return message.reply({content:error.message,allowedMentions:SAFE_MENTIONS}).catch(()=>null);
       await recordError(new Error('Server chat failed'),{command:'server_ai',guildId:message.guild.id}).catch(()=>null);
