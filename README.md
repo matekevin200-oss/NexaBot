@@ -49,7 +49,7 @@ A próba jelzi például, ha egy rang választópaneljét csak a rang megszerzé
 
 ## NEXA AI minden szervertagnak
 
-Az **Owner Center → Hozzáférések → Globális AI-hozzáférés** részen a fő tulajdonos válthat a tagok és az engedélylista között. Az első kiadáskor a tagok hozzáférése aktív, ahol a szerver AI modulja be van kapcsolva. A kapcsoló a meglévő owner-beállítások között tárolódik. Az engedélylista, a külön blokkolások, a kezelői jogok és a személyes memóriához adott hozzájárulás megmaradnak. A több AI-kérés növelheti a Gemini-keret felhasználását.
+Az **Owner Center → Jogosultságok → Globális AI-hozzáférés** részen a fő tulajdonos válthat a tagok és az engedélylista között. Az első kiadáskor a tagok hozzáférése aktív, ahol a szerver AI modulja be van kapcsolva. A kapcsoló a meglévő owner-beállítások között tárolódik. Az engedélylista, a külön blokkolások, a kezelői jogok és a személyes memóriához adott hozzájárulás megmaradnak. A több AI-kérés növelheti a Gemini-keret felhasználását.
 
 A tagok szerveren belül kérdezhetnek. A **Privát AI** gomb a külön engedéllyel nem rendelkező tagoknak csak általuk látható kérdésablakot nyit. A közvetlen üzenetben használható AI továbbra is az ownereké és az engedélylistán lévőké. A szerverenkénti ticketautomatizálás beállításait a kapcsoló nem módosítja.
 

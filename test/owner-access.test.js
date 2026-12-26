@@ -262,6 +262,9 @@ test('Global AI defaults to enabled in AI servers only and only the primary owne
   const view=async cookie=>(await get(path,cookie)).text();
   const html=await view(owner);
   assert.match(html,/data-ai-access="members"/);
+  assert.ok(html.includes('data-ai-guild="'+here+'"><strong>Group 0</strong>'));
+  assert.ok(html.includes('/dashboard/guild/'+there+'/control#modules'));
+  assert.match(html,/1 \/ 26<\/strong>/);
   const change=(cookie,csrf,access)=>request(base+'/owner/ai-access/global',{
     method:'POST',redirect:'manual',headers:{cookie},body:new URLSearchParams({csrf,access})
   });
