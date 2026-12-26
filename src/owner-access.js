@@ -127,6 +127,7 @@ function ownerAccessPanel({ session, settings, guilds, delegates, aiUsers, canSe
           t('Jelenleg egyik szerveren sem aktív az AI. A Modulok között kapcsold be a „Nexa AI és memória” funkciót, majd mentsd a beállítást.',
           'AI is not active on any server. Enable NEXA AI and memory under Modules and save the change.')}</p>`:''}
       <details><summary>${t('AI szerverenként','AI by server')}</summary>${guilds.map(aiStatus).join('')}</details>
+      <p><a class="btn secondary" href="/owner?view=questions">${t('AI-kérdések megnyitása','View AI questions')} →</a></p>
       <form method="post" action="/owner/ai-access/global">${csrf}
         <input type="hidden" name="access" value="${members?'list':'members'}">
         <button class="btn ${members?'secondary':'primary'}" type="submit">${members?t('Váltás engedélylistára','Switch to allowlist'):t('Engedélyezés minden tagnak','Allow all members')}</button>

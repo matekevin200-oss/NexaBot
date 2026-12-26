@@ -247,6 +247,7 @@ client.once(Events.ClientReady, async (readyClient) => {
   require('./music').ensureMusicPanel(readyClient).catch(error => recordError(error, { command: 'music_panel_restore' }));
   require('./game-voice').startCleanup(readyClient);
   require('./arena-discord').start();
+  require('./ai-questions').start();
   require('./lfg').startCleanup(readyClient);
   require('./rp-server-provision').runConfiguredRpProvision(readyClient).catch(error => {
     console.error('NEXA RP telepítés sikertelen:', error.message);

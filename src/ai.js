@@ -246,7 +246,9 @@ function buildAiCommand() {
         .setName('szoveg')
         .setDescription('Mit szeretnél kérdezni?')
         .setRequired(true)
-        .setMaxLength(1500)))
+        .setMaxLength(1500))
+      .addBooleanOption(option=>option.setName('megosztas')
+        .setDescription('Megosztom ezt a kérdést a nevemmel a bot fő tulajdonosával 7 napra. Alapból kikapcsolva.')))
     .addSubcommand((subcommand) => subcommand
       .setName('dokumentum')
       .setDescription('Hivatalos vagy közösségi szöveget készít.')
@@ -301,6 +303,7 @@ function buildAiCommand() {
         .setRequired(true)
         .addChoices(
           { name: 'Minden személyes emlékem', value: 'personal' },
+          { name: 'Az itt megosztott összes AI-kérdésem', value: 'shares' },
           { name: 'Minden szerverismeret (Admin)', value: 'server' }
         )))
     .addSubcommand((subcommand) => subcommand
@@ -708,9 +711,12 @@ async function handleAiMessage(message) {
 
   if (allowed && (inAiChannel || mentioned && !state?.remotelyDisabled)) {
     void message.channel.sendTyping().catch(()=>null);
+    const questions=require('./ai-questions');
+    const reference=questions.publicReference(message,cleanContent);
     try {
       const answer=await answerGuildAi(message.guild,message.author,cleanContent,{member:message.member,directMention:mentioned});
       await message.reply({content:'✨ **NEXA AI**\n'+answer.slice(0,1850),allowedMentions:SAFE_MENTIONS});
+      if (reference) void questions.record(reference).catch(()=>null);
     } catch (error) {
       if (error.chatInput) return message.reply({content:error.message,allowedMentions:SAFE_MENTIONS}).catch(()=>null);
       await recordError(new Error('Server chat failed'),{command:'server_ai',guildId:message.guild.id}).catch(()=>null);
@@ -731,6 +737,18 @@ async function handleAiMessage(message) {
 
 async function handleAiCommand(interaction) {
   const deny=content=>interaction.deferred?interaction.editReply({content}):interaction.reply({content,flags:EPHEMERAL});
+  if (interaction.guildId && interaction.options?.getSubcommand?.(false)==='felejts' &&
+      interaction.options.getString('tipus',true)==='shares') {
+    if (!interaction.deferred) await interaction.deferReply({flags:EPHEMERAL});
+    const en=interaction.locale?.startsWith('en');
+    try {
+      await require('./ai-questions').remove(interaction.guildId,interaction.user.id);
+    } catch {
+      return interaction.editReply({content:en?'Please retry withdrawal.':'Próbáld újra a visszavonást.'});
+    }
+    return interaction.editReply({content:en?'Your question shares in this server have been withdrawn.':
+      'Az ezen a szerveren megosztott AI-kérdéseidet visszavontam.'});
+  }
   if (!moduleEnabled(interaction.guildId, 'ai')) {
     return deny('❌ A Nexa AI ezen a szerveren ki van kapcsolva.');
   }
@@ -800,7 +818,20 @@ async function handleAiCommand(interaction) {
       ? `Készíts ${interaction.options.getString('tipus', true)} típusú, azonnal használható magyar szöveget. Csak a kész szöveget add meg. Részletek: ${interaction.options.getString('reszletek', true)}`
       : interaction.options.getString('szoveg', true);
     const answer = await answerGuildAi(interaction.guild, interaction.user, question, { member: interaction.member,privateReply:true });
-    return interaction.editReply({content:`✨ **Nexa AI**\n${answer.slice(0, 1900)}`,allowedMentions:SAFE_MENTIONS});
+    const payload={content:`✨ **Nexa AI**\n${answer.slice(0,1900)}`,allowedMentions:SAFE_MENTIONS};
+    if (subcommand==='kerdes' && interaction.options.getBoolean?.('megosztas')===true) {
+      const feed=require('./ai-questions');
+      const en=interaction.locale?.startsWith('en');
+      const saved=await feed.share(interaction).catch(()=>false);
+      if (saved) payload.components=feed.button(interaction.id,en);
+      else payload.content+=en?'\n\nCould not share this question. It stayed private.':'\n\nA megosztás sikertelen, a kérdés privát maradt.';
+      try { return await interaction.editReply(payload); }
+      catch (error) {
+        if (saved) await feed.remove(interaction.guildId,interaction.user.id,interaction.id).catch(()=>null);
+        throw error;
+      }
+    }
+    return interaction.editReply(payload);
   } catch (error) {
     if (!error.chatInput) void recordError(new Error('NEXA chat request failed'),{guildId:interaction.guildId,command:'nexa_kerdes'}).catch(()=>null);
     return interaction.editReply({content:error.chatInput?error.message:'A választ most nem tudtam elkészíteni. Próbáld újra később.',allowedMentions:SAFE_MENTIONS});

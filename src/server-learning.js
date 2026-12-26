@@ -143,4 +143,4 @@ function start(client) {
   void sync();
   setInterval(sync,15*60_000).unref();
 }
-module.exports={infer,profile,context,question,describe,handle,start};
+module.exports={publicRoom,infer,profile,context,question,describe,handle,start};

@@ -1072,7 +1072,7 @@ function layout(title, content, session = null, branding = null, language = null
       ${nav('owner-servers','/owner?view=servers','▤','Servers','Szerverek')}
       ${nav('owner-activity','/owner?view=activity','▥','NEXA activity','NEXA-aktivitás')}
       ${isBotOwner(user.id) ? nav('owner-membership','/owner/network/servers','◫','Server membership','Szervertagság') + nav('owner-partner','/owner/partner-studio','◇','Partner Studio') : ''}
-      ${isBotOwner(user.id) ? nav('owner-access','/owner?view=access','◇','Access','Jogosultságok') + nav('owner-audit','/owner?view=audit','▧','Audit log','Eseménynapló') : ''}
+      ${isBotOwner(user.id) ? nav('owner-access','/owner?view=access','◇','Access','Jogosultságok') + nav('owner-questions','/owner?view=questions','✦','AI questions','AI-kérdések') + nav('owner-audit','/owner?view=audit','▧','Audit log','Eseménynapló') : ''}
       <div class="side-label">${pageLanguage === 'en' ? 'Owner tools' : 'Owner eszközök'}</div>
       ${nav('owner-diagnostics','/owner/diagnostics','⬡','System diagnostics','Rendszerellenőrzés')}
       ${nav('owner-releases','/owner/releases','›','Update Engine')}
@@ -2430,7 +2430,7 @@ function publicInfoPage(kind, session, language = 'hu') {
       ['Community', '/arena, /time-capsule, /szint, /szint-ranglista, /otlet, /szavazas, /rangpanel, /nyeremenyjatek'],
       ['System', '/beallitas, /vedelem, /nexa, /szolgalat, /chronoguard, /aegis']
     ]],
-    privacy: ['Privacy notice', 'NEXA stores Discord IDs, settings, moderation cases and activity statistics. Arena retains registration names and results for 30 days after the last change. Time capsules store encrypted letters linked to your Discord account and expire 30 days after unlocking. You can delete them earlier on the website. Greeting cards are created locally in your browser. Historical billing records are retained where required by law. Secret keys remain server-side or use authenticated encryption. Private AI conversations are not exposed in the Owner Center; personal memory requires explicit consent.', []],
+    privacy: ['Privacy notice', 'NEXA stores Discord IDs, settings, moderation cases and activity statistics. Arena retains registration names and results for 30 days after the last change. Time capsules store encrypted letters linked to your Discord account and expire 30 days after unlocking. You can delete them earlier on the website. Greeting cards are created locally in your browser. Historical billing records are retained where required by law. Secret keys remain server-side or use authenticated encryption. Private AI conversations are not exposed in the Owner Center. Personal memory requires explicit consent. For seven days the primary bot owner can see who asked each answered public AI question in channels they can read. We keep IDs and timestamps for this list and fetch names and questions from Discord. Deleted or edited posts and tickets are excluded. You can also choose to share a single /nexa ask question and your name with the primary owner for seven days. It is encrypted and can be withdrawn from the private reply.', []],
     terms: ['Terms of service', 'NEXA is currently free. Server owners remain responsible for lawful permissions, moderation and local rules. Access may be suspended for abuse, unsafe API load, or a security risk.', []]
   } : {
     platform: ['NEXA Platform', 'Production szintű Discord üzemeltetési rendszer biztonságos automatizálással, élő felügyelettel és owner által vezérelt integrációkkal.', [
@@ -2450,7 +2450,7 @@ function publicInfoPage(kind, session, language = 'hu') {
       ['Közösség', '/arena, /idokapszula, /szint, /szint-ranglista, /otlet, /szavazas, /rangpanel, /nyeremenyjatek'],
       ['Rendszer', '/beallitas, /vedelem, /nexa, /szolgalat, /chronoguard, /aegis']
     ]],
-    privacy: ['Adatvédelmi tájékoztató', 'A NEXA Discord-azonosítókat, beállításokat, moderációs eseteket és használati statisztikát tárol. Az Arena az utolsó változás után 30 napig őrzi a nevezési neveket és eredményeket. Az időkapszula a fiókodhoz kötött leveleket titkosítva tárolja. A nyitás után 30 nappal lejárnak, de a weben előbb is törölheted őket. A képeslap a böngésződben készül. A korábbi számlaadatokat a jogszabályban előírt ideig őrizzük. A titkos kulcsok szerveroldali környezeti változók vagy hitelesített titkosítással tárolt értékek. Az Owner Center nem jelenít meg privát AI-beszélgetéseket; a személyes memória külön beleegyezést igényel.', []],
+    privacy: ['Adatvédelmi tájékoztató', 'A NEXA Discord-azonosítókat, beállításokat, moderációs eseteket és használati statisztikát tárol. Az Arena az utolsó változás után 30 napig őrzi a nevezési neveket és eredményeket. Az időkapszula a fiókodhoz kötött leveleket titkosítva tárolja. A nyitás után 30 nappal lejárnak, de a weben előbb is törölheted őket. A képeslap a böngésződben készül. A korábbi számlaadatokat a jogszabályban előírt ideig őrizzük. A titkos kulcsok szerveroldali környezeti változók vagy hitelesített titkosítással tárolt értékek. Az Owner Center nem jelenít meg privát AI-beszélgetéseket. A személyes memória külön beleegyezést igényel. A bot fő tulajdonosa hét napig láthatja a számára is olvasható nyilvános csatornákban megválaszolt AI-kérdéseket és a kérdezőket. Ehhez azonosítókat és időpontot tárolunk. A név és a kérdés a Discordról érkezik. A törölt és szerkesztett üzenetek, valamint a ticketek kimaradnak. A /nexa kerdes parancsnál külön megoszthatod a nevedet és az adott kérdést a fő tulajdonossal hét napra. A megosztott adatokat titkosítjuk. A megosztást a privát válasz alatt visszavonhatod.', []],
     terms: ['Felhasználási feltételek', 'A NEXA jelenleg ingyenes. A szervertulajdonos felel a jogosultságok, moderáció és helyi szabályzat jogszerű beállításáért. Visszaélés, veszélyes API-terhelés, vagy biztonsági kockázat esetén a hozzáférés felfüggeszthető.', []]
   };
   const [title, description, sections] = pages[kind] || pages.commands;
@@ -2612,7 +2612,7 @@ async function ownerDashboard(client, session, saved = false, options = {}) {
   const settings = getOwnerSettings();
   const primaryOwner = isBotOwner(session.user.id);
   const ownerViewKeys = primaryOwner
-    ? ['overview', 'servers', 'system', 'access', 'audit', 'operations', 'activity', 'announcements']
+    ? ['overview', 'servers', 'system', 'access', 'questions', 'audit', 'operations', 'activity', 'announcements']
     : ['overview', 'servers', 'activity'];
   const ownerView = ownerViewKeys.includes(String(options.view || '')) ? String(options.view) : 'overview';
   const pinnedGuilds = new Set((isBotOwner(session.user.id) ? settings.pinnedGuilds : settings.ownerPinnedGuilds?.[session.user.id]) || []);
@@ -2623,6 +2623,10 @@ async function ownerDashboard(client, session, saved = false, options = {}) {
     const user = client.users.cache.get(id) || await client.users.fetch(id).catch(() => null);
     return { id, username: user?.username, label: user?.globalName || user?.username || user?.tag || 'Ismeretlen felhasználó' };
   }));
+  if (primaryOwner && ownerView === 'questions') {
+    const panel=await require('./ai-questions-web').panel(session,guilds,options.questions||{},escapeHtml);
+    return ownerWorkspace(session,saved,ownerView,panel);
+  }
   if (primaryOwner && ownerView === 'access') {
     const [delegates, aiUsers] = await Promise.all([
       resolveUsers(settings.ownerUsers), resolveUsers(settings.aiAllowedUsers)
@@ -3050,6 +3054,7 @@ ${isBotOwner(session.user.id) ? `<section id="architect" class="card section"><d
       ['▤', 'Szerverhálózat', '/owner?view=servers'],
       ...(primaryOwner ? [
         ['◇', 'Owner-hozzáférések', '/owner?view=access'],
+        ['✦', 'AI-kérdések', '/owner?view=questions'],
         ['◈', 'Rendszerfelügyelet', '/owner?view=system'],
         ['◇', 'Kezdőlapi szerverhirdetések', '/owner/home-servers'],
       ] : [['⊞', 'Normál vezérlőpult', '/dashboard']])
@@ -3165,13 +3170,14 @@ function ownerWorkspace(session, saved, view, panel) {
     servers: ['Szerverhálózat', 'Keresés, állapot és szerverenkénti eszközök.'],
     system: ['Rendszerfelügyelet', 'Élő állapot és környezeti készenlét.'],
     access: ['Hozzáférések', 'Tulajdonosok, delegált kezelők és szerverenkénti hozzáférések.'],
+    questions: ['AI-kérdések', 'Ki, hol és mit kérdezett a NEXA AI-tól?'],
     audit: ['Eseményközpont', 'Legutóbbi hibák és tulajdonosi műveletek.'],
     operations: ['Globális műveletek', 'Karbantartás és biztonsági kapcsolók.'],
     announcements: ['Globális közlemények', 'Közlemények létrehozása és küldése a NEXA szerverhálózatán.']
   };
   const navItems = isBotOwner(session.user.id) ? [
     ['overview', 'Áttekintés'], ['servers', 'Szerverek'], ['system', 'Rendszer'],
-    ['access', 'Hozzáférések'], ['audit', 'Események'],
+    ['access', 'Hozzáférések'], ['questions', 'AI-kérdések'], ['audit', 'Események'],
     ['operations', 'Műveletek'], ['announcements', 'Globális közlemények'], ['activity', 'NEXA-aktivitás']
   ] : [
     ['overview', 'Áttekintés'], ['servers', 'Szervereim'], ['activity', 'NEXA-aktivitás']
@@ -5119,7 +5125,7 @@ async function handleRequest(client, request, response, healthProvider = null, o
     const state = randomToken(24);
     for(const[key,value]of oauthStates)if((typeof value==='object'?value.expiresAt:value)<Date.now())oauthStates.delete(key);
     const returnTo=url.searchParams.get('returnTo')||'';
-    const safeReturnTo = returnTo===power.PATH ? power.PATH : hamburgReturnTo(returnTo) || (returnTo==='/idokapszula' || require('./arena-web').path.test(returnTo) || membership.membershipPath.test(returnTo) || /^(?:\/owner\/themes|\/owner\?view=access|\/(?:owner\/)?support(?:\/\d{1,19})?|\/dashboard\/guild\/\d{16,22}\/(?:control|music|level|next\/(?:analytics|journey))|\/helpdesk(?:\/\d{16,22}(?:\/\d{1,19})?)?|\/case\/\d{16,22}\/\d{1,19}|\/network\/events\/[a-f0-9]{16})$/.test(returnTo) ? returnTo : null);
+    const safeReturnTo = returnTo===power.PATH ? power.PATH : hamburgReturnTo(returnTo) || (returnTo==='/idokapszula' || require('./arena-web').path.test(returnTo) || membership.membershipPath.test(returnTo) || /^(?:\/owner\/themes|\/owner\?view=(?:access|questions)|\/(?:owner\/)?support(?:\/\d{1,19})?|\/dashboard\/guild\/\d{16,22}\/(?:control|music|level|next\/(?:analytics|journey))|\/helpdesk(?:\/\d{16,22}(?:\/\d{1,19})?)?|\/case\/\d{16,22}\/\d{1,19}|\/network\/events\/[a-f0-9]{16})$/.test(returnTo) ? returnTo : null);
     oauthStates.set(state, {expiresAt:Date.now() + 10 * 60 * 1000,returnTo:safeReturnTo});
     const authorize = new URL('https://discord.com/oauth2/authorize');
     authorize.search = new URLSearchParams({
@@ -5165,8 +5171,8 @@ async function handleRequest(client, request, response, healthProvider = null, o
       return sendJson(response, 401, { error: 'Sign in again / Jelentkezz be újra.' });
     }
     if (request.method === 'GET' && (url.pathname === '/owner/access' ||
-        (url.pathname === '/owner' && url.searchParams.get('view') === 'access'))) {
-      return redirect(response, '/login?returnTo=' + encodeURIComponent('/owner?view=access'));
+        (url.pathname === '/owner' && ['access','questions'].includes(url.searchParams.get('view'))))) {
+      return redirect(response, '/login?returnTo=' + encodeURIComponent(url.pathname==='/owner' && url.searchParams.get('view')==='questions' ? '/owner?view=questions' : '/owner?view=access'));
     }
     const destination = membership.membershipPath.test(url.pathname) || /^\/(?:owner\/)?support(?:\/\d{1,19})?$/.test(url.pathname)
       || /^\/dashboard\/guild\/\d{16,22}\/(?:control|music|level|next\/(?:analytics|journey))$/.test(url.pathname)
@@ -5372,9 +5378,9 @@ async function handleRequest(client, request, response, healthProvider = null, o
       }
     }
     if (request.method === 'GET' && (url.pathname === '/owner/access' ||
-        (url.pathname === '/owner' && url.searchParams.get('view') === 'access'))) {
+        (url.pathname === '/owner' && ['access','questions'].includes(url.searchParams.get('view'))))) {
       if (!isBotOwner(session.user.id)) {
-        return sendHtml(response, 403, errorPage('Fő tulajdonosi jogosultság szükséges', 'A teljes hozzáférési listát csak a fő tulajdonos láthatja.', session));
+        return sendHtml(response, 403, errorPage('Fő tulajdonosi jogosultság szükséges', 'Ezt az oldalt csak a fő tulajdonos láthatja.', session));
       }
       if (url.pathname === '/owner/access') return redirect(response, '/owner?view=access');
     }
@@ -5388,6 +5394,11 @@ async function handleRequest(client, request, response, healthProvider = null, o
         actor: url.searchParams.get('actor'),
         action: url.searchParams.get('action'),
         activityGuild: url.searchParams.get('guild'),
+        questions: {
+          guildId: url.searchParams.get('guild') || '',
+          userId: url.searchParams.get('asker') || '',
+          before: url.searchParams.get('before') || ''
+        },
         activityPage: url.searchParams.get('activity_page')
       }));
     }

@@ -1237,6 +1237,8 @@ async function handleInteraction(interaction) {
       const seconds = Math.max(1, Math.ceil(rate.retryAfterMs / 1000));
       return ephemeralError(interaction, `Túl sok művelet érkezett. Próbáld újra ${seconds} másodperc múlva.`);
     }
+    if (String(interaction.customId||'').startsWith('ai-question:revoke:') && interaction.isButton())
+      return await require('./ai-questions').withdraw(interaction);
     const owner = getOwnerSettings();
     if (!isOwnerUser(interaction.user.id) && owner.blacklistedUsers.includes(interaction.user.id)) {
       return ephemeralError(interaction, 'A NEXA Bot használata ennél a fióknál le van tiltva.');
