@@ -114,6 +114,7 @@ async function registerCommands(readyClient) {
         ...require('./voice-rooms').buildCommands(),
         gameVoice.buildCommand(),
         ...moderationCommands(),
+        require('./arena-discord').buildCommand(),
         require('./lfg').buildCommand(),
         ...communityCommands()
       ].map((item) => [item.name, item])).values()].map((item) => localizeCommandJson(item.toJSON()))
@@ -233,6 +234,7 @@ client.once(Events.ClientReady, async (readyClient) => {
   require('./music-player').restore(readyClient).catch(error => recordError(error, { command: 'music_restore' }));
   require('./music').ensureMusicPanel(readyClient).catch(error => recordError(error, { command: 'music_panel_restore' }));
   require('./game-voice').startCleanup(readyClient);
+  require('./arena-discord').start();
   require('./lfg').startCleanup(readyClient);
   require('./rp-server-provision').runConfiguredRpProvision(readyClient).catch(error => {
     console.error('NEXA RP telepítés sikertelen:', error.message);

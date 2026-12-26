@@ -47,6 +47,20 @@ A szerver tulajdonosa és a **Szerver kezelése** joggal rendelkezők a webes be
 
 A próba jelzi például, ha egy rang választópaneljét csak a rang megszerzése után lehet elolvasni. A mentett paneladatokat és a Discord aktuális jogosultságait használja. A csatornákból nem olvas üzeneteket, rangokat és engedélyeket sem módosít. A kezelő elől rejtett csatornák, privát NEXA-ticketek, egyéni felülírások és időkorlátok kimaradnak.
 
+## 🏆 NEXA Arena
+
+Versenyt szerverkezelési vagy eseménykezelési joggal készíthetsz elő. A **`/arena`** parancs a csatorna aktuális versenyét mutatja. Új versenyhez add meg a **nev** mezőt is.
+
+1. Egy szövegcsatornában írd be, hogy `/arena nev:Midnight Cup csapat:2v2 letszam:16`. Az előnézetet csak te látod. A **Nevezés megnyitása** gomb teszi közzé a panelt.
+2. A tagok a **Nevezek** gombbal kerülnek a listára. Legfeljebb 32 játékos és 8 tartalék jelentkezhet. A sorsolás előtt visszalépő játékos helyére a várólista első tagja kerül.
+3. A **Szervezés → Sorsolás és indítás** lezárja a nevezést. Legalább két teljes csapat kell. A választható létszám 1v1, 2v2, 3v3 vagy 5v5. A NEXA véletlenszerűen alakítja ki a csapatokat és a párosításokat. Szükség esetén erőnyerőket sorsol.
+4. A **Meccsem** alatt mindkét oldalról egy ember jelöli meg a győztest. Egyezéskor a győztes továbbjut. Vita vagy távolmaradás esetén a **Szervezés** menüben válaszd ki a meccset, majd a továbbjutót. Ez a döntés végleges.
+5. Az **Élő ágrajz** a weben 20 másodpercenként frissül. A **Meccsem** a saját párosításodhoz ugrik. Az első két helyezett és a kiesett elődöntősök megjelennek a Discord-panelen.
+
+Csatornánként egy verseny futhat. Ha eltűnt az üzenet, az `/arena` menüből frissíthető a panel. Új üzenet csak igazoltan törölt panel pótlására készül. A bejelentkezett nézőnek a Discord-csatorna és az üzenetelőzmények olvasására, valamint az Aréna használatára is jogosultnak kell lennie.
+
+[Üzemeltetési leírás és képernyőkép](docs/ARENA.md)
+
 ## NEXA Music Center
 
 ### Zene YouTube-linkkel, feltöltés nélkül

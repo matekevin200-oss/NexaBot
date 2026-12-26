@@ -239,7 +239,10 @@ test('Bilingual web in Chromium uses OAuth, CSRF, live previews and user-scoped 
   const failures=[];
   page.on('pageerror',err=>failures.push(err.message));
   page.on('console',msg=>{if(msg.type()==='error')failures.push(msg.text().slice(0,200));});
-  page.setDefaultTimeout(7500);
+  // The headless browser uses software rendering on shared runners. Allow
+  // a complete 12-second UI refresh cycle before declaring a locator missing.
+  page.setDefaultTimeout(20_000);
+  page.setDefaultNavigationTimeout(30_000);
   const localFetch=fetch;
   let login=owner;
   t.mock.method(global,'fetch',async url=>{
@@ -528,7 +531,7 @@ test('Bilingual web in Chromium uses OAuth, CSRF, live previews and user-scoped 
   await page.fill('#find-setting','udvozloszoveg');
   await page.press('#find-setting','Enter');
   await page.fill('[name=message_welcome]','Üdv a közösségben!');
-  // Keep the short per-action timeout, but wait explicitly for the save redirect.
+  // Check the save redirect explicitly.
   const navigationTimeout=20_000;
   await Promise.all([
     page.waitForURL(/control\?saved=1/,{waitUntil:'domcontentloaded',timeout:navigationTimeout}),

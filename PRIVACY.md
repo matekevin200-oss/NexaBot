@@ -42,6 +42,8 @@ A működéshez szükséges adatok a Discord, a Render, a PostgreSQL-adatbázis 
 
 Az adatokat csak a funkciók működéséhez és biztonsági ellenőrzéshez szükséges ideig őrizzük meg. A szerver beállításai a bot eltávolításáig vagy törlési kérelemig maradhatnak meg. Egyes biztonsági és hibakeresési naplók korlátozott ideig megőrizhetők.
 
+A NEXA Arena a nevezéskor menti a megjelenített nevet és a Discord-felhasználó azonosítóját. A versenyhez tárolja a szerver, a csatorna és a panel azonosítóját, a nevezési sorrendet, a csapatokat és a meccsek eredményeit. Az ágrajz eléréséhez bejelentkezés és az adott csatornához való hozzáférés szükséges. A sorsolás előtt visszalépő játékos adatai lekerülnek a listáról. A bot a 30 napja változatlan versenyadatokat a következő napi takarításkor törli az adatbázisból. A Discordon közzétett panelt a szerver kezelői külön törölhetik.
+
 ## 5. Adatbiztonság
 
 A titkos kulcsok szerveroldali környezeti változókban vagy hitelesített titkosítással tárolódnak. Jogosultság-ellenőrzést, biztonságos munkameneteket, sebességkorlátozást és naplózást alkalmazunk.
