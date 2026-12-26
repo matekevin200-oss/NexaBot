@@ -504,6 +504,7 @@ test('Bilingual web in Chromium uses OAuth, CSRF, live previews and user-scoped 
   }
   await surface('/dashboard/guild/'+north+'/control?lang=hu','#find-setting','control');
   assert.equal(await page.getAttribute('.evolution-path a','href'),'/dashboard');
+  assert.match(await page.textContent('[data-module="ai"]'),/Bekapcsolva a szerver tagjai/);
   const count=await page.locator('form[data-smart-settings] [name]').count();
   await page.fill('#find-setting','tiltott szavak');
   await page.press('#find-setting','Enter');

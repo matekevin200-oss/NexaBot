@@ -1,4 +1,5 @@
 const { getGuildConfig, isBotOwner, moduleEnabled } = require('./config');
+const { SUPPORT_GUILD_ID }=require('./constants');
 
 const style = `<style>
 .nx-access{display:grid;gap:14px;min-width:0;overflow-wrap:anywhere}
@@ -41,7 +42,19 @@ function ownerAccessPanel({ session, settings, guilds, delegates, aiUsers, canSe
   const owners = [primary, ...delegates];
   const t=(hu,en)=>session.language==='en'?en:hu;
   const members=settings.aiGlobalAccess;
-  const active=guilds.filter(g=>moduleEnabled(g.id,'ai') && !settings.blacklistedGuilds.includes(g.id)).length;
+  const blocked=new Set(settings.blacklistedGuilds);
+  const paused=settings.remoteDisabledModules.includes('ai');
+  const enabled=g=>!blocked.has(g.id)&&moduleEnabled(g.id,'ai');
+  const active=guilds.filter(enabled).length;
+  const aiStatus=g=>{
+    const off=paused||blocked.has(g.id);
+    const label=off?t('Tiltva','Blocked'):enabled(g)?t('Aktív','Active'):t('Kikapcsolva','Off');
+    const control=g.id!==SUPPORT_GUILD_ID && !off?
+      `<a class="btn secondary" href="/dashboard/guild/${esc(g.id)}/control#modules">${t('Modulok','Modules')} ↗</a>`:
+      `<small>${t('Központilag kezelt','Managed centrally')}</small>`;
+    return `<div class="nx-row" data-ai-guild="${esc(g.id)}"><strong>${esc(g.name)}</strong>
+      <span class="nx-label${enabled(g)?' nx-primary':''}">${label}</span><div>${control}</div></div>`;
+  };
   const handle = (user) => user.username ? '@' + esc(user.username) : esc(user.id);
   const identity = (user) => `<strong>${esc(user.label)}</strong>
     ${user.username ? `<small>${handle(user)}</small>` : ''}
@@ -110,6 +123,10 @@ function ownerAccessPanel({ session, settings, guilds, delegates, aiUsers, canSe
       <p>${members?t('A szerverek tagjai ott használhatják a NEXA AI-t, ahol az AI modul aktív.','Members can use NEXA AI in servers with the AI module enabled.'):
         t('Csak az ownerek és az AI-engedélylistán lévő fiókok használhatják a NEXA AI-t.','Access is limited to owners and users on the AI allowlist.')}</p>
       <p>${t('Aktív AI-modullal rendelkező szerverek','Servers with the AI module enabled')}　<strong>${active} / ${guilds.length}</strong></p>
+      ${!active&&members?`<p class="notice warn">${paused?t('Az AI modul globálisan szünetel.','AI is paused globally.'):
+          t('Jelenleg egyik szerveren sem aktív az AI. A Modulok között kapcsold be a „Nexa AI és memória” funkciót, majd mentsd a beállítást.',
+          'AI is not active on any server. Enable NEXA AI and memory under Modules and save the change.')}</p>`:''}
+      <details><summary>${t('AI szerverenként','AI by server')}</summary>${guilds.map(aiStatus).join('')}</details>
       <form method="post" action="/owner/ai-access/global">${csrf}
         <input type="hidden" name="access" value="${members?'list':'members'}">
         <button class="btn ${members?'secondary':'primary'}" type="submit">${members?t('Váltás engedélylistára','Switch to allowlist'):t('Engedélyezés minden tagnak','Allow all members')}</button>
