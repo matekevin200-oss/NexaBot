@@ -46,6 +46,7 @@ const TRANSLATIONS = Object.freeze({
   'nexa.tanit.valasz': ['answer', 'Public answer without personal data, mentions or links.'],
   'nexa.tanit.jovahagyom': ['approve', 'I approve sharing this answer across tickets on this server.'],
   'nexa.kerdes': ['ask', 'Ask NEXA AI a question.'],
+  'nexa.kerdes.megosztas': ['share', 'Share this question and my name with NEXA’s primary owner for 7 days. Off by default.'],
   'nexa.kerdes.szoveg': ['text', 'What would you like to ask?'],
   'nexa.dokumentum': ['document', 'Create an official or community document.'],
   'nexa.dokumentum.tipus': ['type', 'What kind of document should be created?'],
@@ -216,7 +217,7 @@ const CHOICE_TRANSLATIONS = Object.freeze({
   },
   'nexa.emlekezz.tipus': { personal: 'Personal memory', server: 'Server knowledge (Staff)' },
   'nexa.memoria.tipus': { personal: 'My personal memories', server: 'Server knowledge (Staff)' },
-  'nexa.felejts.tipus': { personal: 'All personal memories', server: 'All server knowledge (Admin)' },
+  'nexa.felejts.tipus': { shares: 'All my AI questions shared in this server', personal: 'All personal memories', server: 'All server knowledge (Admin)' },
   'rangpanel.tipus': { select: 'Select menu', button: 'Buttons', reaction: 'Emoji reactions' }
 });
 

@@ -42,7 +42,7 @@ async function panel(session,guilds,filters,esc) {
   const cards=result?.items.map(item=>{
     const at=new Date(item.at);
     const display=item.name || item.username;
-    const link=`https://discord.com/channels/${item.guildId}/${item.channelId}/${item.id}`;
+    const link=item.shared?null:`https://discord.com/channels/${item.guildId}/${item.channelId}/${item.id}`;
     return `<article>
       <div class="nq-line">
         <div class="nq-name"><b aria-hidden="true">${esc([...display][0]?.toUpperCase()||'?')}</b>
@@ -53,10 +53,10 @@ async function panel(session,guilds,filters,esc) {
       </div>
       <p class="nq-text" dir="auto">${esc(item.text)}</p>
       <div class="nq-line">
-        <span class="nq-source"><bdi>${esc(item.guild)}</bdi>　/　#<bdi>${esc(item.channel)}</bdi></span>
+        <span class="nq-source"><bdi>${esc(item.guild)}</bdi>　/　${item.shared?t('Önként megosztva · /nexa kerdes','Shared by author · /nexa ask'):`#<bdi>${esc(item.channel)}</bdi>`}</span>
         <div class="nq-links">
           ${userId===item.userId?'':`<a href="${href(item.userId)}">${t('Csak tőle','Only this user')}</a>`}
-          <a href="${esc(link)}" target="_blank" rel="noopener noreferrer">${t('Eredeti üzenet','View on Discord')} ↗</a>
+          ${link?`<a href="${esc(link)}" target="_blank" rel="noopener noreferrer">${t('Eredeti üzenet','View on Discord')} ↗</a>`:''}
         </div>
       </div>
     </article>`;
@@ -82,8 +82,8 @@ async function panel(session,guilds,filters,esc) {
         </label>
         <button type="submit" class="btn primary">${t('Szűrés','Filter')}</button>
       </form>
-      <p class="nq-info">${t('Csak a számodra is olvasható nyilvános csatornákban megválaszolt kérdések látszanak. A törölt és szerkesztett üzenetek, privát beszélgetések és ticketek kimaradnak.',
-        'Only questions answered in public channels you can read are shown. Deleted or edited posts, private conversations and tickets are excluded.')}</p>
+      <p class="nq-info">${t('Itt a számodra is olvasható nyilvános kérdések és a szerzőjük által külön megosztott /nexa kerdes kérdések jelennek meg. A törölt és szerkesztett üzenetek, a DM-ek és a ticketek kimaradnak.',
+        'This list shows answered public questions you can read and individual /nexa ask questions shared by their authors. Deleted or edited posts, DMs and tickets are excluded.')}</p>
     </section>
     ${cards||`<p class="nq-empty" role="status">${empty}</p>`}
     <div class="nq-line">

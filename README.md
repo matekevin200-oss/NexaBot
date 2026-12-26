@@ -57,6 +57,8 @@ A tagok szerveren belül kérdezhetnek. A **Privát AI** gomb a külön engedél
 
 Az **Owner Center → AI-kérdések** oldalon a bot fő tulajdonosa az utolsó hét nap nyilvános AI-kérdéseit látja, szerver és kérdező szerint szűrve. A lista a bevezetéstől indul. A bot csak sikeres válasz után tárol hivatkozást a nyilvános AI-csatornában vagy a NEXA említésével feltett kérdésre. A nevet és a szöveget az oldal a Discordról kéri le, a fő tulajdonos aktuális tagságát és olvasási jogát is ellenőrzi. Az eredeti üzenet a kártyáról megnyitható. A DM-ek, ticketek, privát válaszok és a személyes memória kimaradnak.
 
+A `/nexa kerdes` parancsnál a `megosztas` alapból ki van kapcsolva. Ha a kérdező bekapcsolja, az adott kérdés és a neve hét napra megjelenik a fő tulajdonosnak. A válasz privát marad. A kérdező a válasznál lévő gombbal vagy a `/nexa felejts` megosztott kérdésekre vonatkozó lehetőségével visszavonhatja a megosztást. A név és a szöveg titkosításához a bot külön kulcsot származtat a legalább 32 bájtos `DISCORD_CLIENT_SECRET` értékből. Kulcscsere után a korábbi megosztások nem olvashatók.
+
 ## ✦ Szilveszter és személyes időkapszula
 
 A Discord-számlálón a **Visszaszámlálás nagyban** gomb nyitja meg a webes oldalt. A weben a **10 mp-es próba** bármikor leállítható a kilépés gombbal vagy az Esc billentyűvel. A próba csak a saját böngészőlapodra hat. Az utolsó percben a szilveszteri oldalon a látható számláló kitölti az ablakot. A főoldali számláló a helyén marad. Az utolsó tíz másodpercben a számok aranyszínűre váltanak. A színvilág és az aláírás a képeslapnál állítható. A megosztott link személyes adatot nem tartalmaz.

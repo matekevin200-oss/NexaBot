@@ -236,6 +236,8 @@ test('Bilingual web in Chromium uses OAuth, CSRF, live previews and user-scoped 
   const browser=await chromium.launch({executablePath:await binary.executablePath(),args:binary.args,headless:true});
   t.after(()=>browser.close());
   const page=await browser.newPage({viewport:{width:1280,height:880}});
+  // The browser and the API test client have independent request budgets, even on fast CI runners.
+  await page.setExtraHTTPHeaders({'x-forwarded-for':'192.0.2.90'});
   const failures=[];
   page.on('pageerror',err=>failures.push(err.message));
   page.on('console',msg=>{if(msg.type()==='error')failures.push(msg.text().slice(0,200));});
@@ -483,7 +485,14 @@ test('Bilingual web in Chromium uses OAuth, CSRF, live previews and user-scoped 
   await page.waitForSelector('#workspace-navigation.open');
   await page.keyboard.press('Escape');
   assert.ok(await page.evaluate(()=>document.activeElement.matches('[data-open-tools]')));
+  const questions=t.mock.method(require('../src/ai-questions'),'readPage',async()=>({items:[{
+    at:new Date(),id:'222222222222222222',guildId:north,guild:guilds[0].name,shared:true,userId:admin,
+    username:'tester',name:'Teszt Elek',text:'Hogyan tudok csatlakozni a hétvégi eseményhez?'
+  }],next:null}));
   await surface('/owner?view=questions&lang=hu','.nx-questions','questions');
+  assert.match(await page.textContent('.nx-questions article'),/Önként megosztva/);
+  assert.equal(await page.locator('.nx-questions a[href^="https://discord.com"]').count(),0);
+  questions.mock.restore();
   assert.equal(await page.getAttribute('.n6-tabs [aria-current]','href'),'/owner?view=questions');
   await surface('/owner?view=access&lang=hu','.nx-access','access');
   assert.equal(new URL(await page.getAttribute('.header-end [lang=en]','href'),base).searchParams.get('return'),'/owner?view=access');
