@@ -3,6 +3,31 @@ const fs=require('node:fs');
 const {resolve}=require('node:path');
 let styles;
 const css=()=>styles??=fs.readFileSync(resolve('assets/nexa-midnight.css'),'utf8');
+function finale(t,end){
+  return `<div class="mn-face" data-face hidden>
+    <div class="mn-sign"><span>✦ NEXA</span><strong data-sample hidden>${t('Próba','Preview')}</strong></div>
+    <div class="mn-dial" data-dial role="timer" aria-live="off">
+      <svg viewBox="0 0 400 400" aria-hidden="true">
+        <circle cx="200" cy="200" r="189" pathLength="60" stroke-dasharray=".07 .93" stroke-width="6" opacity=".58"/>
+        <circle cx="200" cy="200" r="187" pathLength="12" stroke-dasharray=".026 .974" stroke-width="10"/>
+        <circle cx="200" cy="200" r="174" stroke-width="2" opacity=".2"/>
+        <circle data-sweep cx="200" cy="200" r="174" stroke-width="3" pathLength="60" transform="rotate(-90 200 200)" stroke-linecap="round"/>
+        <g data-hand><circle cx="200" cy="26" r="9" fill="currentColor" opacity=".25"/><circle cx="200" cy="26" r="4" fill="white"/></g>
+      </svg>
+      <span class="mn-until">${t('Éjfélig','Until midnight')}</span>
+      <b data-second></b>
+      <span class="mn-unit">${t('másodperc','seconds')}</span>
+    </div>
+    <div class="mn-toast" data-toast hidden>
+      <span>✦　N E X A　✦</span>
+      <b>2027</b>
+      <strong>${end}</strong>
+      <span data-signature></span>
+    </div>
+    <div class="mn-city">BUDAPEST　·　2027</div>
+    <button type="button" class="mn-expand" data-expand>⛶　${t('Nagy nézet','Expand')}</button>
+  </div>`;
+}
 function banner(language,now,target,full=false,external=false) {
   const hu=language==='hu',t=(a,b)=>hu?a:b, done=now>=target;
   const labels=t(['nap','óra','perc','másodperc'],['days','hours','minutes','seconds']);
@@ -25,19 +50,25 @@ function banner(language,now,target,full=false,external=false) {
           <p class="mn-date">${t('2027. január 1. · budapesti idő szerint','1 January 2027 · Budapest time')}</p>
           <div class="mn-buttons">${full?
             `<button type="button" class="mn-primary" data-full>⛶　${t('Teljes képernyő','Full screen')}</button>
+            <button type="button" data-preview hidden>▶　${t('10 mp-es próba','10s preview')}</button>
             <button type="button" data-share>${t('Link másolása','Copy link')}</button><a href="#card" class="mn-action">${t('Képeslap','Greeting card')} ↓</a>`:
             `<a class="mn-action mn-primary" href="${href}">${t('Szilveszteri oldal','New Year’s Eve')} ↗</a><a class="mn-action" href="/idokapszula">${t('Levél a jövőbe','Write to your future self')}</a>`}
           </div>
           <output data-share-status aria-live="polite"></output>
         </div>
+        ${finale(t,end)}
         <button type="button" class="mn-exit" data-exit hidden>✕　${t('Kilépés','Exit')}</button>
       </div>
+      <dialog class="mn-screen" data-screen aria-label="${title}"></dialog>
     </section>
-    ${external?'':'<script defer src="/assets/nexa-midnight.js?v=1"></script>'}`;
+    ${external?'':'<script defer src="/assets/nexa-midnight.js?v=2"></script>'}`;
 }
 function celebration(language,now,target) {
   const t=(hu,en)=>language==='hu'?hu:en;
-  return banner(language,now,target,true)+`<section class="mn-studio" id="card">
+  return banner(language,now,target,true)+`<p class="mn-hint">${t(
+    'Az utolsó percben a számláló kitölti az ablakot. A képeslap aláírása és színei az éjféli köszöntésen is megjelennek.',
+    'The last minute fills your window. Your card’s signature and colours also appear in the midnight greeting.')}</p>
+  <section class="mn-studio" id="card">
     <div><div class="mn-kicker">✦　NEXA　 /　 STUDIO</div>
     <h2>${t('Saját újévi képeslap','Your New Year card')}</h2>
     <p>${t('Köszöntsd a szerveredet saját üzenettel. A kép a böngésződben készül, a szöveget nem mentjük.',

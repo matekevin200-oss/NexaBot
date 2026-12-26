@@ -112,6 +112,18 @@ test('Gemini handles real DM messages with per-server context and gated channel 
   await send('Engedély nélküli kérés.',{id:OUTSIDER});
   assert.match(await send('AIza'+'X'.repeat(35)),/API-kulcs nélkül/);
   assert.equal(calls.length,callCount);
+  // The new global grant is scoped to the enabled guild, even for the same member.
+  second.members.cache.set(OUTSIDER,{id:OUTSIDER});
+  first.members.cache.set(OUTSIDER,{id:OUTSIDER});
+  assert.match(await send('Miért változhat az időjárás?',{id:OUTSIDER,guild:second}),/Itt a válasz/);
+  const afterMember=calls.length;
+  assert.equal(afterMember,callCount+1);
+  await send('<@'+BOT+'> Hogyan készül a kenyér?',{id:OUTSIDER,guild:first,mention:true});
+  await send('Mit jelent a szivárvány?',{id:OUTSIDER});
+  await config.setOwnerSettings({aiGlobalAccess:false});
+  await send('Hogyan épül fel egy felhő?',{id:OUTSIDER,guild:second});
+  assert.equal(calls.length,afterMember);
+  await config.setOwnerSettings({});
 });
 
 test('Only standalone acknowledgements are silent, while follow-up answers and questions pass through',()=>{

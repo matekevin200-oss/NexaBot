@@ -23,7 +23,7 @@ async function page(guild, session, { form, button, values }) {
   const { rows, latest } = await genesis.list(guild, actor);
   const tracking = await tracker.list(guild.id,actor,rows.map(row=>row.id));
   const canPlan = genesis.enabled(guild.id) && config.moduleEnabled(guild.id, 'ai') &&
-    config.isAiAllowedUser(actor) && Boolean(process.env.OPENAI_API_KEY);
+    config.isAiAllowedUser(actor,guild.id) && Boolean(process.env.OPENAI_API_KEY);
 
   const proposal = canPlan ? form(session, 'genesis-propose') + `
     <label>${t('Server goal', 'Szervercél')}

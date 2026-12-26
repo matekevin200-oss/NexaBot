@@ -103,3 +103,95 @@ test('New Year countdown, local card export and private capsule work on desktop 
   assert.equal(letters.length,0);
   assert.deepEqual(errors,[]);
 });
+
+test('The last minute fills the window, the rehearsal is local and returning to the live clock never skips midnight',async t=>{
+  const {default:binary}=await import('@sparticuz/chromium');
+  const browser=await require('playwright-core').chromium.launch({executablePath:await binary.executablePath(),args:binary.args,headless:true});
+  t.after(()=>browser.close());
+  const page=await browser.newPage({viewport:{width:1360,height:840},reducedMotion:'reduce'});
+  const errors=[];
+  page.on('pageerror',err=>errors.push(err.message));
+  const script=await readFile('assets/nexa-midnight.js','utf8');
+  const midnight=require('../src/midnight');
+  const start=new Date('2026-12-31T22:30:00Z');
+  await page.clock.install({time:new Date(+start-5000)});
+  await page.clock.pauseAt(start);
+  await page.route('https://nexa.test/**',async route=>{
+    const url=new URL(route.request().url());
+    if(url.pathname==='/assets/nexa-midnight.js')return route.fulfill({contentType:'application/javascript',body:script});
+    const left=Number(url.searchParams.get('ms'));
+    const html=url.pathname==='/home'?year.webBanner('hu',year.TARGET_MS-left):
+      midnight.celebration('hu',year.TARGET_MS-left,year.TARGET_MS);
+    await route.fulfill({contentType:'text/html',body:'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><body>'+html});
+  });
+  const click=selector=>page.evaluate(sel=>document.querySelector(sel).click(),selector);
+  const number=()=>page.textContent('[data-second]');
+  const check=async (label,width,height)=>{
+    await page.setViewportSize({width,height});
+    await page.clock.runFor(30);
+    const frame=await page.locator('[data-stage]').boundingBox();
+    assert.equal(frame.width,width,label);
+    assert.equal(frame.height,height,label);
+    const rect=await page.locator('[data-dial]').boundingBox();
+    if(rect){
+      assert.ok(Math.abs(rect.x+rect.width/2-width/2)<2);
+      assert.ok(rect.x>=0&&rect.y>=0&&rect.y+rect.height<=height);
+    }
+    if(process.env.NEXA_TEST_ARTIFACTS)await page.screenshot({path:'../final-'+label+'.png',animations:'disabled'});
+  };
+  await page.goto('https://nexa.test/?ms=120000');
+  await page.evaluate(()=>{
+    document.querySelector('[data-sign]').value='NEXA Community';
+    document.querySelector('[value=aurora]').checked=true;
+  });
+  await click('[data-preview]');
+  assert.equal(await number(),'10');
+  assert.equal(await page.isVisible('[data-sample]'),true);
+  await page.clock.fastForward(3100);
+  assert.equal(await number(),'7');
+  await check('seven',1360,840);
+  await check('phone',320,670);
+  await check('wide',844,390);
+  await page.clock.fastForward(7000);
+  assert.equal(await page.textContent('[data-signature]'),'NEXA Community');
+  assert.equal(await page.isVisible('[data-toast]'),true);
+  await check('party',1360,840);
+  await check('party-mobile',390,770);
+  await page.clock.fastForward(8100);
+  assert.equal(await page.isVisible('[data-screen]'),false);
+  assert.equal(await page.isVisible('.mn-clock'),true);
+  await click('[data-preview]');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.isVisible('[data-screen]'),false);
+  await page.goto('https://nexa.test/?ms=62000');
+  assert.equal(await page.isVisible('[data-screen]'),false);
+  await click('[data-preview]');
+  await page.clock.fastForward(2300);
+  assert.equal(await page.isVisible('[data-screen]'),true);
+  assert.equal(await page.isVisible('[data-sample]'),false);
+  assert.equal(await number(),'60');
+  await page.clock.fastForward(18200);
+  await check('forty',1360,840);
+  assert.equal(await number(),'42');
+  await page.clock.fastForward(31800);
+  assert.equal(await number(),'10');
+  await check('ten',320,680);
+  await page.clock.fastForward(9100);
+  assert.equal(await number(),'1');
+  assert.equal(await page.evaluate(()=>document.getAnimations().length),0);
+  await page.clock.fastForward(1000);
+  assert.equal(await page.isVisible('[data-dial]'),false);
+  assert.equal(await page.isVisible('[data-toast]'),true);
+  await page.clock.fastForward(16000);
+  assert.equal(await page.isVisible('[data-screen]'),false);
+  assert.equal(await page.textContent('[data-title-text]'),'Boldog új évet!');
+  await page.goto('https://nexa.test/?ms=40000');
+  await click('[data-exit]');
+  await page.clock.fastForward(2000);
+  assert.equal(await page.isVisible('[data-screen]'),false);
+  assert.equal(await page.isVisible('[data-dial]'),true);
+  await page.goto('https://nexa.test/home?ms=9000');
+  assert.equal(await page.isVisible('[data-screen]'),false);
+  assert.equal(await page.isVisible('[data-dial]'),true);
+  assert.deepEqual(errors,[]);
+});

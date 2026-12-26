@@ -12,6 +12,7 @@ const premiumCache = new Map();
 const subscriptionCache = new Map();
 let ownerSettings = {
   aiAllowedUsers: [],
+  aiGlobalAccess: true,
   ownerUsers: [],
   ownerGuildAccess: {},
   ownerSelfVisibility: {},
@@ -245,6 +246,8 @@ function sanitizeOwnerSettings(input = {}) {
   const hiddenGuilds=Number(input.guildPrivacyVersion)===2?ids(input.hiddenGuilds,5000):[];
   return {
     aiAllowedUsers: ids(input.aiAllowedUsers),
+    // Existing installations start in member mode. An explicit opt-out survives restarts.
+    aiGlobalAccess: !Object.hasOwn(input,'aiGlobalAccess') || input.aiGlobalAccess===true,
     ownerAclEnabled,
     ownerUsers,
     ownerGuildAccess,
@@ -274,9 +277,15 @@ function isOwnerUser(userId) {
   return isBotOwner(id)||ownerSettings.ownerUsers.includes(id);
 }
 
-function isAiAllowedUser(userId) {
+function isAiAllowedUser(userId, guildId = null) {
   const id = String(userId || '');
-  return isOwnerUser(id) || ownerSettings.aiAllowedUsers.includes(id);
+  const guild = String(guildId || '');
+  if (!id || ownerSettings.remoteDisabledModules.includes('ai')) return false;
+  if (!isBotOwner(id) && (ownerSettings.blacklistedUsers.includes(id) ||
+      ownerSettings.blacklistedGuilds.includes(guild) || (ownerSettings.maintenance && !isOwnerUser(id)))) return false;
+  // A server membership never grants platform-wide DM or management access.
+  if (isOwnerUser(id) || ownerSettings.aiAllowedUsers.includes(id)) return true;
+  return Boolean(ownerSettings.aiGlobalAccess && sanitizeId(id) && sanitizeId(guild) && moduleEnabled(guild,'ai'));
 }
 
 function defaultConfig(guildId) {

@@ -238,3 +238,55 @@ test('an expired review or a failed Discord request never reports a successful d
   const html = await (await get(list + '?left=1', owner)).text();
   assert.ok(!html.includes('NEXA left the server.') && html.includes(page));
 });
+
+test('Global AI defaults to enabled in AI servers only and only the primary owner can switch back to the stored list',async t=>{
+  const config=require('../src/config');
+  const {client,guilds}=fixture();
+  const here=guilds[0].id,there=guilds[1].id;
+  await setGuildConfig(here,{modules:{ai:true}});
+  await setGuildConfig(there,{modules:{ai:false}});
+  const seed={ownerAclEnabled:true,ownerUsers:[delegate],aiAllowedUsers:[ai],blacklistedUsers:[limited]};
+  await setOwnerSettings(seed);
+  t.after(()=>setOwnerSettings({}));
+  const can=(user,guild)=>config.isAiAllowedUser(user,guild);
+  assert.equal(getOwnerSettings().aiGlobalAccess,true);
+  assert.equal(can(outsider,here),true);
+  assert.equal(can(outsider,there),false);
+  assert.equal(can(outsider),false);
+  assert.equal(can(limited,here),false);
+  assert.equal(can('',here),false);
+  assert.equal(config.isOwnerUser(outsider),false);
+  const path='/owner?view=access';
+  const {get,login,request,base}=await dashboardSession(t,client,path);
+  const owner=await login(primary),other=await login(delegate);
+  const view=async cookie=>(await get(path,cookie)).text();
+  const html=await view(owner);
+  assert.match(html,/data-ai-access="members"/);
+  const change=(cookie,csrf,access)=>request(base+'/owner/ai-access/global',{
+    method:'POST',redirect:'manual',headers:{cookie},body:new URLSearchParams({csrf,access})
+  });
+  const csrf=html.match(/action="\/owner\/ai-access\/global"><input type="hidden" name="csrf" value="([^"]+)"/)[1];
+  assert.equal((await change(other,csrf,'list')).status,403);
+  assert.equal((await change(owner,'bad','list')).status,403);
+  assert.equal((await change(owner,csrf,'anything')).status,400);
+  assert.equal(can(outsider,here),true);
+  const changed=await change(owner,csrf,'list');
+  assert.equal(changed.status,303);
+  assert.equal(changed.headers.get('location'),path+'&saved=1#global-ai');
+  assert.match(await view(owner),/data-ai-access="list"/);
+  await setOwnerSettings(JSON.parse(JSON.stringify(getOwnerSettings())));
+  assert.equal(can(outsider,here),false);
+  assert.equal(can(ai,here),true);
+  assert.equal(can(delegate,here),true);
+  assert.equal((await change(owner,csrf,'members')).status,303);
+  assert.equal(can(outsider,here),true);
+  assert.deepEqual(getOwnerSettings().aiAllowedUsers,[ai]);
+  assert.equal(config.moduleEnabled(there,'ai'),false);
+  await setOwnerSettings({...seed,blacklistedGuilds:[here]});
+  assert.equal(can(outsider,here),false);
+  await setOwnerSettings({...seed,remoteDisabledModules:['ai']});
+  assert.equal(can(outsider,here),false);
+  assert.equal(can(ai,here),false);
+  await setOwnerSettings({...seed,aiGlobalAccess:'false'});
+  assert.equal(can(outsider,here),false);
+});
