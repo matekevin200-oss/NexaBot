@@ -89,6 +89,7 @@ client.rest.request = (options) => {
 };
 
 async function registerCommands(readyClient) {
+  const launchSignature=require('./launch-discord').signature();
   const rest = new REST({ version: '10' }).setToken(process.env.DISCORD_TOKEN);
   await rest.put(
     Routes.applicationCommands(process.env.CLIENT_ID),
@@ -115,7 +116,7 @@ async function registerCommands(readyClient) {
         ...require('./voice-rooms').buildCommands(),
         gameVoice.buildCommand(),
         ...moderationCommands(),
-        ...(require('./orbit-service').enabled()?[require('./orbit-discord').buildCommand()]:[]),
+        ...require('./launch-discord').definitions(),
         require('./arena-discord').buildCommand(),
         require('./lfg').buildCommand(),
         ...communityCommands()
@@ -123,6 +124,7 @@ async function registerCommands(readyClient) {
     }
   );
 
+  require('./launch-discord').registered(launchSignature);
   const lfgPayload = localizeCommandJson(require('./lfg').buildCommand().toJSON());
   for (const guild of readyClient.guilds.cache.values()) {
     try {
@@ -248,6 +250,7 @@ client.once(Events.ClientReady, async (readyClient) => {
   require('./music').ensureMusicPanel(readyClient).catch(error => recordError(error, { command: 'music_panel_restore' }));
   require('./game-voice').startCleanup(readyClient);
   require('./arena-discord').start();
+  await require('./launch-registry').start(readyClient);
   require('./orbit-service').start();
   require('./ai-questions').start();
   require('./lfg').startCleanup(readyClient);
@@ -270,6 +273,7 @@ client.once(Events.ClientReady, async (readyClient) => {
   try {
     await registerCommands(readyClient);
     readyClient.nexaCommandsReady=true;
+    await require('./launch-discord').sync(readyClient).catch(()=>null);
     const supportGuild = readyClient.guilds.cache.get(SUPPORT_GUILD_ID);
     if (supportGuild) {
       const reconcile = (attempt=0) => {

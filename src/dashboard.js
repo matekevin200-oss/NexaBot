@@ -1075,6 +1075,7 @@ function layout(title, content, session = null, branding = null, language = null
       ${isBotOwner(user.id) ? nav('owner-access','/owner?view=access','◇','Access','Jogosultságok') + nav('owner-questions','/owner?view=questions','✦','AI questions','AI-kérdések') + nav('owner-audit','/owner?view=audit','▧','Audit log','Eseménynapló') : ''}
       <div class="side-label">${pageLanguage === 'en' ? 'Owner tools' : 'Owner eszközök'}</div>
       ${nav('owner-diagnostics','/owner/diagnostics','⬡','System diagnostics','Rendszerellenőrzés')}
+      ${isBotOwner(user.id)?nav('owner-launch','/owner/launch','✦','Release center','Kiadási központ'):''}
       ${nav('owner-releases','/owner/releases','›','Update Engine')}
       ${nav('owner-templates','/owner/templates','▧','Workflow review')}
       ${nav('owner-support','/owner/support','◉','Support Operations','Support műveletek')}
@@ -2453,6 +2454,12 @@ function publicInfoPage(kind, session, language = 'hu') {
     privacy: ['Adatvédelmi tájékoztató', 'A NEXA Discord-azonosítókat, beállításokat, moderációs eseteket és használati statisztikát tárol. Az Arena az utolsó változás után 30 napig őrzi a nevezési neveket és eredményeket. Az időkapszula a fiókodhoz kötött leveleket titkosítva tárolja. A nyitás után 30 nappal lejárnak, de a weben előbb is törölheted őket. A képeslap a böngésződben készül. A korábbi számlaadatokat a jogszabályban előírt ideig őrizzük. A titkos kulcsok szerveroldali környezeti változók vagy hitelesített titkosítással tárolt értékek. Az Owner Center nem jelenít meg privát AI-beszélgetéseket. A személyes memória külön beleegyezést igényel. A webes chat privát. A Gemini a kérdésedet, a kapcsolódó szerveradatokat és legfeljebb négy korábbi kérdés–válasz párt dolgozhat fel. A webes előzményeket az utolsó válasz után legfeljebb 15 percig tartjuk a memóriában. A Discord-előzményekbe és az Owner Centerbe nem kerülnek be. A bot fő tulajdonosa hét napig láthatja a számára is olvasható nyilvános csatornákban megválaszolt AI-kérdéseket és a kérdezőket. Ehhez azonosítókat és időpontot tárolunk. A név és a kérdés a Discordról érkezik. A törölt és szerkesztett üzenetek, valamint a ticketek kimaradnak. A /nexa kerdes parancsnál külön megoszthatod a nevedet és az adott kérdést a fő tulajdonossal hét napra. A megosztott adatokat titkosítjuk. A megosztást a privát válasz alatt visszavonhatod.', []],
     terms: ['Felhasználási feltételek', 'A NEXA jelenleg ingyenes. A szervertulajdonos felel a jogosultságok, moderáció és helyi szabályzat jogszerű beállításáért. Visszaélés, veszélyes API-terhelés, vagy biztonsági kockázat esetén a hozzáférés felfüggeszthető.', []]
   };
+  if (require('./launch-registry').community()) {
+    pages.commands[2].push([en?'Community':'Közösség','/kozosseg']);
+    pages.privacy[1]+=en?
+      ' Community activities store server and participant IDs, responses, game progress and submissions. Team and mentor rosters show names. Only aggregate survey results are displayed to others. Activity data expires after 90 days of inactivity.':
+      ' A közösségi programok a szerver és a tagok azonosítóját, válaszokat, játékállást és beküldéseket tárolnak. A csapatok és mentorpárok névvel jelennek meg. A hangulatmérésből mások csak összesítést látnak. A program adatai 90 nap tétlenség után törlődnek.';
+  }
   if (require('./orbit-service').enabled()) {
     pages.commands[2].push(['NEXA ORBIT','/orbit']);
     pages.privacy[1]+=en?
@@ -3059,6 +3066,7 @@ ${isBotOwner(session.user.id) ? `<section id="architect" class="card section"><d
       ['◫', 'Szerverenkénti aktivitás', '/owner?view=activity'],
       ['▤', 'Szerverhálózat', '/owner?view=servers'],
       ...(primaryOwner ? [
+        ['✦', 'Kiadási központ', '/owner/launch'],
         ['◇', 'Owner-hozzáférések', '/owner?view=access'],
         ['✦', 'AI-kérdések', '/owner?view=questions'],
         ['◈', 'Rendszerfelügyelet', '/owner?view=system'],
@@ -3086,6 +3094,7 @@ ${isBotOwner(session.user.id) ? `<section id="architect" class="card section"><d
         const label = (!en && auditLabels.get(item.action)) || String(item.action || '—').replaceAll('_', ' ');
         return `<tr><td>${escapeHtml(label)}</td><td><a href="/dashboard/guild/${escapeHtml(guild.id)}/control">${escapeHtml(guild.name)}</a></td><td>${time}</td></tr>`;
       }).join('');
+    const launchOverview = primaryOwner ? await require('./launch-owner').overview(session,guilds,errors) : '';
     overviewPanel = `<style>
 .owner-hub{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(0,1fr);gap:14px;color:#eef3ff}
 .owner-hub-metrics{grid-column:1/-1;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
@@ -3142,6 +3151,7 @@ html body.nexa-v153.page-owner-workspace .workspace-content .owner-hub .owner-hu
 @media(max-width:1050px){.owner-hub-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:760px){.owner-hub{grid-template-columns:minmax(0,1fr);gap:10px}.owner-hub-pane{padding:13px}.owner-hub-metric{padding:12px;min-height:99px}.owner-hub-metric h2{margin-right:22px;font-size:12px}.owner-hub-metric>.owner-hub-icon{width:24px;height:24px;font-size:13px;inset:8px 8px auto auto}}
 </style>
+    ${launchOverview}
     ${evolution.enabled()?evolution.ownerSummary({lang:session.language,primaryOwner,guilds,members,pinnedCount,total,usage:overviewUsage,chart,statusRows,serverRows,auditRows}):`    <div class="owner-hub">
       <section class="owner-hub-metrics" aria-label="Szerverhálózat számokban">${metricCards}</section>
       <section class="owner-hub-pane"><header><div><h2>NEXA-aktivitás</h2><p>Az elmúlt 7 naptári nap a látható szervereken</p></div><a href="/owner?view=activity">Részletek</a></header>${chart}</section>
@@ -3160,13 +3170,13 @@ html body.nexa-v153.page-owner-workspace .workspace-content .owner-hub .owner-hu
     operations: `${operationsPanel}${globalControls}`,
     announcements: `<section class="card section"><div class="section-kicker">NEXA • KÖZLEMÉNYKÖZPONT</div><h2>Új közlemény</h2><p class="muted">Küldés a kiválasztott szerverre vagy az összes beállított bejelentési csatornába.</p><form method="post" action="/owner/global"><input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}"><div class="field-grid"><div><label>Cél szerver ID (egyedi küldéshez)</label><input name="target_guild" inputmode="numeric" placeholder="Discord szerver ID"><label class="switch"><input type="checkbox" name="announcement_all" value="1"><span>Küldés minden szerverre</span></label></div><div><label>Közlemény címe</label><input name="announcement_title" maxlength="200" placeholder="NEXA Bot közlemény"><label>Kép URL (globális küldéshez, opcionális)</label><input type="url" name="announcement_image" placeholder="https://..."></div></div><div style="margin-top:16px"><label>Közlemény szövege</label><textarea name="announcement_text" rows="10" maxlength="3000" required placeholder="Írd ide a közleményt"></textarea></div><label class="switch"><input type="checkbox" name="announcement_confirm" value="1"><span>Megerősítem a globális küldést</span></label><div class="actions"><button class="btn green" name="operation" value="announcement" type="submit">Közlemény küldése</button></div></form></section>`
   };
-  return ownerWorkspace(session, saved, view, panels[view]);
+  return ownerWorkspace(session, saved, view, panels[view], {ready:client.isReady(),ping:runtime.ping,count:guilds.length});
 }
 
-function ownerWorkspace(session, saved, view, panel) {
+function ownerWorkspace(session, saved, view, panel, connection=null) {
   const primaryOwner = isBotOwner(session.user.id);
   if(evolution.enabled()){
-    const top=evolution.ownerHeading(session,view,primaryOwner,saved);
+    const top=evolution.ownerHeading(session,view,primaryOwner,saved,connection);
     return layout('Owner Center',`<div class="owner-center-page" data-owner-view="${view}">${top}<div class="owner-center-panel">${panel}</div></div>`,
       {...session,ownerPage:view}, null, null, 'owner-workspace');
   }
@@ -3715,7 +3725,7 @@ async function profilePage(client, session) {
     ? guilds.slice(0, 12).map(({ oauthGuild, botGuild }) => `<a class="language-card" href="/dashboard/guild/${escapeHtml(botGuild.id)}/control">${guildIcon(oauthGuild)}<div><b>${escapeHtml(oauthGuild.name)}</b><span>${Number(botGuild.memberCount || 0).toLocaleString(en ? 'en-GB' : 'hu-HU')} ${en ? 'members' : 'tag'}</span></div></a>`).join('')
     : `<div class="notice warn">${en ? 'No manageable NEXA server is connected to this account yet.' : 'Ehhez a fiókhoz még nem tartozik kezelhető NEXA-szerver.'}</div>`;
   const content = `<section class="card profile-hero">${avatar}<div class="profile-identity"><div class="section-kicker">NEXA IDENTITY CENTER</div><h1>${escapeHtml(user.global_name || user.username)}</h1><div class="muted">@${escapeHtml(user.username)}</div><code>${escapeHtml(user.id)}</code></div><span class="badge ${isOwnerUser(user.id) ? 'ultimate' : 'pro'}">${escapeHtml(access)}</span></section>
-  <div class="flex wrap">${require('./orbit-service').enabled()?'<a class="btn primary" href="/orbit">◎ ORBIT</a>':''}<a class="btn primary" href="/ai">✦ NEXA AI</a><a class="btn" href="/idokapszula">✧ ${en?'My time capsule':'Időkapszulám'}</a>${require('./new-year').webBannerVisible()?`<a class="btn secondary" href="/ujev">${en?'New Year 2027':'Szilveszter 2027'}</a>`:''}</div>
+  <div class="flex wrap">${require('./launch-registry').community()?'<a class="btn primary" href="/community">NEXA Community</a>':''}${require('./orbit-service').enabled()?'<a class="btn primary" href="/orbit">◎ ORBIT</a>':''}<a class="btn primary" href="/ai">✦ NEXA AI</a><a class="btn" href="/idokapszula">✧ ${en?'My time capsule':'Időkapszulám'}</a>${require('./new-year').webBannerVisible()?`<a class="btn secondary" href="/ujev">${en?'New Year 2027':'Szilveszter 2027'}</a>`:''}</div>
   <div class="stats"><div class="stat"><div class="stat-value">${guilds.length}</div><div class="stat-label">${en ? 'Managed servers' : 'Kezelt szerverek'}</div></div><div class="stat"><div class="stat-value">${isOwnerUser(user.id) ? 'OWNER' : 'ADMIN'}</div><div class="stat-label">${en ? 'Access tier' : 'Hozzáférés'}</div></div><div class="stat"><div class="stat-value">${en ? 'EN' : 'HU'}</div><div class="stat-label">${en ? 'Interface language' : 'Felület nyelve'}</div></div><div class="stat"><div class="stat-value">SECURE</div><div class="stat-label">Discord OAuth2</div></div></div>
   <div class="grid"><section class="card section"><div class="section-kicker">${en ? 'LANGUAGE' : 'NYELV'}</div><h2>${en ? 'Choose your dashboard language' : 'Válaszd ki a dashboard nyelvét'}</h2><p class="muted">${en ? 'Your choice is saved in a secure browser cookie and remains active after signing in again.' : 'A választást biztonságos böngészősüti menti, ezért az újabb belépés után is megmarad.'}</p><div class="language-grid"><a class="language-card${en ? ' active' : ''}" href="/language?lang=en&return=%2Fprofile"><strong>🇬🇧</strong><div><b>English</b><span>${en ? 'Current language' : 'Angol felület'}</span></div></a><a class="language-card${en ? '' : ' active'}" href="/language?lang=hu&return=%2Fprofile"><strong>🇭🇺</strong><div><b>Magyar</b><span>${en ? 'Hungarian interface' : 'Jelenlegi nyelv'}</span></div></a></div></section><section class="card section"><div class="section-kicker">${en ? 'ACCOUNT SECURITY' : 'FIÓKBIZTONSÁG'}</div><h2>${en ? 'Protected Discord session' : 'Védett Discord-munkamenet'}</h2><div class="status-list"><div class="status-row"><strong>Discord OAuth2</strong><span class="status-ok">✓ ${en ? 'Authenticated' : 'Hitelesítve'}</span></div><div class="status-row"><strong>CSRF</strong><span class="status-ok">✓ ${en ? 'Protected forms' : 'Védett űrlapok'}</span></div><div class="status-row"><strong>Owner Center</strong><span class="${isOwnerUser(user.id) ? 'status-ok' : 'muted'}">${isOwnerUser(user.id) ? `✓ ${en ? 'Authorized' : 'Engedélyezve'}` : `— ${en ? 'No owner access' : 'Nincs owner-hozzáférés'}`}</span></div></div></section></div>
   <section class="card section" style="margin-top:16px"><div class="section-kicker">${en ? 'SERVER ACCESS' : 'SZERVERHOZZÁFÉRÉS'}</div><h2>${en ? 'Servers you can manage' : 'Általad kezelhető szerverek'}</h2><div class="language-grid">${serverRows}</div></section>`;
@@ -4899,7 +4909,7 @@ async function syncGuildCommandLanguage(guild, language = 'auto') {
   ];
   if (guild.id === require('./constants').BELV_GUILD_ID) commands.push(buildBelvRosterCommand(), require('./belv-discipline').buildCommand(), require('./belv-kio').buildCommand());
   if (guild.id === SUPPORT_GUILD_ID) commands.push(buildSupportSetupCommand());
-  if (require('./orbit-service').enabled()) commands.push(require('./orbit-discord').buildCommand());
+  // Release-controlled commands are global so withdrawing one leaves no guild copies.
   const payload = commands.map((command) => forceCommandLocale(localizeCommandJson(command.toJSON()), language));
   payload.push(forceCommandLocale(gameVoice, language), ...customCommands);
   await guild.commands.set(payload);
@@ -5105,6 +5115,10 @@ async function handleRequest(client, request, response, healthProvider = null, o
     return sendJson(response, current.healthy ? 200 : 503, safeHealth);
   }
   if (!rateAllowed(request)) return sendHtml(response, 429, errorPage('Túl sok kérés', 'Várj egy percet, majd próbáld újra.', session));
+  if ((url.pathname.startsWith('/owner/launch') || url.pathname.startsWith('/community') || url.pathname==='/assets/nexa-launch.js') &&
+      await require('./launch-web').route(client,request,response,url,session,{
+        readRawBody,sendHtml,sendJson,sendJavaScript,redirect,baseHeaders,stored:storedSession,active:()=>sessionFor(request)===storedSession
+      })) return;
   if ((url.pathname.startsWith('/orbit') || url.pathname.startsWith('/assets/nexa-orbit')) &&
       await require('./orbit-web').route(client,request,response,url,session,{
         readRawBody,sendHtml,sendJson,sendJavaScript,redirect,escapeHtml,errorPage,active:()=>sessionFor(request)===storedSession
@@ -5145,7 +5159,7 @@ async function handleRequest(client, request, response, healthProvider = null, o
     const state = randomToken(24);
     for(const[key,value]of oauthStates)if((typeof value==='object'?value.expiresAt:value)<Date.now())oauthStates.delete(key);
     const returnTo=url.searchParams.get('returnTo')||'';
-    const safeReturnTo = returnTo===power.PATH ? power.PATH : hamburgReturnTo(returnTo) || (returnTo==='/ai' || (require('./orbit-service').enabled() && /^\/orbit(?:\/\d{16,22})?$/.test(returnTo)) || returnTo==='/idokapszula' || require('./arena-web').path.test(returnTo) || membership.membershipPath.test(returnTo) || /^(?:\/owner\/themes|\/owner\?view=(?:access|questions)|\/(?:owner\/)?support(?:\/\d{1,19})?|\/dashboard\/guild\/\d{16,22}\/(?:control|music|level|next\/(?:analytics|journey))|\/helpdesk(?:\/\d{16,22}(?:\/\d{1,19})?)?|\/case\/\d{16,22}\/\d{1,19}|\/network\/events\/[a-f0-9]{16})$/.test(returnTo) ? returnTo : null);
+    const safeReturnTo = returnTo===power.PATH ? power.PATH : hamburgReturnTo(returnTo) || (returnTo==='/ai' || require('./launch-web').safePath(returnTo) || (require('./orbit-service').enabled() && /^\/orbit(?:\/\d{16,22})?$/.test(returnTo)) || returnTo==='/idokapszula' || require('./arena-web').path.test(returnTo) || membership.membershipPath.test(returnTo) || /^(?:\/owner\/themes|\/owner\?view=(?:access|questions)|\/(?:owner\/)?support(?:\/\d{1,19})?|\/dashboard\/guild\/\d{16,22}\/(?:control|music|level|next\/(?:analytics|journey))|\/helpdesk(?:\/\d{16,22}(?:\/\d{1,19})?)?|\/case\/\d{16,22}\/\d{1,19}|\/network\/events\/[a-f0-9]{16})$/.test(returnTo) ? returnTo : null);
     oauthStates.set(state, {expiresAt:Date.now() + 10 * 60 * 1000,returnTo:safeReturnTo});
     const authorize = new URL('https://discord.com/oauth2/authorize');
     authorize.search = new URLSearchParams({

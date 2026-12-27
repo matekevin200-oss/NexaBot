@@ -49,14 +49,14 @@ A cél öt egyenlő szakaszra oszlik. A Vega, Lyra, Aurora és Titan eléréseko
 
 ## Kiadás a választott 2027-es időpontban
 
-Az ág neve `codex/orbit-2027`. A funkció alaphelyzetben ki van kapcsolva. Az évváltás magától semmit sem indít el.
+Az ORBIT kizárólag a fő tulajdonos **Kiadási központjából** kapcsolható be. Az évváltás, az újraindítás és a korábbi környezeti kapcsoló nem indítja el. [Kiadási útmutató](KIADASOK.md)
 
-- A kiadási jelöltet az akkori főággal összefésülve újra teszteld. A főág módosítása a jelenlegi Render-beállítások mellett a bot újraindításával járhat.
-- Node.js 22 vagy újabb, működő PostgreSQL-kapcsolat (`DATABASE_URL`), Discord-hitelesítés és HTTPS `PUBLIC_URL` szükséges. A `GEMINI_API_KEY` csak a választható programötlethez kell.
-- Elsőként külön tesztboton, két tesztszerverrel kapcsold be. A `NEXA_ORBIT_GUILDS` mezőbe a két valódi szerverazonosító kerüljön vesszővel elválasztva. A kapcsoló `NEXA_ORBIT_2027=1`. A lista a tényleges hozzáférést korlátozza. A globálisan regisztrált parancs neve és a webes menüpont más szervereken is megjelenhet.
-- Az adatbázis mentése után a funkció első indításkor hozza létre a `nexabot_orbit_runs`, `nexabot_orbit_slots` és `nexabot_orbit_pilots` táblákat. A jogosultságnak engednie kell a táblák és indexek létrehozását. A beépített kódfuttatás a meglévő XP-táblákat nem módosítja.
-- Próbáld ki tagként és kezelőként a Discord-panelt, a webes bejelentkezést, egy valódi nyilvános hangcsatornás jóváírást, az egyszeri meghívást és a kilépést. A Gemini-tesztet csak engedélyezett szerveren végezd. Az automatikus tesztek a külső szolgáltatásokat helyettesítik.
-- A széles kiadáskor maradhat `NEXA_ORBIT_2027=1` és üres `NEXA_ORBIT_GUILDS`. Kikapcsoláshoz állítsd a főkapcsolót `0`-ra és indítsd újra a szolgáltatást. A határidők tovább telnek, a felület és a pontgyűjtés leáll. A kikapcsolt modul időzített takarítása is szünetel, ezért tartós leállításkor gondoskodni kell a lejárt adatok törléséről.
+- A böngészős próba a `/owner/launch/preview/orbit` címen a fő tulajdonosnak elérhető. A játék teljesen elkülönül az éles expedícióktól.
+- A tényleges bekapcsoláshoz a `/owner/launch/orbit` oldalon írd be, hogy `PUBLISH ORBIT`, majd erősítsd meg. Visszavonáshoz a megerősítés `HIDE ORBIT`.
+- Az opcionális `NEXA_ORBIT_GUILDS` környezeti változóval a kiadás utáni szerverhozzáférés azonosítók vesszővel elválasztott listájára korlátozható. Üresen minden jogosult szerver használhatja.
+- A szerveroldalnak Node.js 22 vagy újabb, működő PostgreSQL-kapcsolat, Discord-hitelesítés és HTTPS `PUBLIC_URL` szükséges. A `GEMINI_API_KEY` csak a választható programötlethez kell.
+- A kiadási folyamat a `nexabot_orbit_runs`, `nexabot_orbit_slots` és `nexabot_orbit_pilots` táblákat hozza létre. A határidők visszavonás alatt is telnek.
+- A teljes Discord-élményt külön tesztszerveren ellenőrizd a jogosultságokkal és az egyszeri meghívással együtt. Az automatizált tesztek a külső szolgáltatásokat helyettesítik.
 
 ### Fejlesztői ellenőrzés
 
@@ -64,7 +64,7 @@ Az ág neve `codex/orbit-2027`. A funkció alaphelyzetben ki van kapcsolva. Az �
 npm ci
 npm run orbit:demo
 node --test test/orbit.test.js test/orbit-web.test.js
-NEXA_ORBIT_2027=1 node --test test/music-registration.test.js
+node --test test/music-registration.test.js
 npm test
 node --check index.js
 ```

@@ -1284,6 +1284,7 @@ async function handleInteraction(interaction) {
         ((interaction.isButton() || interaction.isModalSubmit()) && String(interaction.customId||'').startsWith('capsule:'))) {
       return await require('./capsule-ui').handle(interaction);
     }
+    if (interaction.isChatInputCommand() && interaction.commandName==='kozosseg') return await require('./launch-discord').handle(interaction);
     if ((interaction.isChatInputCommand() && interaction.commandName==='orbit') ||
         (interaction.isButton() && String(interaction.customId||'').startsWith('orbit:'))) {
       return await require('./orbit-discord').handle(interaction);

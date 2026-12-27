@@ -4,7 +4,7 @@ const config=require('./config');
 const {guildHiddenFromUser,ownerCanSeeGuild}=require('./access-policy');
 const {store}=require('./orbit');
 const {check,day}=require('./orbit-rules');
-const enabled=()=>process.env.NEXA_ORBIT_2027==='1';
+const enabled=()=>require('./launch-registry').enabled('orbit');
 const trackers=new Map();
 const key=(gid,uid)=>gid+':'+uid;
 
@@ -19,6 +19,7 @@ function eligible(guild,uid) {
     (!config.isOwnerUser(uid) || ownerCanSeeGuild(uid,guild.id,settings,guild.ownerId));
 }
 async function context(guild,uid) {
+  if (enabled()) await require('./launch-registry').refresh();
   check(eligible(guild,uid),'access');
   const member=await require('./platform-core').member(guild,uid).catch(()=>null);
   check(member?.id===uid && !member.pending && !member.user?.bot,'access');
@@ -80,11 +81,21 @@ async function refresh() {
   }
   for (const id of trackers.keys()) if (!live.has(id)) trackers.delete(id);
 }
+let started=false,wasLive=false;
+async function sync(force=false) {
+  if (!enabled()) {trackers.clear();wasLive=false;return;}
+  if (wasLive && !force)return;
+  try {
+    await store.prune();
+    await refresh();
+    wasLive=true;
+  } catch {console.warn('[ORBIT] Storage unavailable');}
+}
 function start() {
-  if (!enabled()) return;
-  const run=async()=>{try {await store.prune();await refresh();} catch {console.warn('[ORBIT] Storage unavailable');}};
-  void run();
-  setInterval(run,300000).unref();
+  if (started)return;
+  started=true;
+  void sync();
+  setInterval(()=>void sync(true),300000).unref();
 }
 
 // XP has already passed the native anti-spam, reaction or voice eligibility rules.
@@ -132,4 +143,4 @@ async function navigator(ctx,hu,id) {
   check(!/https?:|@|<[^>]*>/.test(result.text),'unavailable');
   return result.text.slice(0,900);
 }
-module.exports={enabled,eligible,context,act,view,start,credit,leave,navigator};
+module.exports={enabled,eligible,context,act,view,start,sync,credit,leave,navigator};

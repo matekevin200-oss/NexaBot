@@ -233,7 +233,7 @@ async function handleVoiceXp({ member, channel, start, end, streaming, rules }) 
 async function applyLevelResult({ guild, author, member, channel }, result, source) {
   if (!result?.gain || !moduleEnabled(guild.id, 'levels')) return;
   const config = getGuildConfig(guild.id);
-  if (process.env.NEXA_ORBIT_2027==='1') {
+  if (require('./orbit-service').enabled()) {
     const keys=source==='üzenet'?['message']:source==='kapott reakció'?['reaction']:
       [result.gain>result.bonus && 'voice',result.bonus>0 && 'stream'].filter(Boolean);
     void require('./orbit-service').credit(guild,author.id,channel,keys).catch(()=>null);

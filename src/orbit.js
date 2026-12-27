@@ -27,7 +27,7 @@ function repository(query,transaction,clock=Date.now) {
   }
   async function current(q,gid,now,lock=false) {
     const row=(await q(`SELECT r.* FROM nexabot_orbit_slots s JOIN nexabot_orbit_runs r ON r.id=s.run
-      WHERE s.guild_id=$1 AND r.closed IS NULL AND r.ends>$2`+(lock?' FOR UPDATE OF r':''),[gid,now])).rows[0];
+      WHERE s.guild_id=$1 AND r.closed IS NULL AND r.ends>$2`+(lock==='share'?' FOR SHARE OF r':lock?' FOR UPDATE OF r':''),[gid,now])).rows[0];
     if (row && gid!==row.host && (row.partner!==gid || row.data.detached)) return null;
     return row;
   }
@@ -141,9 +141,7 @@ function repository(query,transaction,clock=Date.now) {
     await init();
     return transaction(async q=>{
       const now=clock();
-      // Use one coherent snapshot without blocking contributors while the map is open.
-      await q('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
-      const r=await current(q,gid,now);
+      const r=await current(q,gid,now,'share');
       const archive=(await q(`SELECT r.id,r.data AS s,p.data AS mine FROM nexabot_orbit_runs r
           LEFT JOIN nexabot_orbit_pilots p ON p.run=r.id AND p.user_id=$2 AND p.guild_id=$1
           WHERE (r.host=$1 OR r.partner=$1) AND (r.closed IS NOT NULL OR r.ends<=$3 OR (r.partner=$1 AND r.data?'detached'))
@@ -197,5 +195,8 @@ function repository(query,transaction,clock=Date.now) {
   }
   return {init,change,view,tracking,prune,withdraw};
 }
-const store=repository(require('./platform-core').query,require('./config').dbTransaction);
+const store=repository(require('./platform-core').query,work=>require('./config').dbTransaction(async q=>{
+  await require('./launch-registry').guard(q,'orbit');
+  return work(q);
+}));
 module.exports={repository,store,schema};

@@ -70,6 +70,8 @@ test('One voyage across the authenticated dashboard and private Discord controls
   Object.assign(process.env,{CLIENT_ID:'500000000000000000',DISCORD_CLIENT_SECRET:'fixture',
     NEXA_EVOLUTION_ENABLED:'1',BOT_OWNER_ID:owner,GEMINI_API_KEY:'fake-gemini-test-key',NEXA_ORBIT_2027:'0',
     NEXA_ORBIT_GUILDS:gid,PUBLIC_URL:'https://example.test'});
+  t.mock.method(require('../src/launch-registry'),'enabled',id=>id==='orbit'&&process.env.NEXA_ORBIT_2027==='1');
+  t.mock.method(require('../src/launch-registry'),'refresh',async()=>[]);
   const db=new PGlite();
   t.after(()=>db.close());
   const repo=repository((sql,params)=>params?db.query(sql,params):db.exec(sql),fn=>db.transaction(tx=>fn(tx.query.bind(tx))));
