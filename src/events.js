@@ -116,6 +116,8 @@ function registerEvents(client) {
 
   });
 
+  listen(Events.GuildMemberRemove,member=>!member.user?.bot && require('./orbit-service').leave(member.guild.id,member.id));
+  listen(Events.GuildDelete,guild=>guild.available!==false && require('./orbit-service').leave(guild.id));
   listen(Events.GuildDelete, async (guild) => {
     await recordAudit('bot_guild_left', {
       guildId: guild.id,

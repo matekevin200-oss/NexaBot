@@ -1454,6 +1454,20 @@ function isPersistentStore() {
   return persistent;
 }
 
+async function dbTransaction(work) {
+  if (!pool) throw Object.assign(new Error('Database unavailable'),{status:503});
+  const connection=await pool.connect();
+  try {
+    await connection.query('BEGIN');
+    const result=await work(connection.query.bind(connection));
+    await connection.query('COMMIT');
+    return result;
+  } catch (error) {
+    await connection.query('ROLLBACK').catch(()=>null);
+    throw error;
+  } finally { connection.release(); }
+}
+
 async function dbQuery(text, values = []) {
   if (!pool) return null;
   try {
@@ -1713,6 +1727,7 @@ module.exports = {
   setOwnerSettings,
   isPersistentStore,
   dbQuery,
+  dbTransaction,
   databaseHealth,
   checkDatabaseConnection,
   closeConfigStore,

@@ -18,6 +18,22 @@ A szolgáltatások működéséhez a bot az alábbi adatokat kezelheti:
 
 A bot jelszót, bankkártyaadatot vagy Discord bejelentkezési jelszót nem kér és nem tárol. A privát AI-beszélgetések tartalmát az Owner Center nem jeleníti meg. A személyes AI-memória csak külön felhasználói engedéllyel kapcsolható be.
 
+### Kiadási központ és közösségi programok
+
+A kiadás és a visszavonás naplója tartalmazza a funkciót, az időpontot, a revíziót és a fő tulajdonos Discord-azonosítóját. A próba a bejelentkezett tulajdonos munkamenetéhez kötődik, 30 perc tétlenség után újraindul és nem ír a szerverek játékadataiba.
+
+A választható közösségi programok a szerver és a résztvevők Discord-azonosítóját, az önként megadott válaszokat, elérhető időpontokat, eredményeket, játékállást és beküldött emlékeket kezelik. A csapatbeosztás és mentorjelentkezés megjelenített neveket használ. A hangulatmérés és a rangsorolt szavazás az ismétlések ellen azonosítóhoz kötött. Mások csak a lezárt összesítéseket látják, a hangulatmérésnél legalább öt válasz szükséges. Az emlékek ellenőrzés után jelennek meg a tagoknak.
+
+A programot a szerver kezelője lezárhatja és külön megerősítéssel törölheti. A funkció globális visszavonása minden szerveren elrejti a programot. Az utolsó módosítástól számított 90 nap elteltével az óránként futó takarítás törli a program adatait.
+
+### NEXA ORBIT · választható expedíciók
+
+A részvétel önkéntes. Az ORBIT a szerverek és a csatlakozott tagok Discord-azonosítóit, az expedíció nevét, időpontjait, szavazatait, pontjait, sorozatait és a teljesített napi feladatok jelölését tárolja. Az XP-feladatok külön bekapcsolhatók. A modul a nyilvános XP-jóváírás tényét és típusát használja. Az ORBIT nem ment beszélgetést, hangot, képernyőképet vagy csatornaazonosítót.
+
+A meghívókódnak csak a lenyomata kerül az adatbázisba. A házigazda kezelői a partner kérelmével megkapják a szerver nevét és azonosítóját. Mindkét oldal jóváhagyása után a résztvevők láthatják a két szerver nevét, a közös expedíciót és az összesített játékállást. A személyes eredményeket a tag saját felületén látja. A letöltött kép helyben készül. A privát programötlet külön kérhető, a Gemini a játékról csak összesített számokat kap.
+
+A kilépés megszünteti az aktív részvételt és az XP-követést. A már megszerzett energia és a többszöri jóváírást kizáró adatok megmaradnak. Az expedíció lezárásától vagy lejártától számított 30 nap után a takarítás törli a játék adatait. Ez aktív modulnál ötpercenként, visszavonás után óránként fut. A kilépő partner az útinaplóban csak a kiválásig elért eredményeket látja. A közös adatok megőrzése a közös expedíció lezárásához igazodik.
+
 ### Privát webes AI-chat
 
 A `/ai` oldalon a NEXA a Discord-fiókod és szervertagságod alapján ellenőrzi a hozzáférésed. A Gemini a válaszadáshoz megkaphatja a kérdésedet, a szerverhez tartozó releváns információkat és legfeljebb négy korábbi kérdés–válasz párt az adott webes beszélgetésből. Ne küldj titkot vagy személyes adatot. A szolgáltató adatkezelésére a saját feltételei vonatkoznak.

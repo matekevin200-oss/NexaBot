@@ -1,0 +1,1066 @@
+<!doctype html><html lang="hu"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">
+<title>NEXA ORBIT · 2027 · Interaktív demó</title>
+<style>*{box-sizing:border-box}
+:root{color-scheme:dark;--ink:#030b21;--mint:#53caff;--text:#f2f7fc;--muted:#aabed0;--line:#c2d8e52b;--panel:#a6cfff09;--sans:Inter,"Segoe UI",Arial,sans-serif}
+html{scroll-padding-top:18px}
+body{margin:0;background:var(--ink);color:var(--text);font:16px/1.55 var(--sans);min-height:100svh;display:flex;flex-direction:column}
+::selection{background:var(--mint);color:#061521}
+a,button,input,select{font:inherit;color:inherit}
+a{text-decoration:none}
+button,select{cursor:pointer}
+a:hover,.mast nav a:hover,.text-link{color:var(--mint)}
+:focus-visible{outline:3px solid var(--mint);outline-offset:4px}
+button,input,select,.button{border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:11px 16px;min-height:44px;min-width:0}
+button,.button,.brand,.mast nav a,.flex,.toolbar,.text-link,.badge,.search,.metrics>div,.servers a,footer.shell,.mast{display:flex;align-items:center;gap:12px}
+button,.button,.badge,.text-link{display:inline-flex;font-size:14px;line-height:1.28;font-weight:600;justify-content:center}
+button:hover,.button:hover,button[aria-pressed=true]{color:var(--mint);border-color:var(--mint)}
+button:disabled,fieldset:disabled button{opacity:.52;cursor:default}
+.primary,.primary:hover{color:#051520;background:var(--mint);border-color:transparent}
+.small{font-size:13px;min-height:38px;padding:8px 13px}
+svg{width:19px;height:19px;flex-shrink:0}
+.wrap{flex-wrap:wrap}
+.grow{flex:1;min-width:0}
+.shell{width:min(1160px,90%);margin-inline:auto}
+main{flex:1}
+.mast,footer.shell{padding:24px 0;justify-content:space-between;font-size:14px;font-weight:550}
+.mast{border-bottom:1px solid var(--line)}
+.brand{font-size:21px;font-weight:850;letter-spacing:.1em;gap:9px}
+.brand svg,.mock>svg,.symbol svg{color:var(--mint);width:32px;height:32px}
+.mast nav{display:flex;gap:clamp(16px,2.4vw,36px);color:var(--muted)}
+.mast nav a{gap:4px}
+.mast nav svg{width:15px}
+.header-end{gap:18px;min-width:0}
+.header-end .button{overflow-wrap:anywhere;max-width:220px}
+footer.shell{color:var(--muted);gap:24px;border-top:1px solid var(--line);flex-wrap:wrap}
+footer.shell .brand{margin-right:auto}
+footer.shell label{margin:0}
+footer.shell select{width:auto;margin:0 0 0 6px;padding:5px 8px;min-height:36px}
+.skip{position:absolute;top:-150px;background:var(--ink);padding:12px;z-index:10}
+.skip:focus{top:0}
+.hero,.split,.studio{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:clamp(30px,5vw,86px)}
+.hero{padding:clamp(58px,7vw,105px) 0;position:relative;gap:0;isolation:isolate}
+.hero>div:first-child{z-index:1}
+.hero p{font-size:clamp(16px,1.4vw,19px);max-width:460px;margin:22px 0 32px}
+h1,h2,h3,p{margin:0}
+h1,h2{line-height:1.04;letter-spacing:-.05em;text-wrap:balance}
+h1{font-size:clamp(44px,6.65vw,94px);margin-top:24px}
+:lang(hu) h1{font-size:clamp(40px,5.25vw,77px)}
+h2{font-size:clamp(30px,3.8vw,54px);margin:14px 0 20px}
+h3{margin-bottom:14px}
+p{color:var(--muted);margin:12px 0 22px;max-width:52ch}
+em{font-style:normal;color:var(--mint)}
+.label,small,.hint,label{font-size:13px;color:var(--muted)}
+.label{font:600 12px/1.6 ui-monospace,"Courier New",monospace;text-transform:uppercase;letter-spacing:.13em;color:var(--mint);margin:0}
+.label>.dot{margin-right:10px}
+.dot{display:inline-block;background:var(--mint);height:8px;width:8px;border-radius:50%;box-shadow:0 0 0 4px color-mix(in srgb,var(--mint) 12%,transparent);margin:0 4px}
+.dot[data-online=false]{background:#9daab9;box-shadow:none}
+.art{display:grid;position:relative;width:118%;margin-left:-13%;perspective:980px;isolation:isolate;pointer-events:none}
+.art img{display:block;width:100%;height:auto;filter:hue-rotate(-34deg) saturate(.82);transform:rotateX(var(--ty,0deg)) rotateY(var(--tx,0deg));mix-blend-mode:screen;mask-image:radial-gradient(ellipse at 50% 50%,black 42%,transparent 73%)}
+.shine,.effects{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.shine{background:radial-gradient(ellipse 32% 40% at var(--x,47%) var(--y,48%),color-mix(in srgb,var(--mint) 30%,transparent),transparent);mix-blend-mode:screen}
+.metrics{border-block:1px solid var(--line);display:grid;grid-template-columns:1fr 1fr 1.15fr;padding:32px 0;gap:20px}
+.metrics>div{gap:20px}
+.metrics>div+div{padding-left:clamp(20px,4vw,52px);border-left:1px solid var(--line)}
+.metrics svg{width:25px;height:25px;color:var(--mint)}
+.metrics span{color:var(--muted);font-size:14px}
+.metrics strong{font-size:clamp(22px,2.4vw,34px);display:block;letter-spacing:-.035em;font-variant-numeric:tabular-nums}
+#trend{flex:1;min-width:30px;height:42px}
+.block{padding:clamp(44px,6vw,88px) 0}
+.block+.block{border-top:1px solid var(--line)}
+.block>.button{margin-left:auto}
+.demo,.stage,dialog{border:1px solid var(--line);border-radius:18px;background:#151e2b;box-shadow:0 12px 38px #0001}
+.demo>.flex{padding:15px 24px;border-bottom:1px solid var(--line);justify-content:space-between}
+.mock{display:flex;gap:16px;align-items:flex-start;padding:34px 26px;overflow-wrap:anywhere}
+.mock small,.mock span{font-size:11px;letter-spacing:.04em;border-radius:5px;color:#dcf7ff;background:#4d75bb55;padding:4px 6px}
+.mock p{color:#d2dfeb;margin:7px 0 18px;font-size:15px}
+.mock button{background:#4158bf;border-color:transparent;color:white}
+.mock button:hover{background:#526bd0}
+.release{padding:20px 0;display:grid;grid-template-columns:auto 1fr;align-items:baseline;gap:20px;overflow-wrap:anywhere}
+.release small{color:var(--mint);font-variant-numeric:tabular-nums}
+.release+.release,.servers li{border-top:1px solid var(--line)}
+.login{min-height:68vh}
+.workspace{padding:58px 0 100px}
+#picker{max-width:920px;margin:auto}
+.workspace h1{font-size:clamp(34px,5vw,62px);margin:10px 0}
+.toolbar{justify-content:space-between;flex-wrap:wrap;margin:15px 0 22px}
+.toolbar .flex{gap:6px}
+.search{border:1px solid var(--line);border-radius:10px;padding-left:14px;margin:0}
+.search input{background:none;border:none;margin:0}
+.servers{padding:0;list-style:none}
+.servers li:not([hidden]){display:flex;align-items:center;gap:20px}
+.servers a{flex:1;padding:20px 0;min-width:0;gap:22px}
+.servers img,.avatar{height:48px;width:48px;border-radius:14px;background:#ffffff12;display:grid;place-items:center;flex-shrink:0}
+.servers small{display:block;font-variant-numeric:tabular-nums}
+.servers b{overflow-wrap:anywhere}
+.badge{color:var(--muted);font-weight:500;gap:7px}
+[data-star]{border:none;background:none;padding:10px}
+[data-star][aria-pressed=true] svg{fill:var(--mint)}
+[hidden]{display:none!important}
+fieldset{padding:0;margin:0;border:0;min-width:0}
+label{display:block;font-weight:600;margin-bottom:16px}
+input,select{margin-top:5px;width:100%;display:block;color:var(--text);font-size:15px;font-weight:400}
+option{background:var(--ink)}
+input[type=checkbox]{width:20px;height:20px;min-height:0;margin:0}
+input[type=range],input[type=checkbox]{accent-color:var(--mint)}
+input[type=color]{height:47px;padding:4px}
+input[aria-invalid=true],select[aria-invalid=true]{border-color:#ffac98}
+.studio{align-items:start;grid-template-columns:minmax(260px,1fr) minmax(0,1.55fr);padding-bottom:32px}
+.studio .toolbar label{margin:0}
+.studio .toolbar .flex{gap:4px}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.stage{display:grid;place-items:center;min-height:334px;padding:14px;background:#020b16;border-radius:14px}
+#preview{position:relative;isolation:isolate;display:grid;place-content:center;background:var(--ink);width:100%;min-height:300px;border-radius:10px;overflow:hidden}
+#preview .mock{position:relative;z-index:1;align-items:center}
+#preview[data-view=desktop] .symbol svg{height:94px;width:94px}
+#preview[data-view=mobile]{max-width:193px}
+#preview:is([data-view=mobile],[data-view=profile]) .mock{text-align:center;flex-direction:column}
+#preview[data-view=profile] .symbol{border-radius:50%;background:#0005;padding:16px;display:grid}
+#preview:is([data-view=stream],[data-view=ticket]) .mock{background:#202734;border-left:4px solid var(--mint);margin:22px}
+#preview-label{color:var(--mint);background:#0004;font-size:13px}
+#manage h2{font-size:30px}
+#manage .block{padding:32px 0;border-top:1px solid var(--line)}
+#manage .release{display:flex;flex-wrap:wrap;gap:10px;padding:12px 0;font-size:14px}
+.release button{margin-left:auto}
+#history{max-height:300px;overflow:auto;margin-bottom:18px}
+#notice:not(:empty){padding:12px 17px;border-radius:10px;border:1px solid var(--line);background:var(--ink);position:sticky;top:8px;z-index:5}
+#notice[data-error=true]{color:#ffb4a6}
+dialog{max-width:min(90%,430px);padding:28px;color:var(--text)}
+dialog::backdrop{background:#0009}
+.effects{opacity:var(--strength,.4);color:var(--mint)}
+.effects i{position:absolute;left:var(--left);top:var(--top);width:5px;height:5px;border-radius:50%;background:currentColor}
+.effects:is([data-fx=lines],[data-fx=neon],[data-fx=waves]) i{width:40%;height:1px;transform:rotate(-25deg);background:linear-gradient(90deg,transparent,currentColor,transparent)}
+.effects[data-fx=neon] i{box-shadow:0 0 11px currentColor;height:2px}
+.effects[data-fx=waves] i{transform:none;height:20%;border-top:1px solid;border-radius:50%;background:none}
+.effects:is([data-fx=mist],[data-fx=aurora]) i{width:50%;height:12%;filter:blur(35px);transform:rotate(-22deg)}
+.effects[data-fx=bloom] i{width:7px;height:14px;border-radius:90% 10%;transform:rotate(30deg)}
+.effects[data-fx=sparks] i{box-shadow:0 -9px,0 9px,9px 0,-9px 0;width:3px;height:3px}
+@media(prefers-reduced-motion:no-preference){
+body[data-mode=auto] .effects i{animation:drift 9s ease-in-out infinite alternate;animation-delay:var(--delay)}
+body[data-mode=auto] .art{animation:float 7s ease-in-out infinite alternate}
+body[data-mode=auto] :is(button,.button,a){transition:background .16s ease,color .16s ease,transform .16s ease}
+body[data-mode=auto] .button:hover{transform:translateY(-2px)}
+body[data-mode=auto] .progress{pointer-events:none;height:2px;width:100%;position:fixed;top:0;z-index:10;background:var(--mint);animation:load .65s ease both}
+body[data-mode=auto] .reveal{animation:appear .43s ease both}
+}
+body:not([data-mode=auto]) :is(.effects,.shine){display:none}
+@keyframes load{from{transform:scaleX(0);transform-origin:left}90%{opacity:1}to{opacity:0}}
+@keyframes appear{from{opacity:0;transform:translateY(12px)}}
+@keyframes drift{from{translate:-18px -20px;opacity:.34}to{translate:26px 26px;opacity:.87}}
+@keyframes float{to{translate:0 -9px}}
+@media(max-width:940px){
+.mast{flex-wrap:wrap}.mast nav{width:100%;order:3;flex-wrap:wrap;white-space:nowrap;padding:4px;row-gap:8px}
+.metrics>div{gap:12px}.studio{grid-template-columns:1fr}.stage{min-height:270px}
+}
+@media(max-width:730px){
+.mast,footer.shell{padding:17px 0;gap:14px}.header-end{gap:10px}.header-end .button{max-width:158px;font-size:12px}
+.hero,.split{grid-template-columns:1fr}.hero{padding:40px 0 0}.art{width:100%;margin:0}
+.hero .flex{gap:8px}.hero .button{padding:11px 13px;font-size:13px}
+h1,:lang(hu) h1{font-size:clamp(37px,10.5vw,62px);margin-top:14px}.hero p{margin:14px 0 22px}
+.metrics{gap:10px;padding:20px 0;grid-template-columns:1fr 1fr 1fr}.metrics>div{flex-direction:column;align-items:flex-start;gap:6px}
+.metrics>div+div{padding-left:10px}.metrics span{font-size:11px;display:block}.metrics strong{font-size:18px;overflow-wrap:anywhere}.metrics svg{width:18px;height:18px}#trend{width:90%;flex:auto;height:16px}
+.servers a{gap:10px}.servers li:not([hidden]){gap:8px}.servers .badge span,.servers a>svg{display:none}.servers small{font-size:11px}
+.toolbar{gap:13px}.workspace{padding-top:32px}.search{width:100%}.toolbar button{font-size:13px;padding:10px}
+.hero.login{min-height:0}.release{gap:12px}.mock{padding:22px 15px}
+footer.shell .brand{flex-basis:100%}
+}
+body,#preview{background-size:cover;background-position:center}
+.brand img,.symbol img{height:36px;width:36px;object-fit:contain}
+.brand img+svg,.symbol img+svg{display:none}
+#preview[data-view=profile] .symbol img{width:64px;height:64px;object-fit:cover;border-radius:50%}
+#preview[data-view=desktop] .symbol img{height:94px;width:94px}
+.art img.custom-art{filter:none;mask-image:none;mix-blend-mode:normal;object-fit:contain;aspect-ratio:3/2;padding:10%}
+.artwork{margin:0 0 24px}
+.artwork summary{cursor:pointer;padding:9px 0;font-weight:600}
+.art-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.art-row label{flex:1;min-width:160px;margin:0}
+.art-row input{font-size:13px;padding:8px}
+.art-row button{margin-top:22px}
+.studio>*{min-width:0}
+
+/* Decorations stay inside the illustration or its preview. */
+.year-clock{position:absolute;bottom:7%;left:50%;transform:translateX(-50%);white-space:nowrap;letter-spacing:.04em;font:600 clamp(11px,1.3vw,16px)/1.4 ui-monospace,monospace;color:var(--mint);background:var(--ink);border:1px solid currentColor;border-radius:20px;padding:5px 12px}
+#preview .year-clock{font-size:11px;bottom:3%;padding:3px 6px}
+html[data-season=christmas] .art img:not(.custom-art){filter:hue-rotate(-59deg) saturate(.95)}
+html:is([data-season=newyear],[data-season=anniversary]) .art img:not(.custom-art){filter:hue-rotate(-170deg) saturate(.84)}
+html[data-season=halloween] .art img:not(.custom-art){filter:hue-rotate(-184deg)}
+html[data-season=cyberpunk] .art img:not(.custom-art){filter:hue-rotate(43deg) saturate(1.5)}
+html[data-season=midnight] .art img:not(.custom-art){filter:saturate(.6)}
+:is(html[data-season=christmas] .art,#preview[data-season=christmas]) .effects[data-fx=snow]::before{
+ content:"";position:absolute;left:8%;top:-22%;width:84%;height:35%;border-bottom:5px dotted currentColor;border-radius:42%;
+ filter:drop-shadow(0 2px 3px currentColor);transform:rotate(-4deg)}
+:is(html[data-season=halloween] .art,#preview[data-season=halloween]) .effects[data-fx=mist]::after{
+ content:"";position:absolute;right:18%;top:19%;width:38px;height:18px;background:currentColor;transform:rotate(15deg);
+ clip-path:polygon(0 0,28% 12%,43% 46%,43% 24%,50% 34%,57% 24%,57% 46%,72% 12%,100% 0,88% 55%,71% 53%,67% 71%,57% 67%,50% 100%,43% 67%,33% 71%,29% 53%,12% 55%)}
+.effects[data-fx=snow] i:nth-child(3n){width:3px;height:3px;box-shadow:0 0 8px 1px}
+.effects[data-fx=sparks] i:nth-child(2n){transform:rotate(45deg)}
+.effects[data-fx=bloom] i:nth-child(4n){box-shadow:8px 4px,-8px 4px,0 11px}
+.effects[data-fx=waves] i{top:calc(65% + var(--top) / 4);width:68%}
+@media(prefers-reduced-motion:no-preference){
+body[data-mode=auto] .effects[data-fx=snow] i{animation-name:snowfall;animation-duration:12s;animation-direction:normal;animation-timing-function:linear}
+body[data-mode=auto] .effects[data-fx=sparks] i{animation-name:firework;animation-duration:6s;animation-direction:normal}
+}
+@keyframes snowfall{from{translate:-12px -52px;opacity:0}25%,72%{opacity:1}to{translate:13px 110px;opacity:0}}
+@keyframes firework{0%,62%,100%{scale:0;opacity:0}72%{scale:.8;opacity:.9}94%{scale:1.55;opacity:0}}
+
+/* Site-wide navigation, shared by public, account and server pages. */
+.mast{position:relative;z-index:6;gap:16px}
+.mast nav a[aria-current]{color:var(--mint)}
+.mast .brand{white-space:nowrap}
+.mast .header-end{gap:14px}
+.n6-account,.n6-find,.n6 .sidebar-toggle{color:var(--muted);place-items:center;display:grid;min-height:36px;padding:4px;background:none;border:0}
+.n6-account:hover,.n6-find:hover,.n6 .sidebar-toggle:hover{color:var(--mint)}
+.n6 .sidebar-toggle{display:none}
+.n6-links{flex-basis:100%;display:flex;flex-wrap:wrap;gap:14px 26px;font-size:13px;font-weight:500}
+.n6-links svg{width:14px;height:14px;vertical-align:middle}
+@media(max-width:1100px){
+  .mast:has(.n6-account),.mast:has(a[href="/owner"]){flex-wrap:wrap}
+  .mast:has(.n6-account) nav,.mast:has(a[href="/owner"]) nav{order:3;flex-basis:100%;flex-wrap:wrap;row-gap:8px}
+}
+@media(max-width:600px){
+  .mast,.mast .header-end,.mast>.flex{gap:10px}
+  .mast .brand{font-size:17px;gap:5px}
+  .mast .brand svg,.mast .brand img{width:25px;height:25px}
+  .mast .n6-find{display:none}
+  .mast .button.small{font-size:12px;padding:7px 9px;min-height:35px;max-width:128px}
+  .mast nav{font-size:13px;gap:10px 18px;padding:0}
+  .mast .header-end .button svg{display:none}
+  .n6-links{gap:10px 16px}
+}
+@media(max-width:410px){
+  .n6-console .mast .n6-account{display:none}
+  .mast .header-end .button{max-width:114px}
+}
+
+/* Home, dashboard and individual tools share the same heading and artwork. */
+#picker{max-width:none}
+.workspace:has(.n6-lead){padding-top:0}
+.n6-lead{
+  grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);
+  padding:clamp(20px,2.4vw,36px) 0;
+  border-bottom:1px solid var(--line);margin:0 0 28px;
+}
+.n6-lead .art{width:93%;margin:0 0 0 auto}
+.n6-lead .n6-copy{min-width:0;overflow-wrap:anywhere}
+.n6-lead .label{margin:0;color:var(--mint)}
+.n6-lead .badge{margin-top:12px}
+.n6-lead .n6-copy>p{max-width:49ch;margin:14px 0 22px}
+.n6-lead .n6-copy>p:last-child{margin-bottom:0}
+.n6-lead .button{flex-shrink:0;max-width:100%}
+.n6-lead .n6-connection{display:flex;align-items:center;gap:10px;font-size:15px}
+.n6-lead.n6-welcome{grid-template-columns:minmax(0,1.38fr) minmax(0,1fr);padding-block:clamp(32px,3vw,48px)}
+.n6-welcome .art{width:106%;margin-left:-3%}
+@layer evolution {
+  .n6 .n6-lead h1{font-family:inherit!important;font-size:clamp(36px,4.6vw,63px)!important;
+    color:var(--text)!important;letter-spacing:-.055em!important;line-height:1.07!important;font-weight:700!important;
+    margin:12px 0 0!important;overflow-wrap:anywhere!important;max-width:100%!important}
+  .n6 .n6-welcome h1{font-size:clamp(44px,5.25vw,77px)!important}
+  .n6 .n6-welcome h1 em{display:block}
+  .n6 .n6-lead h1 em{color:var(--mint)!important;font-style:normal!important}
+  .n6 .n6-lead .art img{border-radius:0!important;max-width:100%!important;width:100%!important}
+}
+@media(max-width:760px){
+  .n6-lead,.n6-lead.n6-welcome{grid-template-columns:minmax(0,1fr) 25%;padding:28px 0;margin:0 0 18px}
+  .n6-lead .n6-copy{grid-column:1/-1;grid-row:1}
+  .n6-lead .art{grid-column:2;grid-row:1;align-self:start;margin:-19px -8px 0 auto;width:107%}
+  .n6-lead .n6-copy>p{margin:12px 0 18px;font-size:16px}
+  .n6-lead .label{max-width:75%;font-size:11px}
+  .n6-lead .button{font-size:13px;padding:10px 12px;gap:7px}
+  .n6-lead .button svg{width:16px;height:16px}
+  @layer evolution {
+    .n6 .n6-lead h1{font-size:clamp(30px,7vw,46px)!important;margin:24px 0 0!important}
+    .n6 .n6-welcome h1{font-size:clamp(36px,10.5vw,55px)!important;margin:18px 0 0!important;max-width:76%!important}
+    .n6 .n6-welcome .art{width:167%;margin:-8px -12px 0 auto}
+  }
+}
+@media(max-width:399px){
+  .n6-lead .button{padding:10px 9px;font-size:12px}
+  .n6-lead .button.primary svg{display:none}
+}
+
+/* Shared profile palette. The same accent drives the public site, studio and console. */
+body.n6{
+  --beam:color-mix(in srgb,var(--mint) 42%,#0927be);
+  --line:color-mix(in srgb,var(--mint) 18%,#accbff10);
+  --text:#f4f8ff;--muted:#acbfde;
+  background-image:radial-gradient(ellipse 66% 550px at 89% -120px,color-mix(in srgb,var(--beam) 29%,transparent),transparent),
+    radial-gradient(ellipse 45% 630px at 0% 50%,color-mix(in srgb,var(--beam) 9%,transparent),transparent);
+  background-attachment:fixed;
+}
+.n6 .mast{position:relative}
+.n6 .mast:after{content:"";position:absolute;inset:auto 0 -1px 0;height:1px;
+  background:linear-gradient(90deg,transparent 2%,var(--mint) 21%,var(--beam) 40%,transparent 84%);box-shadow:0 0 16px var(--beam)}
+.n6 .brand{font-weight:900;letter-spacing:.13em;font-size:22px;gap:12px}
+.n6 .brand svg,.symbol svg{filter:drop-shadow(0 0 9px color-mix(in srgb,var(--beam) 62%,transparent))}
+.n6 .mast a[aria-current]{color:var(--mint)}
+.n6 .art{margin:0;width:100%;isolation:isolate;overflow:clip;
+  background:radial-gradient(ellipse 48% 54% at center,color-mix(in srgb,var(--beam) 44%,transparent),transparent);
+  mask-image:radial-gradient(ellipse 51% 56%,#000 85%,transparent)}
+.n6 .art img:not(.custom-art){filter:drop-shadow(0 6px 16px #01103090);mix-blend-mode:normal;mask-image:none;
+  object-fit:contain;aspect-ratio:3/2;padding:11% 22%;position:relative;z-index:1}
+.n6 .art:before,.n6 .art:after{content:"";position:absolute;left:-18%;top:30%;width:134%;height:44%;border-radius:50%;
+  border-bottom:2px solid var(--mint);box-shadow:0 3px 4px var(--beam),0 6px 12px var(--beam);transform:rotate(-17deg)}
+.n6 .art:after{top:26%;transform:rotate(-22deg);opacity:.5;border-width:1px}
+.n6 .art:has(.custom-art):before,.n6 .art:has(.custom-art):after{display:none}
+.n6 .shine{z-index:2}
+.n6 .art .year-clock{z-index:3}
+.n6 .primary{background:linear-gradient(120deg,color-mix(in srgb,var(--mint) 57%,white),var(--mint));box-shadow:0 4px 24px color-mix(in srgb,var(--beam) 23%,transparent)}
+.n6 .primary:hover{filter:brightness(1.09)}
+.n6 .servers li:not([hidden]){padding-inline:14px;border:1px solid var(--line);border-radius:14px;margin:10px 0;background:var(--panel)}
+.n6 .servers li:has(a:is(:hover,:focus-visible)){border-color:var(--mint)}
+.n6 .servers li>[data-star]{flex-shrink:0}
+.n6 .servers a{padding:16px 0}
+#preview[data-view=desktop] .symbol svg{width:80px;height:80px}
+@media(max-width:730px){.n6 .servers li:not([hidden]){padding-inline:8px}.n6 .brand{gap:7px;font-size:18px}}
+@media(max-width:760px){
+  .n6 .n6-lead .art{width:min(100%,92px);margin:-18px 0 0 auto}
+  .n6 .n6-welcome .art{width:min(110%,128px);margin:-6px 0 0 auto}
+}
+
+#orbit,.ob-picker{--ice:#7adfff;--frost:#bdd1eb;--edge:#83bdff32;--teal:#7bf5ce;overflow-wrap:anywhere;padding:22px 0 56px}
+#orbit [aria-busy=true]{cursor:progress}
+#orbit a,.ob-picker a{color:var(--ice)}
+#ob-live{position:fixed;inset:auto 50% 24px auto;transform:translateX(50%);z-index:60;padding:12px 20px;max-width:90%;width:max-content;border:1px solid var(--ice);background:#071934;color:#e8faff;border-radius:12px;box-shadow:0 12px 34px #0006}
+#ob-live[data-error]{border-color:#ff8b89}
+#ob-live:empty{display:none}
+.ob-top,.ob-controls,.ob-brand,.ob-hero,.ob-line,.ob-chain,.ob-route,.ob-detail{display:flex;align-items:center;gap:12px}
+.ob-top,.ob-hero,.ob-line,.ob-route{justify-content:space-between}
+.ob-top,.ob-controls,.ob-hero,.ob-history .ob-line{flex-wrap:wrap}
+.ob-top{border-bottom:1px solid var(--edge);padding-bottom:18px}
+.ob-controls{gap:9px;font-size:13px}
+.ob-controls>b,.ob-brand small{color:var(--ice);font:700 11px/1.5 var(--sans);letter-spacing:.13em;border-radius:5px;border:1px solid #65ceff50;padding:2px 6px}
+.ob-controls>b{color:#ffdc91;border-color:#ffc37357}
+.ob-brand{font-weight:850;font-size:17px;letter-spacing:.14em;gap:9px}
+.ob-brand>span,.ob-energy .ob-line>span{color:var(--ice)}
+.ob-brand i{display:block;width:28px;height:28px;border-radius:50%;border:2px solid #66dbff;box-shadow:inset 4px 3px 6px #9bddff,0 0 17px #008cff77;position:relative;transform:rotate(-30deg);margin:0 6px}
+.ob-brand i:after{content:"";position:absolute;inset:7px -11px;border:1px solid white;border-top:0;border-radius:50%}
+#orbit .ob-controls button{min-height:36px;font-size:13px;padding:8px 12px}
+.ob-hero{margin:29px 0 24px;gap:24px}
+.ob-hero>div:first-child{flex:1 1 400px;min-width:0}
+.ob-label{font-size:11px;font-weight:750;line-height:1.55;letter-spacing:.155em;color:var(--ice);text-transform:uppercase}
+#orbit h1,.ob-picker h1{font-size:clamp(34px,4.2vw,56px);letter-spacing:-.043em;line-height:1.08;margin:7px 0 11px;color:#f0f8ff}
+.ob-sub,.ob-card p,.ob-hero p,#orbit small:not(.ob-brand small),.ob-picker p,.ob-history .ob-line{font-size:14px;line-height:1.55;color:var(--frost)}
+.ob-sub>span{color:var(--teal);font-weight:650}
+.ob-energy{width:min(310px,100%);align-self:center}
+.ob-energy .ob-line{margin:2px 0 10px;font-size:18px;font-weight:700;font-variant-numeric:tabular-nums}
+.ob-energy b{font-size:29px;letter-spacing:-.03em}
+#orbit .ob-energy small{font-size:17px;font-weight:500;letter-spacing:0}
+.ob-bar,.ob-chain i{height:7px;background:#a4caff20;border-radius:8px}
+.ob-bar i,.ob-chain i.on,.ob-vote i{display:block;height:100%;border-radius:8px;background:linear-gradient(90deg,#347eff,#67ecff);box-shadow:0 0 12px #00b3ff66}
+.ob-map{position:relative;height:clamp(330px,31vw,412px);overflow:hidden;background:#050d21;border:1px solid #66b2ff59;border-radius:23px;box-shadow:0 20px 60px -26px #005ac345}
+.ob-map canvas{position:absolute;inset:0;width:100%;height:100%}
+.ob-route,.ob-detail{position:absolute;left:23px;font-size:13px;color:#cae2ff;text-shadow:0 2px 6px #000;pointer-events:none}
+.ob-route{top:18px;right:23px}
+.ob-detail{bottom:17px;background:#071328ae;border-radius:9px;padding:7px 12px;border:1px solid var(--edge)}
+.ob-detail b{color:#fff}
+#orbit .ob-point{background:none;box-shadow:none;border:0;position:absolute;transform:translate(-50%,-50%);width:80px;height:80px;padding:0;border-radius:50%;opacity:1}
+.ob-point span{position:absolute;top:calc(50% + var(--shift));left:50%;transform:translateX(-50%);white-space:nowrap;background:#061330c9;border:1px solid #98b3dc50;color:#d5e6fb;font-size:13px;padding:4px 11px;border-radius:12px}
+.ob-point.done span{color:var(--teal)}
+.ob-point.current span{background:var(--ice);border-color:#cbf9ff;color:#031832}
+.ob-point:hover span,.ob-point[aria-pressed=true] span{border-color:white;box-shadow:0 0 22px #35b7ff80}
+.ob-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin:18px 0}
+.ob-grid.ob-setup{grid-template-columns:repeat(2,minmax(0,1fr))}
+.ob-card,.ob-history,.ob-picker a,#orbit dialog{border:1px solid var(--edge);border-radius:20px;padding:22px;background:linear-gradient(128deg,#102347eb,#091630 80%);min-width:0}
+.ob-card.ob-daily{background:radial-gradient(ellipse at 115% -25%,#128fe353,transparent 58%),linear-gradient(135deg,#102e59,#091834);border-color:#58c6ff6b}
+#orbit h2{color:#f4f8ff;font-size:clamp(23px,2.1vw,30px);letter-spacing:-.032em;line-height:1.11;margin:12px 0}
+#orbit p{margin:12px 0 17px}
+#orbit .ob-card small{display:block;font-size:12px;margin:9px 0 0;font-weight:450}
+#orbit button:not(.ob-point){border-radius:10px}
+#orbit button.primary{background:linear-gradient(118deg,#89edff,#53b9ff);color:#00182e;border:0;font-weight:750}
+#orbit button.primary:enabled:hover{box-shadow:0 0 24px #00bbff55;filter:brightness(1.1)}
+#orbit button:disabled:not(.ob-point){opacity:.7}
+.ob-wide{width:100%}
+#orbit .ob-quiet{background:none;border-color:transparent;color:var(--frost);font-size:13px}
+#orbit .ob-quiet:hover{color:#ffafb4}
+.ob-chain{margin:20px 0;color:var(--teal)}
+.ob-chain i,.ob-chain i.on{flex:1;height:6px}
+.ob-card .ob-line{font-size:14px;margin:9px 0}
+.ob-card .ob-me{margin-top:19px;color:var(--frost);font-size:13px}
+.ob-me b,.ob-task b{color:var(--ice)}
+.ob-task.earned,.ob-task.earned b{color:var(--teal)}
+#orbit .ob-vote{position:relative;overflow:hidden;padding:11px 14px;text-align:left;width:100%;margin-bottom:7px}
+.ob-vote span{font-size:24px;color:#ffdb97}
+.ob-vote[data-action=lunar] span{color:#adbeff}
+.ob-vote strong{flex:1}
+#orbit button.ob-vote small{margin:1px 0}
+.ob-vote[aria-pressed=true]{background:#2673b729}
+.ob-vote i{position:absolute;height:3px;bottom:0;left:0}
+.ob-vote[data-action=lunar] i{background:#a4a8ff}
+.ob-badges{display:grid;grid-template-columns:1fr 1fr;gap:12px;font-size:12px;margin:18px 0}
+.ob-badges div{display:grid;place-items:center;gap:3px;border:1px solid var(--edge);border-radius:12px;padding:8px;color:#aabed8}
+.ob-badges .got{background:#51ffda0d;color:var(--teal);border-color:#51ffda55}
+.ob-badges span{font-size:28px}
+.ob-card code{display:block;user-select:all;word-break:break-all;margin:13px 0;color:var(--teal)}
+.ob-idea{white-space:pre-wrap;border-left:3px solid var(--mint);padding-left:12px}
+#orbit form label{display:block;flex:1;font-size:14px;margin-bottom:12px;color:var(--frost)}
+#orbit input,#orbit select{display:block;width:100%;background:#030e24;margin-top:6px;color:white}
+#orbit dialog{background:#0d2044}
+#orbit dialog::backdrop{background:#020a1dde}
+.ob-history,.ob-picker{margin-top:20px}
+.ob-history .ob-line{padding:10px 0}
+.ob-picker a{display:flex;justify-content:space-between;margin:9px 0;gap:10px}
+.ob-picker a:hover{border-color:var(--mint)}
+.ob-foot{display:block;padding:18px 0}
+@media(max-width:980px){
+  .ob-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .ob-hero{gap:14px}
+}
+@media(max-width:710px){
+  .ob-grid,.ob-grid.ob-setup{grid-template-columns:1fr}
+  .ob-hero{margin:21px 0}
+  .ob-energy{width:100%}
+  .ob-route,.ob-detail{font-size:11px;left:12px}
+  .ob-route{right:12px;top:14px;gap:8px}
+  .ob-route .ob-label{font-size:9px;letter-spacing:.07em}
+  .ob-route span{white-space:nowrap}
+  #orbit .ob-controls button{font-size:12px;padding:7px}
+  .ob-point span{font-size:11px;padding:4px 7px}
+  .ob-card,.ob-history{padding:17px}
+}
+@media(max-width:680px){
+  .ob-map{height:461px}
+  #orbit .ob-point{width:54px;height:54px}
+  .ob-detail{left:auto;right:12px;bottom:12px;flex-direction:column;align-items:flex-end;max-width:59%;gap:2px}
+}
+@media(prefers-reduced-motion:no-preference){
+  .ob-point.current span{animation:ob-pulse 4s ease-in-out infinite}
+  @keyframes ob-pulse{50%{box-shadow:0 0 22px #25c6ffab}}
+}
+
+#orbit dialog.ob-replay{width:min(94vw,1040px);max-width:94vw;max-height:92svh;padding:clamp(12px,2vw,24px)}
+.ob-replay .ob-map{margin:8px 0 16px;height:clamp(244px,32vw,366px)}
+.ob-replay .ob-controls{margin-bottom:20px}
+.ob-replay .ob-scene p{color:var(--ice)}
+@media(max-width:690px){.ob-replay .ob-map{height:320px}}
+</style></head>
+<body class="n6"><main class="shell"><div id="orbit" data-gid="" data-csrf="">
+    <div id="ob-live" role="status" aria-live="polite"></div>
+    <div id="ob-view"><p>Csillagtérkép betöltése…</p></div>
+    <noscript>A térképhez engedélyezd a JavaScriptet.</noscript>
+  </div></main>
+<script>window.OrbitTrial=(function trial(rules) {
+  let now,run,crew,me;
+  const votes=()=>rules.tally(run,crew);
+  const earn=(p,k)=>rules.earn(run,p,k,now,crew.indexOf(p)%2===1,votes());
+  function wave(size) {
+    for(let i=1;i<crew.length && size && !run.closed;i++){
+      const p=crew[i];
+      if (!rules.available(p,'signal',now)) continue;
+      earn(p,'signal');
+      size--;
+    }
+  }
+  function seed(){
+    now=Date.parse('2027-01-08T17:00:00Z');
+    run=rules.launch({title:'Horizont expedíció',goal:500,days:14},now);
+    crew=Array.from({length:26},()=>rules.pilot());
+    me=crew[0];
+    me.tracking=true;
+    for (let i=0;i<2;i++) {
+      for (const p of crew.slice(1,12)) rules.vote(run,p,i,i?'lunar':'solar');
+      earn(me,'signal');wave(25);now+=rules.dayMs;
+    }
+    for (let i=1;i<15;i++)rules.vote(run,crew[i],2,i%2?'solar':'lunar');
+    wave(2);
+  }
+  seed();
+  function request(type,input) {
+    let result={};
+    if (type==='restart') seed();
+    if (type==='signal') result=earn(me,'signal');
+    if (type==='vote') rules.vote(run,me,input.sector,input.route);
+    if (type==='track') me.tracking=input.enabled;
+    if (type==='leave') {me.active=false;me.tracking=false;me.vote='';}
+    if (type==='join') me.active=true;
+    if (type==='wave') {
+      if (!crew.slice(1).some(p=>rules.available(p,'signal',now))) now+=rules.dayMs;
+      if (now<run.end) {
+        wave(11);
+        if (!run.closed && rules.available(me,'voice',now)) earn(me,'voice');
+      }
+    }
+    if (type==='nextDay')now+=rules.dayMs;
+    const state={guild:'NEXA Community',manager:false,ai:false,sources:['message','voice','reaction','stream'],archive:[],run:null};
+    if (run.closed||now>=run.end) {
+      const {title,points,goal}=run;
+      state.archive.push({id:'demo',log:run.log,started:run.started,title,points,goal,worlds:run.log.length,end:run.closed||run.end,reason:run.reason||'timeout',score:me.score});
+    } else state.run={...rules.snapshot(run,me,votes(),crew.filter(p=>p.active).length,now),id:'demo',host:true,ally:'Luna Station'};
+    return {state,result};
+  }
+  return {clock:()=>now,request};
+})((()=>{const module={exports:{}};
+'use strict';
+// A single ruleset for Discord, the dashboard and the offline release sandbox.
+const worlds=['Vega','Lyra','Aurora','Titan','NEXA Prime'];
+const rewards={signal:3,message:2,reaction:3,voice:4,stream:2};
+const bits={signal:1,message:2,reaction:4,voice:8,stream:16};
+const dayMs=86400000;
+const fmt=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Budapest',year:'numeric',month:'2-digit',day:'2-digit'});
+const day=now=>Date.parse(fmt.format(now)+'T00:00:00Z')/dayMs;
+const threshold=(goal,n)=>Math.ceil(goal*n/worlds.length);
+function check(ok,code='invalid') {
+  if (!ok) throw Object.assign(new Error('ORBIT '+code),{orbit:code});
+}
+function plan(title,goal,days) {
+  title=String(title||'').trim();
+  check(title && title.length<=48 && !/[\u0000-\u001f\u007f@<>]|https?:|discord\.gg/i.test(title));
+  check(Number.isInteger(goal) && goal>=50 && goal<=50000 && [7,14,28].includes(days));
+  return {title,goal,days};
+}
+function launch(settings,now) {
+  const {title,goal,days}=plan(settings.title,settings.goal,settings.days);
+  return {title,goal,started:now,end:now+days*dayMs,points:0,guestPoints:0,log:[],bonus:'',day:day(now),chain:0};
+}
+function pilot() {
+  return {active:true,tracking:false,day:0,mask:0,score:0,signals:0,streak:0,last:0,sector:-1,vote:''};
+}
+function available(p,key,now) {
+  return p?.active && (key==='signal'||p.tracking) && (p.day!==day(now)||!(p.mask & bits[key]));
+}
+function gain(state,key) {
+  return rewards[key]+((state.bonus==='solar' && key==='signal')||(state.bonus==='lunar' && key!=='signal')?2:0);
+}
+function tally(state,crew) {
+  const votes={solar:0,lunar:0};
+  for (const p of crew) if (p.active && p.sector===state.log.length && p.vote) votes[p.vote]++;
+  return votes;
+}
+function vote(state,p,sector,route) {
+  check(p?.active,'join');
+  check(sector===state.log.length && sector<4 && !state.closed,'stale');
+  check(['solar','lunar'].includes(route));
+  p.sector=sector;
+  p.vote=route;
+}
+// One receipt per Budapest calendar day and source, regardless of how much XP was awarded.
+function earn(s,p,key,now,guest,votes) {
+  check(Object.hasOwn(bits,key));
+  check(!s.closed && now<s.end,'stale');
+  check(p?.active,'join');
+  check(available(p,key,now),'used');
+  const today=day(now);
+  if (s.day!==today) {s.chain=0;s.day=today;}
+  if (p.day!==today) {p.day=today;p.mask=0;}
+  p.mask|=bits[key];
+  const base=gain(s,key);
+  let extra=0;
+  if (key==='signal') {
+    p.signals++;
+    p.streak=p.last===today-1?p.streak+1:1;
+    p.best=Math.max(p.best||0,p.streak);
+    p.last=today;
+    if (++s.chain%3===0) extra=3;
+  }
+  p.score+=base;
+  s.points+=base+extra;
+  if (guest) s.guestPoints+=base+extra;
+  if (s.points>=threshold(s.goal,s.log.length+1)) {
+    const route=s.log.length===4?'':votes.lunar>votes.solar?'lunar':votes.solar?'solar':'';
+    s.log.push({at:now,points:s.points,route,solar:votes.solar,lunar:votes.lunar});
+    s.bonus=route;
+    if (s.log.length===worlds.length) {s.closed=now;s.reason='win';}
+  }
+  return {base,extra};
+}
+function badges(p,won) {
+  if (!p) return [];
+  return [p.signals && 'first',p.best>=3 && 'streak',p.score>=25 && 'pilot',won && p.score>0 && 'prime'].filter(Boolean);
+}
+function snapshot(s,p,votes,count,now) {
+  const n=s.log.length;
+  const me=p && {joined:p.active,tracking:p.tracking,score:p.score,signals:p.signals,
+    streak:p.last>=day(now)-1?p.streak:0,vote:p.sector===n?p.vote:'',badges:badges(p,s.reason==='win')};
+  return {title:s.title,started:s.started,end:s.end,closed:s.closed||null,reason:s.reason||'',
+    goal:s.goal,points:s.points,guestPoints:s.guestPoints,log:s.log,bonus:s.bonus,count,votes,me,
+    next:threshold(s.goal,Math.min(5,n+1)),chain:s.day===day(now)?s.chain:0,
+    missions:Object.keys(bits).map(key=>({key,value:gain(s,key),done:p?.day===day(now) && !!(p.mask&bits[key])}))};
+}
+module.exports={worlds,dayMs,day,plan,launch,pilot,threshold,available,tally,vote,earn,badges,snapshot,check};
+
+return module.exports;})());</script>
+<script>'use strict';
+(()=>{
+  const names=['Vega','Lyra','Aurora','Titan','NEXA Prime'];
+  const colors=['#73e6ff','#ffc07d','#70fff2','#caafff','#ffca68'];
+  const sprites=new Map(),tau=Math.PI*2;
+  const frac=n=>n-Math.floor(n);
+  function seed(n){return ()=>{n=(Math.imul(n,1664525)+1013904223)>>>0;return n/4294967296;};}
+  const rnd=seed(2027),grid=Float32Array.from({length:65536},rnd);
+  function noise(x,y) {
+    const i=Math.floor(x),j=Math.floor(y);
+    let u=frac(x),v=frac(y);
+    u*=u*(3-2*u);v*=v*(3-2*v);
+    const at=(a,b)=>grid[(a&255)+256*(b&255)];
+    return (at(i,j)*(1-u)+at(i+1,j)*u)*(1-v)+(at(i,j+1)*(1-u)+at(i+1,j+1)*u)*v;
+  }
+  function clouds(x,y) {
+    return .52*noise(x,y)+.26*noise(2.1*x,2.1*y)+.13*noise(4.5*x,4.5*y)+.07*noise(9*x,9*y)+.04*noise(x*21,y*21);
+  }
+  const palettes=[
+    [[16,58,162],[60,198,254],[198,249,255]],
+    [[112,35,32],[245,119,60],[255,231,173]],
+    [[8,55,123],[1,154,158],[170,255,234]],
+    [[49,22,131],[157,104,224],[250,194,249]],
+    [[218,71,26],[255,158,43],[255,251,194]]
+  ];
+  // Spherical coordinates, seeded surface textures, directional light and atmospheric rim.
+  function sphere(index) {
+    if (sprites.has(index)) return sprites.get(index);
+    const size=280,c=document.createElement('canvas');
+    c.width=c.height=size;
+    const ctx=c.getContext('2d'),img=ctx.createImageData(size,size);
+    const palette=palettes[index];
+    for(let i=0;i<size*size;i++) {
+      const x=(i%size+.5)*2/size-1,y=(Math.floor(i/size)+.5)*2/size-1;
+      const z2=1-x*x-y*y;
+      if (z2<0) continue;
+      const z=Math.sqrt(z2),u=Math.atan2(x,z)*3.2+index*31,v=Math.asin(y)*3.2;
+      const f=clouds(u,v);
+      const mix=index===3?.5+.33*Math.sin((v+x*.7)*8+f*2)+.18*Math.cos(21*v+14*x):
+        index===2?(f<.53?f*.6:.6+(f-.53)*1.6)+.32*Math.max(0,Math.sin(v*5+x+f*6)):
+        index===1?.6*f+.21+.23*Math.cos(v*10+f*9-x*14):.46+(f-.49)*2.8;
+      const w=Math.min(1,Math.max(0,mix))*2,l=w<1?0:1;
+      const diffuse=Math.max(0,-.7*x-.55*y+.4*z);
+      const light=index===4?.9+.15*f:.12+1.08*diffuse;
+      for(let k=0;k<3;k++){
+        const tone=palette[l][k]*(1-w+l)+palette[l+1][k]*(w-l);
+        img.data[i*4+k]=tone*light+palette[2][k]*Math.pow(1-z,3)*(.32+.8*diffuse)+[3,7,23][k];
+      }
+      img.data[i*4+3]=255*Math.min(1,z2*size/4);
+    }
+    ctx.putImageData(img,0,0);sprites.set(index,c);return c;
+  }
+  function haze(c,x,y,r,color) {
+    const g=c.createRadialGradient(x,y,0,x,y,r);
+    g.addColorStop(0,color);g.addColorStop(1,color.slice(0,7)+'00');
+    c.fillStyle=g;c.fillRect(x-r,y-r,2*r,2*r);
+  }
+  function world(c,i,x,y,r) {
+    c.save();c.translate(x,y);
+    haze(c,0,0,r*(i===4?2.45:1.75),colors[i]+'9a');
+    c.rotate(-.29);
+    function ring(front) {
+      for(let k=0;k<28;k++){
+        if(k===16||k===17)continue;
+        c.strokeStyle=colors[i]+(k%4?'b0':'54');c.lineWidth=r*.023;
+        c.beginPath();c.ellipse(0,0,r*(1.3+.021*k),r*(.32+.007*k),0,front?0:Math.PI,front?Math.PI:tau);c.stroke();
+      }
+    }
+    if(i===3)ring(false);
+    c.drawImage(sphere(i),-r,-r,r*2,r*2);
+    if(i===3)ring(true);
+    c.restore();
+  }
+  function sky(c,w,h) {
+    c.fillStyle='#040a20';c.fillRect(0,0,w,h);
+    const rand=seed(2712);
+    c.globalCompositeOperation='screen';
+    for(let i=0;i<70;i++){
+      const u=rand();
+      haze(c,w*u,h*(.78-.6*u+rand()*.36-.18),h*(.15+rand()*.67),u<.55?'#075bb51d':'#612aae1e');
+    }
+    for(let i=0;i<w*h/185;i++){
+      const x=rand()*w,y=rand()*h,b=rand();
+      c.fillStyle='rgba(204,231,255,'+(.17+b*.7)+')';
+      c.beginPath();c.arc(x,y,.23+Math.pow(b,7)*.99,0,tau);c.fill();
+      if (b>.984) {
+        haze(c,x,y,8,'#49afff88');
+        c.fillRect(x-.36,y-3.8,.72,7.6);c.fillRect(x-3.8,y-.36,7.6,.72);
+      }
+    }
+    c.globalCompositeOperation='source-over';
+  }
+  const positions=vertical=>vertical?[[.18,.22],[.55,.29],[.8,.55],[.46,.68],[.17,.82]]:
+    [[.095,.56],[.28,.32],[.49,.56],[.704,.31],[.9,.54]];
+  let background;
+  function paint(canvas,state) {
+    const w=canvas.clientWidth,h=canvas.clientHeight;
+    if (!w||!h) return;
+    const dpr=Math.min(window.devicePixelRatio||1,2);
+    canvas.width=w*dpr;canvas.height=h*dpr;
+    const c=canvas.getContext('2d');
+    if (!background || background.width!==canvas.width || background.height!==canvas.height || background.scale!==dpr) {
+      background=document.createElement('canvas');
+      background.width=canvas.width;background.height=canvas.height;background.scale=dpr;
+      const ctx=background.getContext('2d');ctx.scale(dpr,dpr);sky(ctx,w,h);
+    }
+    c.drawImage(background,0,0);c.scale(dpr,dpr);
+    const mobile=w<610;
+    const coords=positions(mobile).map(([x,y])=>[x*w,y*h]);
+    const n=state.log.length;
+    const base=mobile?Math.min(w*.067,26):Math.min(w*.038,47);
+    const start=n===0?0:Math.ceil(state.goal*n/5);
+    const toNext=Math.max(0,Math.min(1,(state.points-start)/Math.max(1,state.next-start)));
+    const from=mobile?[-2,56]:[-10,h*.27];
+    coords.forEach(([x,y],i)=>{
+      const [a,b]=i===0?from:coords[i-1];
+      const u=(a+x)/2+(y-b)*.19,v=(b+y)/2-(x-a)*.16;
+      const pos=t=>[(1-t)**2*a+2*t*(1-t)*u+t*t*x,(1-t)**2*b+2*t*(1-t)*v+t*t*y];
+      c.save();
+      c.beginPath();c.moveTo(a,b);c.quadraticCurveTo(u,v,x,y);
+      c.setLineDash([4,6]);c.strokeStyle='#c1dfff86';c.lineWidth=1.5;c.stroke();c.setLineDash([]);
+      if (i<=n) {
+        c.strokeStyle='#66f2ff';c.shadowColor='#12bcff';c.shadowBlur=10;c.lineWidth=2;
+        const t=i===n?toNext:1;
+        const end=pos(t);
+        c.beginPath();c.moveTo(a,b);c.quadraticCurveTo(a+t*(u-a),b+t*(v-b),...end);c.stroke();
+        if (i===n) {
+          const p=Math.min(.76,.25+t*.53),[dx,dy]=pos(p),[ex,ey]=pos(p+.02);
+          c.translate(dx,dy);c.rotate(Math.atan2(ey-dy,ex-dx));c.fillStyle='#e7fcff';
+          c.beginPath();c.moveTo(11,0);c.lineTo(-8,-6);c.lineTo(-4,0);c.lineTo(-8,6);c.closePath();c.fill();
+        }
+      }
+      c.restore();
+    });
+    coords.forEach(([x,y],i)=>{
+      const r=base*(i===n?1.12:i===4?.92:i===3?.78:.76);
+      c.save();
+      if(i>n)c.globalAlpha=.6;
+      world(c,i,x,y,r);
+      if (i===n) {
+        c.strokeStyle='#98edff55';c.lineWidth=1;c.beginPath();c.arc(x,y,r+8,0,tau);c.stroke();
+        c.strokeStyle='#5deaff';c.lineWidth=2.8;c.shadowColor='#258cfd';c.shadowBlur=7;
+        c.beginPath();c.arc(x,y,r+8,-Math.PI/2,tau*toNext-Math.PI/2);c.stroke();
+      }
+      c.restore();
+    });
+    [...canvas.parentElement.querySelectorAll('[data-planet]')].forEach((el,i)=>{
+      el.style.left=coords[i][0]+'px';el.style.top=coords[i][1]+'px';
+      el.style.setProperty('--shift',(base*1.14+12)+'px');
+    });
+  }
+  function passport(s,hu) {
+    const canvas=document.createElement('canvas');
+    canvas.width=1200;canvas.height=650;
+    const c=canvas.getContext('2d');sky(c,1200,650);
+    const n=s.log?.length??s.worlds;
+    world(c,Math.max(0,n-1),930,295,165);
+    const txt=(label,y,size,color='#f2faff')=>{
+      c.font='bold '+size+'px Arial, sans-serif';c.fillStyle=color;c.fillText(label,64,y,700);
+    };
+    txt('N E X A     /     O R B I T                                      2 0 2 7',80,22,'#87dfff');
+    txt(s.title,209,64);
+    txt((s.reason==='win'?(hu?'CÉLBA ÉRTÜNK':'ARRIVED'):(hu?'CSILLAGÚTLEVÉL':'STAR PASSPORT')),266,26,'#98eaff');
+    txt((s.me?.score??s.score)+' '+(hu?'saját pont':'personal points')+'    /    '+n+' '+(hu?'bolygó':'planets'),352,35);
+    txt(s.points+' / '+s.goal+'   '+(hu?'közös energia':'crew energy'),403,26,'#bed2f4');
+    for(let i=0;i<5;i++){
+      const x=125+i*234;
+      c.globalAlpha=i<n?1:.4;
+      world(c,i,x,516,28);
+      c.fillStyle='#ffffff';c.textAlign='center';c.font='bold 20px Arial';
+      c.fillText(names[i],x,583);
+    }
+    const a=document.createElement('a');
+    a.download='NEXA-ORBIT-2027.png';a.href=canvas.toDataURL();a.click();
+  }
+  window.OrbitSky={paint,passport,names};
+})();
+</script>
+<script>'use strict';
+(()=>{
+  const root=document.getElementById('orbit');
+  if (!root) return;
+  const trial=window.OrbitTrial;
+  const {paint,passport,names}=window.OrbitSky;
+  const hu=document.documentElement.lang==='hu',t=(h,e)=>hu?h:e;
+  const esc=v=>String(v??'').replace(/[<>"'&]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const time=ms=>new Date(ms).toLocaleString(hu?'hu-HU':'en-GB',{timeZone:'Europe/Budapest',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
+  const notice=root.querySelector('#ob-live'),view=root.querySelector('#ob-view');
+  const dialog=document.createElement('dialog');dialog.className='ob-confirm';root.append(dialog);
+  const api='/orbit/'+root.dataset.gid+'/state';
+  const missionNames={signal:t('Napi jeladás','Daily beacon'),message:t('Üzenet','Message'),reaction:t('Kapott reakció','Reaction received'),voice:t('Hangcsatorna','Voice chat'),stream:t('Képernyőmegosztás','Screen share')};
+  const titles={first:t('Első jel','First light'),streak:t('3 napos sorozat','3 day streak'),pilot:t('25 saját pont','25 points'),prime:t('Célba értem','Made it home')};
+  let state,busy=false,observer,selected,idea='',secret='',timer,signature='';
+  function note(text,error=false) {
+    clearTimeout(timer);
+    notice.textContent=text;notice.toggleAttribute('data-error',error);
+    if(text)timer=setTimeout(()=>{notice.textContent='';},7000);
+  }
+  const action=(id,label,style='',extra='')=>`<button type="button" class="${style}" data-action="${id}" ${extra}>${label}</button>`;
+  const number=n=>Number(n).toLocaleString(hu?'hu-HU':'en-GB');
+  const pct=s=>Math.min(100,Math.floor(100*s.points/s.goal));
+  const tag=title=>`<div class="ob-label">${title}</div>`;
+  const currentTime=()=>trial?trial.clock():Date.now();
+  function map(r) {
+    const n=r.log.length;
+    return `<section class="ob-map" aria-label="${t('Csillagtérkép','Star map')}">
+      <canvas aria-hidden="true"></canvas>
+      <div class="ob-route">${tag('ORBIT &nbsp; / &nbsp; '+t('CSILLAGTÉRKÉP','STAR MAP'))}
+        <span>${n} / 5　${t('felfedezve','explored')}</span></div>
+      ${names.map((name,i)=>`<button type="button" data-planet="${i}" class="ob-point ${i===n?'current':i<n?'done':'future'}"
+        aria-label="${name} · ${Math.ceil(r.goal*(i+1)/5)}"><span>${i<n?'✓ ':''}${name}</span></button>`).join('')}
+      <div class="ob-detail" aria-live="polite"></div>
+    </section>`;
+  }
+  function detail(r) {
+    const i=selected??Math.min(4,r.log.length),point=r.log[i];
+    const goal=Math.ceil(r.goal*(i+1)/5);
+    const desc=point?time(point.at)+' · '+point.points+' ⚡'+(point.route?' · '+(point.route==='solar'?t('Napút','Solar'):t('Holdút','Lunar')):''):
+      t('Még ','')+number(goal-r.points)+t(' energia',' energy left');
+    view.querySelector('.ob-detail').innerHTML=`<b>0${i+1}　${names[i]}</b><span>${desc}</span>`;
+    for(const node of view.querySelectorAll('[data-planet]')) node.setAttribute('aria-pressed',String(+node.dataset.planet===i));
+  }
+  function crew(r) {
+    const m=r.me,first=r.missions[0],joined=m?.joined;
+    const next=3-r.chain%3;
+    return `<section class="ob-card ob-daily">${tag(t('SAJÁT KÜLDETÉS','YOUR MISSION'))}
+      <h2>${joined?t('Napi jeladás','Daily beacon'):t('Szállj fedélzetre!','Join the crew')}</h2>
+      <p>${r.other?t('A szövetséges szerveren csatlakoztál.','You joined on the allied server.'):joined?
+        t(`Még ${next} jel és a csapat kap +3 energiát. A jeladás éjfélkor újra elérhető, budapesti idő szerint.`,
+          `${next} more to earn 3 extra team points. Resets at midnight in Budapest.`):
+        t('Jelzéseiddel és szavazataiddal halad a csapat. Az XP-követés külön kapcsolható be.','Send beacons and vote to help the crew. XP tracking is optional.')}</p>
+      <div class="ob-chain">${[0,1,2].map(i=>`<i class="${i<r.chain%3?'on':''}"></i>`).join('')}<b>+3</b></div>
+      ${r.other?'':joined?action('signal',first.done?t('✓ Ma már jeleztél','✓ Sent today'):t('Jeladás','Light beacon')+'　+'+first.value+' ⚡','primary ob-wide',first.done?'disabled':''):
+        action('join',t('Csatlakozom','Join expedition')+'　→','primary ob-wide')}
+      ${joined?`<div class="ob-line ob-me"><span>${t('Saját energia','Your energy')} <b>${m.score}</b></span><span>${m.streak} ${t('nap zsinórban','days in a row')}</span></div>`:''}
+    </section>`;
+  }
+  function vote(r) {
+    const n=r.log.length;
+    const options=[['solar','☀',t('Napút','Solar'),t('+2 minden napi jelhez','+2 per beacon')],['lunar','☾',t('Holdút','Lunar'),t('+2 minden XP-feladathoz','+2 per XP mission')]];
+    const count=r.votes.solar+r.votes.lunar;
+    return `<section class="ob-card">${tag(t('ÚTVONALSZAVAZÁS','ROUTE VOTE'))}
+      <h2>${n<4?t('Merre tovább?','Which way next?'):t('Az utolsó szakasz','Final approach')}</h2>
+      <p>${r.bonus?t('Aktív bónusz','Active bonus')+' · '+options.find(o=>o[0]===r.bonus)[3]+'. ':''}
+      ${n<4?t('A következő bolygónál a többség választ bónuszt a következő szakaszra. Döntetlennél a Napút nyer.','The majority chooses the next sector’s bonus when you arrive. Ties favor Solar.'):
+        t('A közös cél már közel van. Még egy utolsó összefogás kell!','One last push to reach NEXA Prime!')}</p>
+      ${n<4?options.map(([key,symbol,title,bonus])=>`<button data-action="${key}" class="ob-vote" aria-pressed="${r.me?.vote===key}" ${r.me?.joined?'':'disabled'}>
+        <span>${symbol}</span><strong>${title}<small>${bonus}</small></strong><b>${r.votes[key]}</b>
+        <i style="width:${count?r.votes[key]*100/count:0}%"></i></button>`).join(''):''}
+      <small>${n<4?t('A voksod érkezésig módosítható.','Change your vote until arrival.'):''}</small>
+    </section>`;
+  }
+  function missions(r) {
+    const m=r.me;
+    return `<section class="ob-card">${tag(t('MAI FELADATOK','DAILY MISSIONS'))}<h2>${t('Energiaforrások','Energy sources')}</h2>
+      ${r.missions.filter(o=>o.key==='signal'||state.sources.includes(o.key)).map(o=>`<div class="ob-line ob-task ${o.done?'earned':''}">
+      <span>${o.done?'✓':'○'}　${missionNames[o.key]}</span><b>+${o.value} ⚡</b></div>`).join('')}
+      <p>${state.sources.length?t('A bekapcsolás után forrásonként az első nyilvános XP-jóváírás számít naponta. Nem költöd el az XP-det.',
+        'Opt in to count the first public XP award per source each day. This never spends your XP.'):
+        t('Az XP-küldetésekhez a szerveren aktív szintrendszer kell.','XP missions require leveling on this server.')}</p>
+      ${m?.joined&&(state.sources.length||m.tracking)?action('track',m.tracking?t('XP-követés kikapcsolása','Stop XP tracking'):t('XP-követés bekapcsolása','Enable XP tracking'),'ob-wide'):''}
+    </section>`;
+  }
+  function passportPanel(r) {
+    const m=r.me;
+    return `<section class="ob-card">${tag(t('CSILLAGÚTLEVÉL','STAR PASSPORT'))}
+      <h2>${m?.badges.length||0} / 4 ${t('jelvény','badges')}</h2>
+      <div class="ob-badges">${Object.entries(titles).map(([k,label],i)=>`<div class="${m?.badges.includes(k)?'got':''}"><span>${['✦','☄','✧','♛'][i]}</span>${label}</div>`).join('')}</div>
+      ${m?action('save',t('Útlevél letöltése','Download passport')+' ↓','ob-wide'):''}
+      ${m?.joined?action('leave',t('Kilépés az expedícióból','Leave expedition'),'ob-quiet ob-wide'):''}
+    </section>`;
+  }
+  function forecasts(r) {
+    const left=Math.max(1,Math.ceil((r.end-currentTime())/86400000));
+    const pace=Math.ceil((r.goal-r.points)/left);
+    return `<section class="ob-card">${tag(t('NAVIGÁTOR','NAVIGATOR'))}
+      <h2>${pace} ⚡ / ${t('nap','day')}</h2>
+      <p>${t(`Ennyi kell átlagosan a célhoz a hátralévő ${left} napban. A jelenlegi bónusszal naponta ${Math.ceil(pace/r.missions[0].value)} jel önmagában is elég lenne.`,
+        `Daily pace for the remaining ${left} days. At the current bonus, ${Math.ceil(pace/r.missions[0].value)} beacons a day would cover this.`)}</p>
+      ${state.ai && r.me?.joined?`${action('plan','✦　'+t('Programötlet a NEXA AI-tól','Ask NEXA AI for an event'),'ob-wide')}
+        <small>${t('A Gemini csak a játék összesített számait kapja meg.','Gemini only receives aggregate game numbers.')}</small>`:''}
+      ${idea?`<p class="ob-idea">${esc(idea)}</p>`:''}
+    </section>`;
+  }
+  function alliance(r) {
+    const allowed=state.manager && r.host && !r.detached && state.canPartner;
+    const name=esc(r.ally||t('Második legénység','Second crew'));
+    return `<section class="ob-card">${tag(t('SZÖVETSÉG','ALLIANCE'))}<h2>${r.ally?name:r.detached?t('Lezárult','Ended'):t('Két szerver, egy cél','Two servers, one goal')}</h2>
+      ${r.ally?`<div class="ob-line"><b>${esc(state.guild)}</b><span>${r.host?r.points-r.guestPoints:r.guestPoints} ⚡</span></div>
+        <div class="ob-line"><b>${name}</b><span>${r.host?r.guestPoints:r.points-r.guestPoints} ⚡</span></div>`:`<p>${t('A két szerver kezelői együtt dönthetnek a társulásról.','Managers on both servers decide whether to team up.')}</p>`}
+      <p>${t('Csak a szerver neve és a közös játék összesített adatai láthatók.','Only the server name and aggregate game data are shared.')}</p>
+      ${allowed&&!r.ally?r.request?`<p><b>${esc(r.request.name)}</b> · ${esc(r.request.guild)}</p>
+        ${action('accept',t('Jóváhagyás','Approve'),'primary')} ${action('cancel',t('Elutasítás','Decline'))}`:
+        `${action('invite',t('Egyszeri kód létrehozása','Create single-use code'),'ob-wide')}
+        ${r.inviteUntil?`${secret?' <code>'+esc(secret)+'</code>':''}<small>${t('Csak a partner kezelőjének add át! Lejárat','Share only with the other manager. Expires')} · ${time(r.inviteUntil)}</small>
+        ${action('cancel',t('Kód visszavonása','Revoke code'))}`:''}`:''}
+    </section>`;
+  }
+  function lobby() {
+    if (trial) return '';
+    if (!state.manager) return `<section class="ob-card"><h2>${t('Várakozás az indulásra','Waiting for launch')}</h2><p>${t('A szerver kezelője indíthat új expedíciót.','A server manager can start a new expedition.')}</p></section>`;
+    return `<div class="ob-grid ob-setup">
+      <form class="ob-card" data-form="create">${tag(t('SZERVERKEZELŐ','SERVER MANAGER'))}<h2>${t('Új expedíció','New expedition')}</h2>
+      <label>${t('Az út neve','Expedition name')}<input name="title" maxlength="48" required value="Horizont 2027"></label>
+      <div class="ob-line"><label>${t('Energiacél','Energy goal')}<input type="number" name="goal" value="150" min="50" max="50000" required></label>
+      <label>${t('Időtartam','Duration')}<select name="days">${[7,14,28].map(n=>`<option value="${n}" ${n===14?'selected':''}>${n} ${t('nap','days')}</option>`).join('')}</select></label></div>
+      <p class="ob-hint"></p><button class="primary">${t('Indítás','Launch')}　↗</button></form>
+      ${state.canPartner?`<form class="ob-card" data-form="request">${tag(t('SZÖVETSÉG','ALLIANCE'))}
+      <h2>${t('Van meghívód?','Have an invite?')}</h2>
+      <p>${t('Kérj kódot a másik szerver kezelőjétől. A jóváhagyásra a kód létrehozásától tíz perc van.','Ask the other manager for a code. Approval is due within ten minutes of issue.')}</p>
+      <label>${t('Egyszeri kód','Single-use code')}<input name="code" autocomplete="off" spellcheck="false" required pattern="[a-f0-9]{24}" maxlength="24"></label>
+      <button>${t('Csatlakozási kérelem','Request alliance')}</button></form>`:''}</div>`;
+  }
+  function hint() {
+    const f=view.querySelector('[data-form="create"]');
+    if (!f) return;
+    const n=Math.ceil(f.elements.goal.value/3/f.elements.days.value);
+    f.querySelector('.ob-hint').textContent=t(`Bónuszok nélkül napi ${n} jeladás elég a célhoz.`,`${n} daily beacons will reach the goal without bonuses.`);
+  }
+  function archive() {
+    const reasons={left:t('Kiváltatok','Withdrew'),stopped:t('Leállítva','Stopped'),win:'✦ NEXA Prime',timeout:t('Lejárt','Expired')};
+    return !state.archive.length?'':`<section class="ob-history">${tag(t('ÚTINAPLÓ　 /　 30 NAP','FLIGHT LOG　 /　 30 DAYS'))}
+      ${state.archive.map((item,i)=>`<div class="ob-line"><strong>${esc(item.title)}</strong><span>${time(item.end)} · ${reasons[item.reason]}</span>
+      <span>${item.worlds}/5　${item.points} / ${item.goal} ⚡</span>
+      ${item.log.length?action('replay',t('Út visszajátszása','Replay voyage'),'','data-pos="'+i+'"'):''}
+      ${item.score?action('saved',t('Útlevél','Passport')+' · '+item.score+' ↓','','data-pos="'+i+'"'):''}</div>`).join('')}</section>`;
+  }
+  function replay(item) {
+    // Replay the real votes and milestones locally. No new scores or messages.
+    let index=0,interval;
+    const count=item.log.length;
+    dialog.classList.add('ob-replay');
+    dialog.innerHTML=`<div class="ob-line"><div>${tag('ORBIT　 /　 REPLAY')}<h2>${esc(item.title)}</h2></div>
+      <button data-close>${t('Bezárás','Close')}</button></div>
+      <div class="ob-map"><canvas aria-hidden="true"></canvas></div>
+      <div class="ob-controls">${names.slice(0,count).map((name,i)=>`<button data-step="${i}">${name}</button>`).join('')}</div>
+      <div role="status" class="ob-scene"></div>`;
+    const canvas=dialog.querySelector('canvas'),buttons=dialog.querySelectorAll('[data-step]');
+    const show=i=>{
+      index=i;
+      const at=item.log[i];
+      paint(canvas,{log:item.log.slice(0,i+1),goal:item.goal,points:at.points,next:Math.ceil(item.goal*(i+2)/5)});
+      buttons.forEach((b,j)=>b.setAttribute('aria-pressed',String(j===i)));
+      dialog.querySelector('.ob-scene').innerHTML=`<h2>0${i+1}　${names[i]}</h2><p>${time(at.at)}　·　${at.points} ⚡</p>
+        ${i===4?t('Mind az öt bolygót elértétek!','All five planets reached!'):
+          `☀ ${at.solar}　 ☾ ${at.lunar}　 ·　${at.route==='lunar'?t('Holdút','Lunar'):at.route==='solar'?t('Napút','Solar'):t('Bónusz nélkül','No bonus')}`}`;
+      if (i===count-1) clearInterval(interval);
+    };
+    buttons.forEach((b,i)=>b.onclick=()=>{clearInterval(interval);show(i);});
+    dialog.querySelector('[data-close]').onclick=()=>dialog.close();
+    const resize=new ResizeObserver(()=>show(index));
+    dialog.onclose=()=>{clearInterval(interval);resize.disconnect();dialog.classList.remove('ob-replay');};
+    dialog.showModal();
+    resize.observe(canvas);
+    if (count>1 && !matchMedia('(prefers-reduced-motion: reduce)').matches)
+      interval=setInterval(()=>show(index+1),2800);
+  }
+  function render() {
+    observer?.disconnect();
+    const r=state.run,win=!r&&state.archive[0]?.reason==='win';
+    view.innerHTML=`<header class="ob-top">
+      <div class="ob-brand"><i></i>NEXA　<span>ORBIT</span><small>2027</small></div>
+      ${trial?`<div class="ob-controls"><b>DEMÓ</b>${r?action('wave','+ Csapatjelek')+action('nextDay','Következő nap →'):''}${action('restart','↺ Újrakezdés')}</div>`:
+        `<div class="ob-controls"><a href="/orbit">${t('Szerverváltás','Change server')}</a>${action('refresh','↻ '+t('Frissítés','Refresh'))}</div>`}</header>
+      <div class="ob-hero"><div>${tag(esc(state.guild)+(r?.ally?'　 ×　 '+esc(r.ally):''))}
+        <h1>${r?esc(r.title):win?t('Célba értünk!','We made it!'):t('Irány a NEXA Prime','Set course for NEXA Prime')}</h1>
+        ${r?`<div class="ob-sub"><span>${r.count} ${t('pilóta','pilots')}</span>　·　${t('Határidő','Ends')}　${time(r.end)} (Budapest)</div>`:
+          `<p>${win?t('Mind az öt bolygót elértétek. Töltsd le az útleveled az útinaplóból!','You reached all five worlds. Get your passport from the flight log!'):
+            t('Öt bolygó, közös döntések. A napi jeladás XP nélkül is működik.','Five planets, shared decisions. No XP needed for daily beacons.')}</p>`}
+      </div>${r?`<div class="ob-energy">${tag(t('KÖZÖS ENERGIA','CREW ENERGY'))}
+        <div class="ob-line"><b>${number(r.points)} <small>/ ${number(r.goal)} ⚡</small></b><span>${pct(r)}%</span></div>
+        <div class="ob-bar"><i style="width:${pct(r)}%"></i></div></div>`:''}</div>
+      ${r?map(r):win?map(state.archive[0]):''}
+      ${r?`<div class="ob-grid">${crew(r)+vote(r)+missions(r)+passportPanel(r)+forecasts(r)+alliance(r)}</div>`:''}
+      ${archive()}${r?state.manager?action('end',r.host?t('Expedíció lezárása','End expedition'):t('Kilépés a szövetségből','Leave alliance'),'ob-quiet'):'' :lobby()}
+      ${trial?'<small class="ob-foot">Interaktív előnézet · A demó adatai a böngészőben maradnak és újratöltéskor törlődnek.</small>':''}`;
+    hint();
+    if (r||win) {
+      const canvas=view.querySelector('canvas'),s=r||state.archive[0];
+      detail(s);
+      observer=new ResizeObserver(()=>paint(canvas,s));
+      observer.observe(canvas);
+    }
+  }
+  function confirmAction(type,params,send) {
+    const r=state.run;
+    const share=t('A két szerver látja egymás nevét, a közös expedíció nevét és összesített eredményeit.',
+      'Both servers will see each other’s names, the shared expedition title and aggregate progress.');
+    const text={
+      create:t('Induljon az expedíció ezen a szerveren?','Launch on this server?')+` ${params.title} · ${params.goal} ⚡ · ${params.days} ${t('nap','days')}`,
+      leave:t('Kilépsz? A szavazatod törlődik, az XP-követés leáll. A megszerzett energia megmarad.','Leave? Your vote is removed and XP tracking stops. Earned energy stays.'),
+      end:r?.host?t('Lezárod ezt az expedíciót minden résztvevő szerveren? Nem folytatható.','End the expedition for all participating servers? This cannot be undone.'):
+        t('A szervered kilép a szövetségből. A másik csapat folytathatja az utat.','Your server will leave the alliance. The host can continue alone.'),
+      request:t('Elküldöd a szerver nevét és azonosítóját a meghívónak? ','Share the server name and ID with the host? ')+share,
+      invite:t('Új kódot készítesz? Ez felülírja az előzőt. A csatlakozást neked kell jóváhagynod.','Issue a new code? This replaces the previous one. You must still approve the request.'),
+      accept:`${r?.request?.name} · ${r?.request?.guild} — ${share}`
+    }[type];
+    if (!text) return send();
+    dialog.innerHTML=`<form method="dialog"><h2>NEXA ORBIT</h2><p>${esc(text)}</p>
+      <div class="ob-controls"><button value="cancel" autofocus>${t('Mégse','Cancel')}</button><button class="primary" value="ok">${t('Megerősítés','Confirm')}</button></div></form>`;
+    dialog.returnValue='';
+    dialog.onclose=()=>{if(dialog.returnValue==='ok')send();};
+    dialog.showModal();
+  }
+  async function load(type='',params={},silent=false) {
+    if (busy||dialog.open) return;
+    busy=true;
+    if (!silent) view.setAttribute('aria-busy','true');
+    let retry=false;
+    try {
+      let data;
+      if (trial) data=trial.request(type,params);
+      else {
+        const response=await fetch(api,{method:type?'POST':'GET',credentials:'same-origin',cache:'no-store',
+          signal:AbortSignal.timeout(25000),body:type?new URLSearchParams({csrf:root.dataset.csrf,action:type,...params}):undefined});
+        if ([401,403,404].includes(response.status)) {
+          state=null;idea=secret=signature='';observer?.disconnect();
+          view.innerHTML=`<a href="/orbit">${t('Vissza a szerverválasztáshoz','Back to servers')} →</a>`;
+        }
+        data=await response.json();
+        if (!response.ok) {
+          retry=response.status===409 && !!type && !!state?.run;
+          note(response.status===401?t('Jelentkezz be újra.','Sign in again.'):data.error,true);
+          return;
+        }
+      }
+      const {state:updated,result}=data;
+      const sig=JSON.stringify(updated);
+      if (silent && (sig===signature||view.querySelector('form:focus-within'))) return;
+      const before=state?.run,after=updated.run;
+      if (before?.id!==after?.id || type==='restart') {idea=secret='';selected=null;}
+      if (before?.log.length!==after?.log.length) {
+        selected=null;idea='';
+        if (after?.log.length && before) note('✦　'+names[after.log.length-1]+' '+t('elérve!','reached!'));
+      } else if (result.base) note('+'+result.base+' ⚡'+(result.extra?t('　+3 közös bónusz','　+3 team bonus'):''));
+      if (result.requested) note(t('Kérelem elküldve. Várj a másik szerver jóváhagyására.','Request sent. Waiting for the host to approve.'));
+      if (before?.inviteUntil!==after?.inviteUntil) secret='';
+      if (result.code) secret=result.code;
+      if (!updated.manager||after?.request||after?.ally||type==='cancel') secret='';
+      if (!updated.ai || !after?.me?.joined) idea='';
+      else if (result.idea) idea=result.idea;
+      state=updated;signature=sig;
+      const focus=document.activeElement?.dataset.action;
+      render();
+      if (focus) [...view.querySelectorAll('[data-action]')].find(btn=>btn.dataset.action===focus)?.focus({preventScroll:true});
+      if (before && !after) root.scrollIntoView();
+    } catch {
+      note(t('Nem sikerült frissíteni a térképet. Próbáld újra.','Could not update the map. Try again.'),true);
+      if (!state) view.innerHTML=action('refresh',t('Újra','Retry'));
+    } finally {
+      busy=false;view.removeAttribute('aria-busy');
+      if (retry) void load();
+    }
+  }
+  function perform(type,values={}) {
+    const r=state.run;
+    const params={id:r?.id||'',...values,confirm:true};
+    if (type==='track') params.enabled=!r.me.tracking;
+    if (type==='accept') Object.assign(params,{request:r.request.id,guild:r.request.guild});
+    if (type==='solar'||type==='lunar') {params.sector=r.log.length;params.route=type;type='vote';}
+    confirmAction(type,params,()=>void load(type,params));
+  }
+  view.addEventListener('click',e=>{
+    const btn=e.target.closest('button');
+    if (!btn || busy) return;
+    if (btn.hasAttribute('data-planet')) {selected=Number(btn.dataset.planet);detail(state.run||state.archive[0]);return;}
+    const type=btn.dataset.action;
+    if (!type) return;
+    if (type==='refresh') return void load();
+    if (type==='replay') return replay(state.archive[Number(btn.dataset.pos)]);
+    if (type==='saved'||type==='save') return passport(type==='saved'?state.archive[Number(btn.dataset.pos)]:state.run,hu);
+    perform(type);
+  });
+  view.addEventListener('input',hint);
+  view.addEventListener('submit',e=>{
+    e.preventDefault();
+    if (!busy) perform(e.target.dataset.form,Object.fromEntries(new FormData(e.target)));
+  });
+  void load();
+  if (!trial) setInterval(()=>{
+    if (state && !document.hidden && !view.querySelector('form:focus-within')) void load('',{},true);
+  },25000);
+})();
+</script>
+</body></html>

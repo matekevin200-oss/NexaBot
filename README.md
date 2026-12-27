@@ -4,6 +4,14 @@ A meglévő NEXA továbbfejlesztése. A csomagolt futó alkalmazás a gyökér `
 
 Node >=22; az éles függőségek: discord.js 14.27.0, @discordjs/voice 0.19.2, dotenv 16.6.1, ffmpeg-static 5.2.0, opusscript 0.0.8 és pg ^8.23.0. Telepítéskor az éles adatbázist és titkokat őrizd meg.
 
+## Kiadási központ
+
+A fő tulajdonos az [Owner Centerben](https://nexabot-25vo.onrender.com/owner/launch) kezeli a tíz közösségi programot és az ORBIT-ot. Az alapállapot mindegyiknél zárt. [Kipróbálás, kiadás és visszavonás](docs/KIADASOK.md)
+
+## NEXA ORBIT · 2027-es előzetes
+
+A közösségi expedíciók alapértelmezésben ki vannak kapcsolva. [Kiadási útmutató, játékszabályok és képernyőkép](docs/ORBIT-2027.md) · [Önállóan megnyitható demó](docs/NEXA-ORBIT-2027.html)
+
 ## Fejlesztés
 
 A hiteles forrás a `src/` könyvtár; a `module-order.txt` határozza meg a csomagolás sorrendjét. A régi gyökérszintű modulfájlok nem részei a buildnek.

@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { createRequire } = require('node:module');
 
-test('existing and new music commands fit the production Discord registration payload', () => {
+test('existing and new music commands fit the production Discord registration payload', t => {
   const index = path.join(__dirname, '../src/index.js');
   const appSource = fs.readFileSync(index, 'utf8');
   const definitions = appSource.match(/body: \[\.\.\.new Map\(\[([\s\S]*?)\]\.map\(\(item\) => \[item\.name, item\]\)/);
@@ -29,6 +29,12 @@ test('existing and new music commands fit the production Discord registration pa
   const names = commands.map(command => command.name);
   const published = new Set(names);
   assert.ok(published.size <= 100, 'The global slash-command limit is 100; got ' + published.size);
+  const registry=requireApp('./launch-registry');
+  const all=t.mock.method(registry,'enabled',()=>true);
+  const hub=t.mock.method(registry,'community',()=>true);
+  const expanded=new Set(register(requireApp).map(item=>item.name));
+  assert.ok(expanded.has('orbit') && expanded.has('kozosseg') && expanded.size<=100);
+  all.mock.restore();hub.mock.restore();
   const { buildMusicCommands } = requireApp('./music');
   for (const command of buildMusicCommands()) {
     assert.equal(names.filter(name => name === command.name).length, 1, 'Music command has exactly one route: ' + command.name);
