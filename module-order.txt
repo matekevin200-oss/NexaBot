@@ -179,6 +179,11 @@ src/rewind.js
 src/rewind-web.js
 src/home-servers.js
 src/arena.js
+src/orbit-rules.js
+src/orbit.js
+src/orbit-service.js
+src/orbit-web.js
+src/orbit-discord.js
 src/arena-discord.js
 src/arena-web.js
 src/lfg.js

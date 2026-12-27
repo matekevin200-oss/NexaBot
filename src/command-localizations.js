@@ -3,6 +3,7 @@ const ENGLISH_LOCALES = Object.values(Locale).filter((locale) => locale !== 'hu'
 const TRANSLATIONS = Object.freeze({
   idokapszula: ['time-capsule','Open your own letters or choose a time to write one.'],
   'idokapszula.mikor':['when','When should the letter open?'],
+  ...(process.env.NEXA_ORBIT_2027==='1'?{orbit:['orbit','Explore your community expedition, vote and light the daily beacon.']}:{}),
   arena: ['arena','Open the channel tournament or prepare a new knockout competition.'],
   'arena.nev': ['name','New tournament name. Leave blank for the current tournament.'],
   'arena.csapat': ['team-size','Players per team. Defaults to 1v1.'],

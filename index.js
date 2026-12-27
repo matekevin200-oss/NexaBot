@@ -2984,6 +2984,7 @@ function page(lang,path,session,title,body,surface=null) {
 <nav aria-label="${t('Main navigation','Fő navigáció')}">${home?`<a href="#demo">${t('Try it','Kipróbálás')}</a><a href="#updates">${t('Updates','Frissítések')}</a>`:''}
 ${owner?`<a href="/owner"${path==='/owner'||path.startsWith('/owner?')||(path.startsWith('/owner/') && path!=='/owner/themes')?' aria-current="page"':''}>Owner Center</a>`:''}
 ${owner && themeActions(session.user.id).length?`<a href="/owner/themes"${current('/owner/themes')}>Theme Center</a>`:''}
+${require('./orbit-service').enabled()?`<a href="/orbit"${path.startsWith('/orbit')?' aria-current="page"':''}>ORBIT</a>`:''}
 <a href="/ai"${current('/ai')}>NEXA AI</a>
 <a href="/commands"${current('/commands')}>${t('Commands','Parancsok')}</a>
 ${!home?`<a href="/tudaskozpont"${current('/tudaskozpont')}>${t('Guides','Tudásközpont')}</a>`:''}
@@ -3072,6 +3073,7 @@ async function picker(client,session,guilds,search='') {
   return page(lang,'/dashboard',session,t('Servers','Szerverek'),`<section class="workspace" id="picker" data-csrf="${esc(session.csrf)}">
     ${lead(`${t('Dashboard','Kezelőfelület')} &nbsp; / &nbsp; DISCORD`,t('Your <em>servers</em>','Szervereim'),
       `<p>${t('Choose a server to open its settings.','Válassz szervert a beállítások megnyitásához.')}</p>`)}
+    ${require('./orbit-service').enabled()?`<a class="button primary" href="/orbit">◎ ORBIT · ${t('Your expedition','Expedíciód')} →</a>`:''}
     <div class="toolbar"><div class="flex wrap"><a class="button" href="/ai">✦ NEXA AI</a><button data-sort="all" aria-pressed="true">${t('All','Összes')}</button>
       ${prefs?`<button data-sort="favorite" aria-pressed="false">${t('Favorites','Kedvencek')}</button>
       <button data-sort="recent" aria-pressed="false">${t('Recent','Legutóbbiak')}</button>`:''}</div>
@@ -6842,6 +6844,7 @@ const ENGLISH_LOCALES = Object.values(Locale).filter((locale) => locale !== 'hu'
 const TRANSLATIONS = Object.freeze({
   idokapszula: ['time-capsule','Open your own letters or choose a time to write one.'],
   'idokapszula.mikor':['when','When should the letter open?'],
+  ...(process.env.NEXA_ORBIT_2027==='1'?{orbit:['orbit','Explore your community expedition, vote and light the daily beacon.']}:{}),
   arena: ['arena','Open the channel tournament or prepare a new knockout competition.'],
   'arena.nev': ['name','New tournament name. Leave blank for the current tournament.'],
   'arena.csapat': ['team-size','Players per team. Defaults to 1v1.'],
@@ -7799,6 +7802,11 @@ async function handleVoiceXp({ member, channel, start, end, streaming, rules }) 
 async function applyLevelResult({ guild, author, member, channel }, result, source) {
   if (!result?.gain || !moduleEnabled(guild.id, 'levels')) return;
   const config = getGuildConfig(guild.id);
+  if (process.env.NEXA_ORBIT_2027==='1') {
+    const keys=source==='üzenet'?['message']:source==='kapott reakció'?['reaction']:
+      [result.gain>result.bonus && 'voice',result.bonus>0 && 'stream'].filter(Boolean);
+    void require('./orbit-service').credit(guild,author.id,channel,keys).catch(()=>null);
+  }
   const previousLevel = levelForXp(result.xp - result.gain);
   const currentLevel = levelForXp(result.xp);
   const granted = await grantLevelRewards(member, currentLevel, config);
@@ -10055,6 +10063,20 @@ function isPersistentStore() {
   return persistent;
 }
 
+async function dbTransaction(work) {
+  if (!pool) throw Object.assign(new Error('Database unavailable'),{status:503});
+  const connection=await pool.connect();
+  try {
+    await connection.query('BEGIN');
+    const result=await work(connection.query.bind(connection));
+    await connection.query('COMMIT');
+    return result;
+  } catch (error) {
+    await connection.query('ROLLBACK').catch(()=>null);
+    throw error;
+  } finally { connection.release(); }
+}
+
 async function dbQuery(text, values = []) {
   if (!pool) return null;
   try {
@@ -10314,6 +10336,7 @@ module.exports = {
   setOwnerSettings,
   isPersistentStore,
   dbQuery,
+  dbTransaction,
   databaseHealth,
   checkDatabaseConnection,
   closeConfigStore,
@@ -14905,6 +14928,12 @@ function publicInfoPage(kind, session, language = 'hu') {
     privacy: ['Adatvédelmi tájékoztató', 'A NEXA Discord-azonosítókat, beállításokat, moderációs eseteket és használati statisztikát tárol. Az Arena az utolsó változás után 30 napig őrzi a nevezési neveket és eredményeket. Az időkapszula a fiókodhoz kötött leveleket titkosítva tárolja. A nyitás után 30 nappal lejárnak, de a weben előbb is törölheted őket. A képeslap a böngésződben készül. A korábbi számlaadatokat a jogszabályban előírt ideig őrizzük. A titkos kulcsok szerveroldali környezeti változók vagy hitelesített titkosítással tárolt értékek. Az Owner Center nem jelenít meg privát AI-beszélgetéseket. A személyes memória külön beleegyezést igényel. A webes chat privát. A Gemini a kérdésedet, a kapcsolódó szerveradatokat és legfeljebb négy korábbi kérdés–válasz párt dolgozhat fel. A webes előzményeket az utolsó válasz után legfeljebb 15 percig tartjuk a memóriában. A Discord-előzményekbe és az Owner Centerbe nem kerülnek be. A bot fő tulajdonosa hét napig láthatja a számára is olvasható nyilvános csatornákban megválaszolt AI-kérdéseket és a kérdezőket. Ehhez azonosítókat és időpontot tárolunk. A név és a kérdés a Discordról érkezik. A törölt és szerkesztett üzenetek, valamint a ticketek kimaradnak. A /nexa kerdes parancsnál külön megoszthatod a nevedet és az adott kérdést a fő tulajdonossal hét napra. A megosztott adatokat titkosítjuk. A megosztást a privát válasz alatt visszavonhatod.', []],
     terms: ['Felhasználási feltételek', 'A NEXA jelenleg ingyenes. A szervertulajdonos felel a jogosultságok, moderáció és helyi szabályzat jogszerű beállításáért. Visszaélés, veszélyes API-terhelés, vagy biztonsági kockázat esetén a hozzáférés felfüggeszthető.', []]
   };
+  if (require('./orbit-service').enabled()) {
+    pages.commands[2].push(['NEXA ORBIT','/orbit']);
+    pages.privacy[1]+=en?
+      ' ORBIT stores server and participant IDs, votes and scores for up to 30 days after the expedition ends. Optional public XP tasks record completion only. Allied servers share names and aggregate game progress. The optional Gemini navigator only receives aggregate game numbers.':
+      ' Az ORBIT a szerver és a résztvevők azonosítóit, szavazatait és eredményeit az expedíció végétől számított 30 napig őrzi. Az önkéntes nyilvános XP-feladatoknál csak a teljesítést jegyzi fel. A szövetséges szerverek megosztják nevüket és az összesített eredményeket. A választható Gemini navigátor csak a játék összesített számait kapja meg.';
+  }
   const [title, description, sections] = pages[kind] || pages.commands;
   const query = en ? '?lang=en' : '';
   if (kind === 'commands') {
@@ -16161,7 +16190,7 @@ async function profilePage(client, session) {
     ? guilds.slice(0, 12).map(({ oauthGuild, botGuild }) => `<a class="language-card" href="/dashboard/guild/${escapeHtml(botGuild.id)}/control">${guildIcon(oauthGuild)}<div><b>${escapeHtml(oauthGuild.name)}</b><span>${Number(botGuild.memberCount || 0).toLocaleString(en ? 'en-GB' : 'hu-HU')} ${en ? 'members' : 'tag'}</span></div></a>`).join('')
     : `<div class="notice warn">${en ? 'No manageable NEXA server is connected to this account yet.' : 'Ehhez a fiókhoz még nem tartozik kezelhető NEXA-szerver.'}</div>`;
   const content = `<section class="card profile-hero">${avatar}<div class="profile-identity"><div class="section-kicker">NEXA IDENTITY CENTER</div><h1>${escapeHtml(user.global_name || user.username)}</h1><div class="muted">@${escapeHtml(user.username)}</div><code>${escapeHtml(user.id)}</code></div><span class="badge ${isOwnerUser(user.id) ? 'ultimate' : 'pro'}">${escapeHtml(access)}</span></section>
-  <div class="flex wrap"><a class="btn primary" href="/ai">✦ NEXA AI</a><a class="btn" href="/idokapszula">✧ ${en?'My time capsule':'Időkapszulám'}</a>${require('./new-year').webBannerVisible()?`<a class="btn secondary" href="/ujev">${en?'New Year 2027':'Szilveszter 2027'}</a>`:''}</div>
+  <div class="flex wrap">${require('./orbit-service').enabled()?'<a class="btn primary" href="/orbit">◎ ORBIT</a>':''}<a class="btn primary" href="/ai">✦ NEXA AI</a><a class="btn" href="/idokapszula">✧ ${en?'My time capsule':'Időkapszulám'}</a>${require('./new-year').webBannerVisible()?`<a class="btn secondary" href="/ujev">${en?'New Year 2027':'Szilveszter 2027'}</a>`:''}</div>
   <div class="stats"><div class="stat"><div class="stat-value">${guilds.length}</div><div class="stat-label">${en ? 'Managed servers' : 'Kezelt szerverek'}</div></div><div class="stat"><div class="stat-value">${isOwnerUser(user.id) ? 'OWNER' : 'ADMIN'}</div><div class="stat-label">${en ? 'Access tier' : 'Hozzáférés'}</div></div><div class="stat"><div class="stat-value">${en ? 'EN' : 'HU'}</div><div class="stat-label">${en ? 'Interface language' : 'Felület nyelve'}</div></div><div class="stat"><div class="stat-value">SECURE</div><div class="stat-label">Discord OAuth2</div></div></div>
   <div class="grid"><section class="card section"><div class="section-kicker">${en ? 'LANGUAGE' : 'NYELV'}</div><h2>${en ? 'Choose your dashboard language' : 'Válaszd ki a dashboard nyelvét'}</h2><p class="muted">${en ? 'Your choice is saved in a secure browser cookie and remains active after signing in again.' : 'A választást biztonságos böngészősüti menti, ezért az újabb belépés után is megmarad.'}</p><div class="language-grid"><a class="language-card${en ? ' active' : ''}" href="/language?lang=en&return=%2Fprofile"><strong>🇬🇧</strong><div><b>English</b><span>${en ? 'Current language' : 'Angol felület'}</span></div></a><a class="language-card${en ? '' : ' active'}" href="/language?lang=hu&return=%2Fprofile"><strong>🇭🇺</strong><div><b>Magyar</b><span>${en ? 'Hungarian interface' : 'Jelenlegi nyelv'}</span></div></a></div></section><section class="card section"><div class="section-kicker">${en ? 'ACCOUNT SECURITY' : 'FIÓKBIZTONSÁG'}</div><h2>${en ? 'Protected Discord session' : 'Védett Discord-munkamenet'}</h2><div class="status-list"><div class="status-row"><strong>Discord OAuth2</strong><span class="status-ok">✓ ${en ? 'Authenticated' : 'Hitelesítve'}</span></div><div class="status-row"><strong>CSRF</strong><span class="status-ok">✓ ${en ? 'Protected forms' : 'Védett űrlapok'}</span></div><div class="status-row"><strong>Owner Center</strong><span class="${isOwnerUser(user.id) ? 'status-ok' : 'muted'}">${isOwnerUser(user.id) ? `✓ ${en ? 'Authorized' : 'Engedélyezve'}` : `— ${en ? 'No owner access' : 'Nincs owner-hozzáférés'}`}</span></div></div></section></div>
   <section class="card section" style="margin-top:16px"><div class="section-kicker">${en ? 'SERVER ACCESS' : 'SZERVERHOZZÁFÉRÉS'}</div><h2>${en ? 'Servers you can manage' : 'Általad kezelhető szerverek'}</h2><div class="language-grid">${serverRows}</div></section>`;
@@ -17345,6 +17374,7 @@ async function syncGuildCommandLanguage(guild, language = 'auto') {
   ];
   if (guild.id === require('./constants').BELV_GUILD_ID) commands.push(buildBelvRosterCommand(), require('./belv-discipline').buildCommand(), require('./belv-kio').buildCommand());
   if (guild.id === SUPPORT_GUILD_ID) commands.push(buildSupportSetupCommand());
+  if (require('./orbit-service').enabled()) commands.push(require('./orbit-discord').buildCommand());
   const payload = commands.map((command) => forceCommandLocale(localizeCommandJson(command.toJSON()), language));
   payload.push(forceCommandLocale(gameVoice, language), ...customCommands);
   await guild.commands.set(payload);
@@ -17550,6 +17580,10 @@ async function handleRequest(client, request, response, healthProvider = null, o
     return sendJson(response, current.healthy ? 200 : 503, safeHealth);
   }
   if (!rateAllowed(request)) return sendHtml(response, 429, errorPage('Túl sok kérés', 'Várj egy percet, majd próbáld újra.', session));
+  if ((url.pathname.startsWith('/orbit') || url.pathname.startsWith('/assets/nexa-orbit')) &&
+      await require('./orbit-web').route(client,request,response,url,session,{
+        readRawBody,sendHtml,sendJson,sendJavaScript,redirect,escapeHtml,errorPage,active:()=>sessionFor(request)===storedSession
+      })) return;
   if (request.method==='GET' && url.pathname==='/assets/nexa-ai.js') {
     const source=await require('node:fs/promises').readFile(require('node:path').resolve('assets','nexa-ai.js'),'utf8');
     return sendJavaScript(response,200,source);
@@ -17586,7 +17620,7 @@ async function handleRequest(client, request, response, healthProvider = null, o
     const state = randomToken(24);
     for(const[key,value]of oauthStates)if((typeof value==='object'?value.expiresAt:value)<Date.now())oauthStates.delete(key);
     const returnTo=url.searchParams.get('returnTo')||'';
-    const safeReturnTo = returnTo===power.PATH ? power.PATH : hamburgReturnTo(returnTo) || (returnTo==='/ai' || returnTo==='/idokapszula' || require('./arena-web').path.test(returnTo) || membership.membershipPath.test(returnTo) || /^(?:\/owner\/themes|\/owner\?view=(?:access|questions)|\/(?:owner\/)?support(?:\/\d{1,19})?|\/dashboard\/guild\/\d{16,22}\/(?:control|music|level|next\/(?:analytics|journey))|\/helpdesk(?:\/\d{16,22}(?:\/\d{1,19})?)?|\/case\/\d{16,22}\/\d{1,19}|\/network\/events\/[a-f0-9]{16})$/.test(returnTo) ? returnTo : null);
+    const safeReturnTo = returnTo===power.PATH ? power.PATH : hamburgReturnTo(returnTo) || (returnTo==='/ai' || (require('./orbit-service').enabled() && /^\/orbit(?:\/\d{16,22})?$/.test(returnTo)) || returnTo==='/idokapszula' || require('./arena-web').path.test(returnTo) || membership.membershipPath.test(returnTo) || /^(?:\/owner\/themes|\/owner\?view=(?:access|questions)|\/(?:owner\/)?support(?:\/\d{1,19})?|\/dashboard\/guild\/\d{16,22}\/(?:control|music|level|next\/(?:analytics|journey))|\/helpdesk(?:\/\d{16,22}(?:\/\d{1,19})?)?|\/case\/\d{16,22}\/\d{1,19}|\/network\/events\/[a-f0-9]{16})$/.test(returnTo) ? returnTo : null);
     oauthStates.set(state, {expiresAt:Date.now() + 10 * 60 * 1000,returnTo:safeReturnTo});
     const authorize = new URL('https://discord.com/oauth2/authorize');
     authorize.search = new URLSearchParams({
@@ -20715,6 +20749,10 @@ function registerEvents(client) {
 
   });
 
+  if (require('./orbit-service').enabled()) {
+    listen(Events.GuildMemberRemove,member=>!member.user?.bot && require('./orbit-service').leave(member.guild.id,member.id));
+    listen(Events.GuildDelete,guild=>guild.available!==false && require('./orbit-service').leave(guild.id));
+  }
   listen(Events.GuildDelete, async (guild) => {
     await recordAudit('bot_guild_left', {
       guildId: guild.id,
@@ -26205,6 +26243,7 @@ async function registerCommands(readyClient) {
         ...require('./voice-rooms').buildCommands(),
         gameVoice.buildCommand(),
         ...moderationCommands(),
+        ...(require('./orbit-service').enabled()?[require('./orbit-discord').buildCommand()]:[]),
         require('./arena-discord').buildCommand(),
         require('./lfg').buildCommand(),
         ...communityCommands()
@@ -26337,6 +26376,7 @@ client.once(Events.ClientReady, async (readyClient) => {
   require('./music').ensureMusicPanel(readyClient).catch(error => recordError(error, { command: 'music_panel_restore' }));
   require('./game-voice').startCleanup(readyClient);
   require('./arena-discord').start();
+  require('./orbit-service').start();
   require('./ai-questions').start();
   require('./lfg').startCleanup(readyClient);
   require('./rp-server-provision').runConfiguredRpProvision(readyClient).catch(error => {
@@ -27898,6 +27938,10 @@ async function handleInteraction(interaction) {
     if ((interaction.isChatInputCommand() && interaction.commandName==='idokapszula') ||
         ((interaction.isButton() || interaction.isModalSubmit()) && String(interaction.customId||'').startsWith('capsule:'))) {
       return await require('./capsule-ui').handle(interaction);
+    }
+    if ((interaction.isChatInputCommand() && interaction.commandName==='orbit') ||
+        (interaction.isButton() && String(interaction.customId||'').startsWith('orbit:'))) {
+      return await require('./orbit-discord').handle(interaction);
     }
     if ((interaction.isChatInputCommand() && interaction.commandName==='arena') ||
         ((interaction.isButton() || interaction.isStringSelectMenu()) && String(interaction.customId||'').startsWith('arena:'))) {
@@ -53326,6 +53370,622 @@ function repository(query) {
 }
 const store=repository((...args)=>require('./config').dbQuery(...args));
 module.exports={SCHEMA,ArenaError,create,step,staff,stale,roundName,matches,ready,disputed,teamOf,winner,phaseText,store,repository};
+
+},
+"src/orbit-rules.js": function(module, exports, require) {
+'use strict';
+// A single ruleset for Discord, the dashboard and the offline release sandbox.
+const worlds=['Vega','Lyra','Aurora','Titan','NEXA Prime'];
+const rewards={signal:3,message:2,reaction:3,voice:4,stream:2};
+const bits={signal:1,message:2,reaction:4,voice:8,stream:16};
+const dayMs=86400000;
+const fmt=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Budapest',year:'numeric',month:'2-digit',day:'2-digit'});
+const day=now=>Date.parse(fmt.format(now)+'T00:00:00Z')/dayMs;
+const threshold=(goal,n)=>Math.ceil(goal*n/worlds.length);
+function check(ok,code='invalid') {
+  if (!ok) throw Object.assign(new Error('ORBIT '+code),{orbit:code});
+}
+function plan(title,goal,days) {
+  title=String(title||'').trim();
+  check(title && title.length<=48 && !/[\u0000-\u001f\u007f@<>]|https?:|discord\.gg/i.test(title));
+  check(Number.isInteger(goal) && goal>=50 && goal<=50000 && [7,14,28].includes(days));
+  return {title,goal,days};
+}
+function launch(settings,now) {
+  const {title,goal,days}=plan(settings.title,settings.goal,settings.days);
+  return {title,goal,started:now,end:now+days*dayMs,points:0,guestPoints:0,log:[],bonus:'',day:day(now),chain:0};
+}
+function pilot() {
+  return {active:true,tracking:false,day:0,mask:0,score:0,signals:0,streak:0,last:0,sector:-1,vote:''};
+}
+function available(p,key,now) {
+  return p?.active && (key==='signal'||p.tracking) && (p.day!==day(now)||!(p.mask & bits[key]));
+}
+function gain(state,key) {
+  return rewards[key]+((state.bonus==='solar' && key==='signal')||(state.bonus==='lunar' && key!=='signal')?2:0);
+}
+function tally(state,crew) {
+  const votes={solar:0,lunar:0};
+  for (const p of crew) if (p.active && p.sector===state.log.length && p.vote) votes[p.vote]++;
+  return votes;
+}
+function vote(state,p,sector,route) {
+  check(p?.active,'join');
+  check(sector===state.log.length && sector<4 && !state.closed,'stale');
+  check(['solar','lunar'].includes(route));
+  p.sector=sector;
+  p.vote=route;
+}
+// One receipt per Budapest calendar day and source, regardless of how much XP was awarded.
+function earn(s,p,key,now,guest,votes) {
+  check(Object.hasOwn(bits,key));
+  check(!s.closed && now<s.end,'stale');
+  check(p?.active,'join');
+  check(available(p,key,now),'used');
+  const today=day(now);
+  if (s.day!==today) {s.chain=0;s.day=today;}
+  if (p.day!==today) {p.day=today;p.mask=0;}
+  p.mask|=bits[key];
+  const base=gain(s,key);
+  let extra=0;
+  if (key==='signal') {
+    p.signals++;
+    p.streak=p.last===today-1?p.streak+1:1;
+    p.best=Math.max(p.best||0,p.streak);
+    p.last=today;
+    if (++s.chain%3===0) extra=3;
+  }
+  p.score+=base;
+  s.points+=base+extra;
+  if (guest) s.guestPoints+=base+extra;
+  if (s.points>=threshold(s.goal,s.log.length+1)) {
+    const route=s.log.length===4?'':votes.lunar>votes.solar?'lunar':votes.solar?'solar':'';
+    s.log.push({at:now,points:s.points,route,solar:votes.solar,lunar:votes.lunar});
+    s.bonus=route;
+    if (s.log.length===worlds.length) {s.closed=now;s.reason='win';}
+  }
+  return {base,extra};
+}
+function badges(p,won) {
+  if (!p) return [];
+  return [p.signals && 'first',p.best>=3 && 'streak',p.score>=25 && 'pilot',won && p.score>0 && 'prime'].filter(Boolean);
+}
+function snapshot(s,p,votes,count,now) {
+  const n=s.log.length;
+  const me=p && {joined:p.active,tracking:p.tracking,score:p.score,signals:p.signals,
+    streak:p.last>=day(now)-1?p.streak:0,vote:p.sector===n?p.vote:'',badges:badges(p,s.reason==='win')};
+  return {title:s.title,started:s.started,end:s.end,closed:s.closed||null,reason:s.reason||'',
+    goal:s.goal,points:s.points,guestPoints:s.guestPoints,log:s.log,bonus:s.bonus,count,votes,me,
+    next:threshold(s.goal,Math.min(5,n+1)),chain:s.day===day(now)?s.chain:0,
+    missions:Object.keys(bits).map(key=>({key,value:gain(s,key),done:p?.day===day(now) && !!(p.mask&bits[key])}))};
+}
+module.exports={worlds,dayMs,day,plan,launch,pilot,threshold,available,tally,vote,earn,badges,snapshot,check};
+
+},
+"src/orbit.js": function(module, exports, require) {
+'use strict';
+const {randomBytes,createHash}=require('node:crypto');
+const rules=require('./orbit-rules');
+const {check,dayMs}=rules;
+const schema=`CREATE TABLE IF NOT EXISTS nexabot_orbit_runs (
+  id text PRIMARY KEY, host text NOT NULL, partner text, data jsonb NOT NULL,
+  ends bigint NOT NULL, closed bigint, invite text UNIQUE, expires bigint, pending text, request_id text
+);
+CREATE TABLE IF NOT EXISTS nexabot_orbit_slots (
+  guild_id text PRIMARY KEY, run text NOT NULL REFERENCES nexabot_orbit_runs(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS nexabot_orbit_pilots (
+  run text NOT NULL REFERENCES nexabot_orbit_runs(id) ON DELETE CASCADE,
+  guild_id text NOT NULL, user_id text NOT NULL, data jsonb NOT NULL, PRIMARY KEY(run,user_id)
+);
+CREATE INDEX IF NOT EXISTS nexabot_orbit_history ON nexabot_orbit_pilots(guild_id,user_id);
+CREATE INDEX IF NOT EXISTS nexabot_orbit_expiry ON nexabot_orbit_runs(ends);`;
+const opaque=()=>randomBytes(12).toString('hex');
+const digest=code=>createHash('sha256').update(code).digest('hex');
+const valid=id=>typeof id==='string' && /^[1-9]\d{15,21}$/.test(id);
+
+function repository(query,transaction,clock=Date.now) {
+  let setup;
+  async function init() {
+    if (!setup) setup=query(schema).catch(e=>{setup=null;throw e;});
+    await setup;
+  }
+  async function current(q,gid,now,lock=false) {
+    const row=(await q(`SELECT r.* FROM nexabot_orbit_slots s JOIN nexabot_orbit_runs r ON r.id=s.run
+      WHERE s.guild_id=$1 AND r.closed IS NULL AND r.ends>$2`+(lock?' FOR UPDATE OF r':''),[gid,now])).rows[0];
+    if (row && gid!==row.host && (row.partner!==gid || row.data.detached)) return null;
+    return row;
+  }
+  async function reserve(q,gid,id,now) {
+    await q(`DELETE FROM nexabot_orbit_slots s USING nexabot_orbit_runs r WHERE s.run=r.id AND s.guild_id=$1
+      AND (r.closed IS NOT NULL OR r.ends<=$2)`,[gid,now]);
+    const result=await q('INSERT INTO nexabot_orbit_slots(guild_id,run) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING run',[gid,id]);
+    check(result.rows.length,'occupied');
+  }
+  async function pilot(q,id,uid) {
+    return (await q('SELECT guild_id,data FROM nexabot_orbit_pilots WHERE run=$1 AND user_id=$2',[id,uid])).rows[0];
+  }
+  async function count(q,r) {
+    const a=await q(`SELECT count(*)::int AS total,
+      count(*) FILTER(WHERE data->>'vote'='solar' AND (data->>'sector')::int=$2)::int AS solar,
+      count(*) FILTER(WHERE data->>'vote'='lunar' AND (data->>'sector')::int=$2)::int AS lunar
+      FROM nexabot_orbit_pilots WHERE run=$1 AND (data->>'active')::boolean`,[r.id,r.data.log.length]);
+    return a.rows[0];
+  }
+  async function save(q,r) {
+    await q(`UPDATE nexabot_orbit_runs SET data=$2,partner=$3,closed=$4,invite=$5,expires=$6,pending=$7,request_id=$8 WHERE id=$1`,
+      [r.id,JSON.stringify(r.data),r.partner,r.data.closed||null,r.invite,r.expires,r.pending,r.request_id]);
+    if (r.data.closed) await q('DELETE FROM nexabot_orbit_slots WHERE run=$1',[r.id]);
+  }
+  function cancel(r) {
+    r.invite=r.expires=r.pending=r.request_id=null;
+  }
+  async function changeEnd(q,r,gid,now) {
+    const s=r.data;
+    if (gid!==r.host) {
+      s.detached={at:now,points:s.points,worlds:s.log.length,guild:gid};
+      await q('DELETE FROM nexabot_orbit_slots WHERE guild_id=$1 AND run=$2',[gid,r.id]);
+      await q(`UPDATE nexabot_orbit_pilots SET data=data||'{"active":false,"tracking":false}'::jsonb
+        WHERE run=$1 AND guild_id=$2`,[r.id,gid]);
+    } else {
+      s.closed=now;s.reason='stopped';cancel(r);
+    }
+    await save(q,r);
+  }
+  async function change({gid,uid,manager},action,input={}) {
+    check(valid(gid)&&valid(uid));
+    if (!['join','leave','track','signal','vote','credit'].includes(action)) check(manager===true,'manager');
+    await init();
+    return transaction(async q=>{
+      const now=clock();
+      if (action==='create') {
+        const s=rules.launch(input,now),id=opaque();
+        await q('INSERT INTO nexabot_orbit_runs(id,host,data,ends) VALUES($1,$2,$3,$4)',[id,gid,JSON.stringify(s),s.end]);
+        await reserve(q,gid,id,now);
+        return {id};
+      }
+      if (action==='request') {
+        check(!await current(q,gid,now),'occupied');
+        check(/^[0-9a-f]{24}$/.test(input.code),'invite');
+        const r=(await q(`SELECT * FROM nexabot_orbit_runs WHERE invite=$1 AND closed IS NULL AND ends>$2
+          AND expires>$2 AND host<>$3 AND partner IS NULL FOR UPDATE`,[digest(input.code),now,gid])).rows[0];
+        check(r,'invite');
+        await q('UPDATE nexabot_orbit_runs SET invite=NULL,pending=$2,request_id=$3 WHERE id=$1',[r.id,gid,opaque()]);
+        return {requested:true};
+      }
+      // A voyage row serializes all gains and threshold ballots across both servers.
+      const r=await current(q,gid,now,true);
+      check(r && r.id===input.id,'stale');
+      const s=r.data,guest=gid!==r.host;
+      if (action==='invite') {
+        check(!guest&&!r.partner,'host');
+        const code=opaque();
+        cancel(r);
+        r.invite=digest(code);r.expires=now+600000;
+        await save(q,r);
+        return {code};
+      }
+      if (action==='accept'||action==='cancel') {
+        check(!guest&&!r.partner,'host');
+        if (action==='accept') {
+          check(r.pending && r.request_id===input.request && +r.expires>now && r.pending===input.guild,'stale');
+          await reserve(q,r.pending,r.id,now);
+          r.partner=r.pending;
+        }
+        cancel(r);
+        await save(q,r);
+        return {};
+      }
+      if (action==='end') {
+        await changeEnd(q,r,gid,now);
+        return {};
+      }
+      const existing=await pilot(q,r.id,uid);
+      check(!existing || existing.guild_id===gid,'other');
+      const p=existing?.data||rules.pilot();
+      if (action!=='join') check(existing && p.active,'join');
+      let result={};
+      if (action==='join') p.active=true;
+      else if (action==='leave') {p.active=false;p.tracking=false;p.vote='';}
+      else if (action==='track') {check(typeof input.enabled==='boolean');p.tracking=input.enabled;}
+      else if (action==='vote') rules.vote(s,p,input.sector,input.route);
+      else if (action==='signal'||action==='credit') {
+        const key=action==='signal'?'signal':input.key;
+        check(action==='signal'||key!=='signal');
+        const votes=s.points+8>=rules.threshold(s.goal,s.log.length+1)?await count(q,r):{};
+        result=rules.earn(s,p,key,now,guest,votes);
+        await save(q,r);
+      } else check(false);
+      await q(`INSERT INTO nexabot_orbit_pilots(run,guild_id,user_id,data) VALUES($1,$2,$3,$4)
+        ON CONFLICT(run,user_id) DO UPDATE SET data=excluded.data`,[r.id,gid,uid,JSON.stringify(p)]);
+      return result;
+    });
+  }
+  async function view({gid,uid,manager}) {
+    check(valid(gid)&&valid(uid));
+    await init();
+    return transaction(async q=>{
+      const now=clock();
+      // Use one coherent snapshot without blocking contributors while the map is open.
+      await q('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
+      const r=await current(q,gid,now);
+      const archive=(await q(`SELECT r.id,r.data AS s,p.data AS mine FROM nexabot_orbit_runs r
+          LEFT JOIN nexabot_orbit_pilots p ON p.run=r.id AND p.user_id=$2 AND p.guild_id=$1
+          WHERE (r.host=$1 OR r.partner=$1) AND (r.closed IS NOT NULL OR r.ends<=$3 OR (r.partner=$1 AND r.data?'detached'))
+          AND (CASE WHEN r.partner=$1 THEN (r.data->'detached'->>'at')::bigint END IS NULL OR
+            (r.data->'detached'->>'at')::bigint>$4) AND COALESCE(r.closed,r.ends)>$4
+          ORDER BY COALESCE(CASE WHEN r.partner=$1 THEN (r.data->'detached'->>'at')::bigint END,r.closed,r.ends) DESC LIMIT 6`,[gid,uid,now,now-30*dayMs])).rows.map(({id,s,mine})=>{
+        const left=s.detached && s.detached.guild===gid;
+        return {id,title:s.title,started:s.started,log:left?s.log.slice(0,s.detached.worlds):s.log,end:left?s.detached.at:s.closed||s.end,reason:left?'left':s.reason||'timeout',
+          points:left?s.detached.points:s.points,goal:s.goal,worlds:left?s.detached.worlds:s.log.length,
+          score:mine?.score||0,badges:rules.badges(mine,!left&&s.reason==='win')};
+      });
+      if (!r) return {archive,run:null};
+      const {total,solar,lunar}=await count(q,r);
+      const entry=await pilot(q,r.id,uid);
+      const p=entry?.guild_id===gid?entry.data:null;
+      const run=rules.snapshot(r.data,p,{solar,lunar},total,now);
+      run.id=r.id;
+      run.other=!!entry && !p;
+      run.host=gid===r.host;
+      run.ally=r.partner && !r.data.detached?(run.host?r.partner:r.host):null;
+      run.detached=!!r.data.detached;
+      if (manager && run.host && r.invite && +r.expires>now) run.inviteUntil=Number(r.expires);
+      if (manager && run.host && r.pending && +r.expires>now) run.request={guild:r.pending,id:r.request_id};
+      return {archive,run};
+    });
+  }
+  async function withdraw(gid,uid) {
+    await init();
+    return transaction(async q=>{
+      const r=await current(q,gid,clock(),true);
+      if (!r) return;
+      if (!uid) {
+        await changeEnd(q,r,gid,clock());
+        return;
+      }
+      await q(`UPDATE nexabot_orbit_pilots SET data=data||'{"active":false,"tracking":false,"vote":""}'::jsonb
+        WHERE run=$1 AND guild_id=$2 AND user_id=$3`,[r.id,gid,uid]);
+    });
+  }
+  async function tracking() {
+    await init();
+    return (await query(`SELECT p.guild_id,p.user_id,p.run FROM nexabot_orbit_pilots p
+      JOIN nexabot_orbit_slots s ON s.run=p.run AND s.guild_id=p.guild_id
+      JOIN nexabot_orbit_runs r ON r.id=p.run WHERE r.ends>$1 AND r.closed IS NULL AND (p.data->>'tracking')::boolean`,[clock()])).rows;
+  }
+  async function prune() {
+    await init();
+    const now=clock();
+    await query('DELETE FROM nexabot_orbit_runs WHERE COALESCE(closed,ends)<=$1',[now-30*dayMs]);
+    await query('UPDATE nexabot_orbit_runs SET pending=NULL,invite=NULL,expires=NULL,request_id=NULL WHERE expires <=$1',[now]);
+  }
+  return {init,change,view,tracking,prune,withdraw};
+}
+const store=repository(require('./platform-core').query,require('./config').dbTransaction);
+module.exports={repository,store,schema};
+
+},
+"src/orbit-service.js": function(module, exports, require) {
+'use strict';
+const {PermissionFlagsBits:P,ChannelType}=require('discord.js');
+const config=require('./config');
+const {guildHiddenFromUser,ownerCanSeeGuild}=require('./access-policy');
+const {store}=require('./orbit');
+const {check,day}=require('./orbit-rules');
+const enabled=()=>process.env.NEXA_ORBIT_2027==='1';
+const trackers=new Map();
+const key=(gid,uid)=>gid+':'+uid;
+
+function eligible(guild,uid) {
+  if (!enabled() || !guild || guild.available===false || require('./next-power').isPaused()) return false;
+  const settings=config.getOwnerSettings();
+  const pilotGuilds=(process.env.NEXA_ORBIT_GUILDS||'').trim();
+  return (!pilotGuilds || pilotGuilds.split(',').map(id=>id.trim()).includes(guild.id)) &&
+    !settings.blacklistedGuilds.includes(guild.id) && !settings.blacklistedUsers.includes(uid) &&
+    (!settings.maintenance || config.isOwnerUser(uid)) &&
+    !guildHiddenFromUser(settings,guild.id,uid,guild.ownerId) &&
+    (!config.isOwnerUser(uid) || ownerCanSeeGuild(uid,guild.id,settings,guild.ownerId));
+}
+async function context(guild,uid) {
+  check(eligible(guild,uid),'access');
+  const member=await require('./platform-core').member(guild,uid).catch(()=>null);
+  check(member?.id===uid && !member.pending && !member.user?.bot,'access');
+  await require('./platform-moderation').commandAccess({guild,guildId:guild.id,user:{id:uid},commandName:'orbit'})
+    .catch(()=>check(false,'access'));
+  return {gid:guild.id,uid,manager:uid===guild.ownerId||!!member.permissions?.has(P.ManageGuild),guild};
+}
+function sources(gid) {
+  if (!config.moduleEnabled(gid,'levels')) return [];
+  const rules=config.getGuildConfig(gid).community.activityXp;
+  return [rules.messages&&'message',rules.voice&&'voice',rules.voice&&rules.streamBonus>0&&'stream',rules.reactions&&'reaction'].filter(Boolean);
+}
+function ally(ctx,id) {
+  const g=id && ctx.guild.client.guilds.cache.get(id);
+  const settings=config.getOwnerSettings();
+  if (!g || !eligible(g,ctx.uid) || settings.hiddenGuilds.includes(id) || settings.blacklistedGuilds.includes(id)) return null;
+  return g.name;
+}
+async function view(ctx) {
+  const state=await store.view(ctx);
+  if (state.run) {
+    const r=state.run;
+    if (r.ally) r.ally=ally(ctx,r.ally)||'—';
+    if (r.request) {
+      const name=ally(ctx,r.request.guild);
+      if (name) r.request.name=name;
+      else delete r.request;
+    }
+  }
+  return {...state,guild:ctx.guild.name,gid:ctx.gid,manager:ctx.manager,sources:sources(ctx.gid),
+    canPartner:!config.getOwnerSettings().hiddenGuilds.includes(ctx.gid),
+    ai:!!process.env.GEMINI_API_KEY?.trim() && config.moduleEnabled(ctx.gid,'ai') && config.isAiAllowedUser(ctx.uid,ctx.gid)};
+}
+async function act(ctx,action,input) {
+  // Credit is deliberately unreachable from either public transport.
+  check(['signal','join','leave','track','vote','create','request','invite','accept','cancel','end'].includes(action));
+  if (['create','end','request','invite','accept'].includes(action)) check(input.confirm===true,'confirm');
+  if (['request','invite','accept'].includes(action)) check(ally(ctx,ctx.gid),'access');
+  if (action==='accept') check(ally(ctx,input.guild),'access');
+  if (action==='track' && input.enabled) check(sources(ctx.gid).length>0,'sources');
+  const result=await store.change(ctx,action,input);
+  const id=key(ctx.gid,ctx.uid);
+  if (action==='track' && input.enabled) trackers.set(id,{run:input.id,done:new Set()});
+  else if (action==='leave'||action==='track') trackers.delete(id);
+  return result;
+}
+async function leave(gid,uid) {
+  if (!enabled()) return;
+  trackers.delete(key(gid,uid));
+  await store.withdraw(gid,uid);
+}
+async function refresh() {
+  const list=await store.tracking();
+  const live=new Set();
+  for (const row of list) {
+    const id=key(row.guild_id,row.user_id);
+    live.add(id);
+    if (trackers.get(id)?.run!==row.run) trackers.set(id,{run:row.run,done:new Set()});
+  }
+  for (const id of trackers.keys()) if (!live.has(id)) trackers.delete(id);
+}
+function start() {
+  if (!enabled()) return;
+  const run=async()=>{try {await store.prune();await refresh();} catch {console.warn('[ORBIT] Storage unavailable');}};
+  void run();
+  setInterval(run,300000).unref();
+}
+
+// XP has already passed the native anti-spam, reaction or voice eligibility rules.
+// Nothing about the channel, content or other participants enters the expedition.
+async function credit(guild,uid,channel,keys) {
+  const id=key(guild.id,uid),tracker=trackers.get(id);
+  if (!tracker || !eligible(guild,uid) || !channel || channel.guildId!==guild.id ||
+      ![ChannelType.GuildText,ChannelType.GuildVoice,ChannelType.GuildAnnouncement].includes(channel.type) ||
+      !require('./server-learning').publicRoom(guild,channel)) return;
+  const today=day(Date.now());
+  if (today!==tracker.day) {tracker.done.clear();tracker.day=today;}
+  const wanted=keys.filter(k=>sources(guild.id).includes(k) && !tracker.done.has(k));
+  if (!wanted.length) return;
+  await require('./platform-moderation').commandAccess({guild,guildId:guild.id,user:{id:uid},commandName:'orbit'});
+  for (const k of wanted) {
+    if (tracker.done.has(k)) continue;
+    tracker.done.add(k);
+    try {await store.change({gid:guild.id,uid},'credit',{id:tracker.run,key:k});}
+    catch (e) {
+      if (['stale','join'].includes(e.orbit)) {trackers.delete(id);return;}
+      if (e.orbit!=='used') tracker.done.delete(k);
+    }
+  }
+}
+const cooldowns=new Map();
+async function navigator(ctx,hu,id) {
+  const data=await view(ctx),s=data.run;
+  check(data.ai && s?.me?.joined,'access');
+  check(s.id===id,'stale');
+  const now=Date.now();
+  for (const [k,v] of cooldowns) if (now>=v) cooldowns.delete(k);
+  check(!cooldowns.has(ctx.uid) && !cooldowns.has(ctx.gid),'wait');
+  cooldowns.set(ctx.uid,now+60000);
+  cooldowns.set(ctx.gid,now+15000);
+  // Only game numbers are sent. Guild names, member IDs, messages and user text are excluded.
+  const metrics={pilots:s.count,unlocked:s.log.length,remaining:s.next-s.points,
+    hours:Math.max(1,Math.ceil((s.end-now)/3600000)),signal:s.missions[0].value};
+  const result=await require('./gemini').generateGemini({
+    instructions:'You plan a short cooperative Discord community event for NEXA ORBIT. Write in '+
+      (hu?'Hungarian':'English')+'. Give an original title, two steps for a voluntary 15 minute group activity and one question for the group. Under 90 words. A pilot can light one daily beacon, and each third beacon gives the crew 3 extra points. Do not invent rewards or claim anything has been posted. No commands, links, mentions or personal data.',
+    contents:[{role:'user',parts:[{text:JSON.stringify(metrics)}]}],maxOutputTokens:520,timeoutMs:14000,fastFallback:true
+  });
+  await context(ctx.guild,ctx.uid);
+  check(config.moduleEnabled(ctx.gid,'ai') && config.isAiAllowedUser(ctx.uid,ctx.gid),'access');
+  check(!/https?:|@|<[^>]*>/.test(result.text),'unavailable');
+  return result.text.slice(0,900);
+}
+module.exports={enabled,eligible,context,act,view,start,credit,leave,navigator};
+
+},
+"src/orbit-web.js": function(module, exports, require) {
+'use strict';
+const fs=require('node:fs');
+const service=require('./orbit-service');
+const site=require('./evolution-web');
+const path=/^\/orbit(?:\/(\d{16,22})(\/state)?)?$/;
+const files=new Set(['nexa-orbit-map.js','nexa-orbit.js']);
+const asset=name=>fs.readFileSync('assets/'+name,'utf8');
+let css;
+const messages={
+  unavailable:['Az expedíció most nem érhető el.','Expedition unavailable.'],
+  access:['Nincs hozzáférésed ehhez a szerverhez vagy az ORBIT-hoz.','You cannot access this server or ORBIT.'],
+  manager:['Szerverkezelési jog szükséges.','Manage Server required.'],
+  confirm:['Erősítsd meg a műveletet.','Confirm this action.'],
+  stale:['A térkép megváltozott. Frissítsd az oldalt.','The map changed. Refresh the page.'],
+  occupied:['Az egyik szerveren már folyik expedíció.','One server already has an expedition.'],
+  invite:['A kód érvénytelen, lejárt vagy már felhasználták.','Invalid, expired or used code.'],
+  invalid:['Ellenőrizd a nevet, az időtartamot és a célértéket.','Check the name, duration and goal.'],
+  other:['A másik szerveren csatlakoztál.','You joined on the other server.'],
+  join:['Előbb csatlakozz az expedícióhoz.','Join the expedition first.'],
+  used:['Ezt a feladatot ma már teljesítetted.','You already completed this mission today.'],
+  sources:['A szerveren nincs aktív XP-forrás.','No active XP sources on this server.'],
+  wait:['A navigátor pihen. Próbáld újra egy perc múlva.','Navigator is cooling down. Try again in a minute.']
+};
+function shell(session,gid,esc) {
+  const hu=session.language==='hu';
+  return `<div id="orbit" data-gid="${esc(gid)}" data-csrf="${esc(session.csrf)}">
+    <div id="ob-live" role="status" aria-live="polite"></div>
+    <div id="ob-view"><p>${hu?'Csillagtérkép betöltése…':'Loading star map…'}</p></div>
+    <noscript>${hu?'A térképhez engedélyezd a JavaScriptet.':'Enable JavaScript for the map.'}</noscript>
+  </div>`;
+}
+async function route(client,req,res,url,session,h) {
+  const file=url.pathname.split('/').pop();
+  const match=path.exec(url.pathname);
+  const script=req.method==='GET' && url.pathname==='/assets/'+file && files.has(file);
+  if (!match && !script) return false;
+  const json=(status,data)=>{h.sendJson(res,status,data);return true;};
+  if (!service.enabled()) return json(404,{error:'Not found'});
+  if (script) {h.sendJavaScript(res,200,asset(file));return true;}
+  const [,gid,api]=match;
+  if (!session) {
+    if (api || req.method!=='GET') return json(401,{error:'login'});
+    h.redirect(res,'/login?returnTo='+encodeURIComponent(url.pathname));
+    return true;
+  }
+  const hu=session.language==='hu',t=(a,b)=>hu?a:b,esc=h.escapeHtml;
+  const render=body=>{
+    css??=asset('nexa-orbit.css');
+    h.sendHtml(res,200,site.page(session.language,url.pathname,session,'NEXA ORBIT',`<style>${css}</style>${body}`));
+    return true;
+  };
+  if (!api && req.method!=='GET') return json(405,{error:'method'});
+  if (!gid) {
+    const guilds=session.guilds.map(row=>client.guilds.cache.get(row.id)).filter(g=>service.eligible(g,session.user.id));
+    return render(`<section class="ob-picker"><div class="ob-label">NEXA　 /　 2027</div><h1>ORBIT</h1>
+      <p>${t('Öt bolygó. Egy közös út. Válassz szervert az induláshoz.','Five planets. One shared voyage. Pick your server.')}</p>
+      <div>${guilds.map(g=>`<a href="/orbit/${esc(g.id)}"><span>${esc(g.name)}</span> ↗</a>`).join('')||
+        t('Jelenleg nincs elérhető szerver.','No servers available right now.')}</div></section>`);
+  }
+  if (!session.guilds.some(g=>g.id===gid)) return json(403,{error:'access'});
+  try {
+    let action,input;
+    if (req.method==='POST') {
+      if (req.headers['sec-fetch-site']==='cross-site') return json(403,{error:'csrf'});
+      const params=new URLSearchParams((await h.readRawBody(req,4096)).toString('utf8'));
+      if (!session.csrf || params.get('csrf')!==session.csrf) return json(403,{error:'csrf'});
+      action=params.get('action');
+      input={id:params.get('id'),title:params.get('title'),goal:Number(params.get('goal')),days:Number(params.get('days')),
+        code:params.get('code'),route:params.get('route'),sector:params.has('sector')?Number(params.get('sector')):-1,
+        enabled:params.get('enabled')==='true',request:params.get('request'),guild:params.get('guild'),
+        confirm:params.get('confirm')==='true'};
+      if (!action) return json(400,{error:'action'});
+    } else if (req.method!=='GET') return json(405,{error:'method'});
+    const ctx=await service.context(client.guilds.cache.get(gid),session.user.id);
+    if (!api) return render(shell(session,gid,esc)+
+      '<script src="/assets/nexa-orbit-map.js?v=27" defer></script><script src="/assets/nexa-orbit.js?v=27" defer></script>');
+    if (!h.active()) return json(401,{error:'login'});
+    const result=action==='plan'?{idea:await service.navigator(ctx,hu,input.id)}:action?await service.act(ctx,action,input):{};
+    const state=await service.view(ctx);
+    if (!h.active()) return json(401,{error:'login'});
+    return json(200,{state,result});
+  } catch(e) {
+    const error=(messages[e.orbit]||messages.unavailable)[hu?0:1];
+    const status=['access','manager'].includes(e.orbit)?403:e.orbit?409:503;
+    if (api) return json(status,{error});
+    h.sendHtml(res,status,h.errorPage('ORBIT',error,session));
+    return true;
+  }
+}
+module.exports={path,route,shell};
+
+},
+"src/orbit-discord.js": function(module, exports, require) {
+'use strict';
+const {SlashCommandBuilder,MessageFlags,escapeMarkdown}=require('discord.js');
+const service=require('./orbit-service');
+const {worlds}=require('./orbit-rules');
+
+function buildCommand() {
+  return new SlashCommandBuilder().setName('orbit').setDMPermission(false)
+    .setDescription('Közös expedíció, napi jeladás és szavazás a következő útvonalról.');
+}
+const row=(...components)=>({type:1,components});
+const safe=s=>escapeMarkdown(String(s)).replace(/@/g,'＠');
+function card(state,hu) {
+  const t=(h,e)=>hu?h:e;
+  const r=state.run;
+  const components=[],fields=[];
+  const url=new URL('/orbit/'+state.gid,require('./config').dashboardUrl());
+  const link=url.protocol==='https:'?[{type:2,style:5,label:t('Csillagtérkép','Star map'),url:url.href}]:[];
+  const btn=(action,label,style=2,disabled=false)=>({
+    type:2,custom_id:'orbit:'+r.id+':'+action+':'+r.log.length,label,style,disabled
+  });
+  const title='✦  ORBIT   /   '+(r?safe(r.title):'NEXA 2027');
+  let description;
+  if (!r) {
+    const last=state.archive[0];
+    description=last?`**${safe(last.title)}** · ${last.worlds}/5 · ${last.points} / ${last.goal} ⚡\n${t('Saját pontjaid','Your points')} · ${last.score}`:
+      t('Még nincs közös expedíció.','No expeditions yet.');
+    description+='\n'+(state.manager?t('A csillagtérképen indíthatsz szezont vagy kérhetsz szövetséget.','Start a season or request an alliance on the star map.'):
+      t('A szerver kezelője indíthat új szezont.','A server manager can start a new season.'));
+    if (link.length) components.push(row(...link));
+  } else {
+    const n=r.log.length,v=r.votes;
+    const bar=Math.min(16,Math.floor(r.points/r.goal*16));
+    description=`**${worlds[n]}**  ·  ${n+1}/5  ·  <t:${Math.floor(r.end/1000)}:R>\n`+
+      '▰'.repeat(bar)+'▱'.repeat(16-bar)+`  **${r.points} / ${r.goal}** ⚡\n`+
+      t(`Még **${r.next-r.points}** pont a következő bolygóig. **${r.count}** pilóta.`,
+        `**${r.next-r.points}** points to the next planet. **${r.count}** pilots.`);
+    if (r.ally) description+='\n'+t('Szövetséges','Ally')+' · '+safe(r.ally);
+    if (r.me?.joined) {
+      const m=r.missions[0];
+      fields.push({name:t('Saját eredmény','Your progress'),value:`${r.me.score} ⚡ · ${r.me.streak} ${t('nap zsinórban','days in a row')} · ${r.me.badges.length}/4 ${t('jelvény','badges')}`});
+      fields.push({name:t('Napi jeladás','Daily beacon'),value:t('Minden harmadik jel +3 közös pont. Éjfélkor újra jelezhetsz budapesti idő szerint.',
+        'Every third beacon adds 3 team points. Resets at midnight in Budapest.')});
+      components.push(row(btn('signal',m.done?t('Ma már jeleztél','Sent today'):t('Jeladás','Beacon')+' +'+m.value,3,m.done),btn('refresh',t('Frissítés','Refresh')),...link));
+      if (n<4) {
+        fields.push({name:t('Következő szakasz','Next sector'),value:t('Napút · +2 a napi jelért. Holdút · +2 minden XP-feladatért.','Solar · +2 per beacon. Lunar · +2 per XP mission.')});
+        components.push(row(...['solar','lunar'].map((route,i)=>btn(route,(i?t('☾ Holdút','☾ Lunar'):t('☀ Napút','☀ Solar'))+' · '+v[route],r.me.vote===route?1:2))));
+      }
+      components.push(row(...(state.sources.length||r.me.tracking?[btn(r.me.tracking?'off':'on',r.me.tracking?t('XP-követés kikapcsolása','Stop XP tracking'):t('Nyilvános XP-követés be','Opt in to public XP'))]:[]),
+        btn('leave',t('Kilépés az expedícióból','Leave expedition'))));
+    } else {
+      description+='\n'+(r.other?t('A másik szerveren csatlakoztál.','You joined on the other server.'):
+        t('A részvétel önkéntes. A napi jeladás XP nélkül is működik.','Participation is optional. No XP needed for daily beacons.'));
+      components.push(row(btn('join',t('Csatlakozom','Join'),1,r.other),...link));
+    }
+  }
+  return {embeds:[{title,description,fields,color:0x47d5ff,footer:{text:'NEXA   /   ORBIT     ✦     2027'}}],components,allowedMentions:{parse:[]}};
+}
+
+async function handle(i) {
+  const hu=!i.locale?.startsWith('en');
+  const button=i.isButton();
+  if (button) await i.deferUpdate();
+  else if (!i.deferred) await i.deferReply({flags:MessageFlags.Ephemeral});
+  try {
+    const ctx=await service.context(i.guild,i.user.id);
+    let note='';
+    if (button) {
+      const [,id,kind,index]=i.customId.split(':');
+      const vote=['solar','lunar'].includes(kind),track=['on','off'].includes(kind);
+      if (vote||track||['join','leave','signal'].includes(kind)) {
+        const input={id,sector:Number(index),route:kind,enabled:kind==='on'};
+        try {
+          const result=await service.act(ctx,vote?'vote':track?'track':kind,input);
+          if (result.base) note='+'+result.base+' ⚡'+(result.extra?'  ·  +3 '+(hu?'közös bónusz':'team bonus'):'');
+        } catch (e) {
+          if (!['stale','used','join','other','sources'].includes(e.orbit)) throw e;
+          note=hu?'Az állapot megváltozott, a gombokat frissítettem.':'The state changed. Controls refreshed.';
+        }
+      }
+    }
+    const payload=card(await service.view(ctx),hu);
+    if (note) payload.embeds[0].description=note+'\n\n'+payload.embeds[0].description;
+    return i.editReply(payload);
+  } catch {
+    return i.editReply({content:hu?'Az ORBIT most nem érhető el számodra.':'ORBIT is currently unavailable to you.',embeds:[],components:[],allowedMentions:{parse:[]}});
+  }
+}
+module.exports={buildCommand,card,handle};
 
 },
 "src/arena-discord.js": function(module, exports, require) {

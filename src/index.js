@@ -115,6 +115,7 @@ async function registerCommands(readyClient) {
         ...require('./voice-rooms').buildCommands(),
         gameVoice.buildCommand(),
         ...moderationCommands(),
+        ...(require('./orbit-service').enabled()?[require('./orbit-discord').buildCommand()]:[]),
         require('./arena-discord').buildCommand(),
         require('./lfg').buildCommand(),
         ...communityCommands()
@@ -247,6 +248,7 @@ client.once(Events.ClientReady, async (readyClient) => {
   require('./music').ensureMusicPanel(readyClient).catch(error => recordError(error, { command: 'music_panel_restore' }));
   require('./game-voice').startCleanup(readyClient);
   require('./arena-discord').start();
+  require('./orbit-service').start();
   require('./ai-questions').start();
   require('./lfg').startCleanup(readyClient);
   require('./rp-server-provision').runConfiguredRpProvision(readyClient).catch(error => {

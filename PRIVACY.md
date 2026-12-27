@@ -18,6 +18,14 @@ A szolgáltatások működéséhez a bot az alábbi adatokat kezelheti:
 
 A bot jelszót, bankkártyaadatot vagy Discord bejelentkezési jelszót nem kér és nem tárol. A privát AI-beszélgetések tartalmát az Owner Center nem jeleníti meg. A személyes AI-memória csak külön felhasználói engedéllyel kapcsolható be.
 
+### NEXA ORBIT · választható expedíciók
+
+A részvétel önkéntes. Az ORBIT a szerverek és a csatlakozott tagok Discord-azonosítóit, az expedíció nevét, időpontjait, szavazatait, pontjait, sorozatait és a teljesített napi feladatok jelölését tárolja. Az XP-feladatok külön bekapcsolhatók. A modul a nyilvános XP-jóváírás tényét és típusát használja. Az ORBIT nem ment beszélgetést, hangot, képernyőképet vagy csatornaazonosítót.
+
+A meghívókódnak csak a lenyomata kerül az adatbázisba. A házigazda kezelői a partner kérelmével megkapják a szerver nevét és azonosítóját. Mindkét oldal jóváhagyása után a résztvevők láthatják a két szerver nevét, a közös expedíciót és az összesített játékállást. A személyes eredményeket a tag saját felületén látja. A letöltött kép helyben készül. A privát programötlet külön kérhető, a Gemini a játékról csak összesített számokat kap.
+
+A kilépés megszünteti az aktív részvételt és az XP-követést. A már megszerzett energia és a többszöri jóváírást kizáró adatok megmaradnak. Az expedíció lezárásától vagy lejártától számított 30 nap után az aktív modul ötpercenkénti takarítása törli a játék adatait. A kilépő partner az útinaplóban csak a kiválásig elért eredményeket látja. A közös adatok megőrzése a közös expedíció lezárásához igazodik.
+
 ### Privát webes AI-chat
 
 A `/ai` oldalon a NEXA a Discord-fiókod és szervertagságod alapján ellenőrzi a hozzáférésed. A Gemini a válaszadáshoz megkaphatja a kérdésedet, a szerverhez tartozó releváns információkat és legfeljebb négy korábbi kérdés–válasz párt az adott webes beszélgetésből. Ne küldj titkot vagy személyes adatot. A szolgáltató adatkezelésére a saját feltételei vonatkoznak.
