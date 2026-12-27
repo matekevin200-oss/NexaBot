@@ -223,6 +223,7 @@ function page(lang,path,session,title,body,surface=null) {
 <nav aria-label="${t('Main navigation','Fő navigáció')}">${home?`<a href="#demo">${t('Try it','Kipróbálás')}</a><a href="#updates">${t('Updates','Frissítések')}</a>`:''}
 ${owner?`<a href="/owner"${path==='/owner'||path.startsWith('/owner?')||(path.startsWith('/owner/') && path!=='/owner/themes')?' aria-current="page"':''}>Owner Center</a>`:''}
 ${owner && themeActions(session.user.id).length?`<a href="/owner/themes"${current('/owner/themes')}>Theme Center</a>`:''}
+<a href="/ai"${current('/ai')}>NEXA AI</a>
 <a href="/commands"${current('/commands')}>${t('Commands','Parancsok')}</a>
 ${!home?`<a href="/tudaskozpont"${current('/tudaskozpont')}>${t('Guides','Tudásközpont')}</a>`:''}
 ${session?`<a href="/support"${current('/support')}>Support</a>`:`<a href="${esc(require('./support-hub').invite())}">Support ${icon('external')}</a>`}</nav>
@@ -310,7 +311,7 @@ async function picker(client,session,guilds,search='') {
   return page(lang,'/dashboard',session,t('Servers','Szerverek'),`<section class="workspace" id="picker" data-csrf="${esc(session.csrf)}">
     ${lead(`${t('Dashboard','Kezelőfelület')} &nbsp; / &nbsp; DISCORD`,t('Your <em>servers</em>','Szervereim'),
       `<p>${t('Choose a server to open its settings.','Válassz szervert a beállítások megnyitásához.')}</p>`)}
-    <div class="toolbar"><div class="flex wrap"><button data-sort="all" aria-pressed="true">${t('All','Összes')}</button>
+    <div class="toolbar"><div class="flex wrap"><a class="button" href="/ai">✦ NEXA AI</a><button data-sort="all" aria-pressed="true">${t('All','Összes')}</button>
       ${prefs?`<button data-sort="favorite" aria-pressed="false">${t('Favorites','Kedvencek')}</button>
       <button data-sort="recent" aria-pressed="false">${t('Recent','Legutóbbiak')}</button>`:''}</div>
     <label class="search">${icon('search')}<input type="search" maxlength="100" aria-label="${t('Name or ID','Név vagy azonosító')}" placeholder="${t('Name or ID','Név vagy azonosító')}" value="${esc(String(search||'').slice(0,100))}"></label></div>

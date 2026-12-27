@@ -53,6 +53,14 @@ Az **Owner Center → Jogosultságok → Globális AI-hozzáférés** részen a 
 
 A tagok szerveren belül kérdezhetnek. A **Privát AI** gomb a külön engedéllyel nem rendelkező tagoknak csak általuk látható kérdésablakot nyit. A közvetlen üzenetben használható AI továbbra is az ownereké és az engedélylistán lévőké. A szerverenkénti ticketautomatizálás beállításait a kapcsoló nem módosítja.
 
+### Privát webes chat
+
+A menüben válaszd a [NEXA AI](https://nexabot-25vo.onrender.com/ai) oldalt, jelentkezz be Discorddal, majd válassz egy közös szervert. A tagság elég, ha a szerveren az AI aktív és van hozzáférésed. A NEXA a szerver publikus adatait, az engedélyezett szerverismeretet és a helyi súgót is használhatja. Az ötletkártyák szerkeszthető kérdést írnak a mezőbe. Asztali gépen az Enter küld, a Shift+Enter sort tör.
+
+A chat a böngészőlaphoz és a bejelentkezett fiókhoz tartozik. A szerver legfeljebb az utolsó négy párt tartja ideiglenesen a memóriában. Az **Új beszélgetés** gomb és a szerverváltás törli az előzményt. A webes üzenetek nem kerülnek az Owner Centerbe vagy a Discord személyes memóriájába.
+
+A telepítés a meglévő Discord OAuth és Gemini beállításokat használja. Új környezeti változó vagy adatbázis-migráció nem szükséges. A Netlify belépőoldal a `NEXA_DASHBOARD_URL` alapján mutatja a chat linkjét. Ellenőrzéshez futtasd az `npm test` parancsot. Jóváhagyás után a `main` frissítése elindítja a Render kiadását. Ellenőrizd a `/health` választ és a `/ai` bejelentkezést. Visszaállításhoz a megelőző működő Render-kiadásra lehet visszaváltani, majd a módosítást visszavonni a főágon a Netlify-linkkel együtt.
+
 ### AI-kérdések az Owner Centerben
 
 Az **Owner Center → AI-kérdések** oldalon a bot fő tulajdonosa az utolsó hét nap nyilvános AI-kérdéseit látja, szerver és kérdező szerint szűrve. A lista a bevezetéstől indul. A bot csak sikeres válasz után tárol hivatkozást a nyilvános AI-csatornában vagy a NEXA említésével feltett kérdésre. A nevet és a szöveget az oldal a Discordról kéri le, a fő tulajdonos aktuális tagságát és olvasási jogát is ellenőrzi. Az eredeti üzenet a kártyáról megnyitható. A DM-ek, ticketek, privát válaszok és a személyes memória kimaradnak.

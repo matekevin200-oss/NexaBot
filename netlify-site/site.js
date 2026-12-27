@@ -4,6 +4,11 @@ const url = window.NEXA_CONFIG && window.NEXA_CONFIG.dashboardUrl;
 if (typeof url !== 'string' || !url.startsWith('https://')) {
   document.getElementById('setup-note').hidden = false;
 }
+const ai=document.querySelector('[data-ai-link]');
+if (url && url.startsWith('https://') && ai) {
+  ai.href=new URL('/ai',url).href;
+  ai.hidden=false;
+}
 const capsule=document.querySelector('[data-capsule-link]');
 const entry=document.querySelector('[data-midnight-entry]');
 if (url && capsule) {

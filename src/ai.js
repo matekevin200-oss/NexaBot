@@ -473,9 +473,10 @@ async function addHistory(guildId, userId, role, content) {
   historyFallback.set(key, history.slice(-20));
 }
 
-async function askGeminiAi({question,guild,user,config,serverMemories=[],personalMemories=[],history=[],scope=null}) {
+async function askGeminiAi({question,guild,user,config,serverMemories=[],personalMemories=[],history=[],scope=null,web=false}) {
   const instructions=[
     config.ai.systemPrompt,
+    ...(web?['A NEXA weboldalán beszélgetsz. Nem tudsz szerverbeállítást módosítani, Discord-üzenetet küldeni vagy privát üzeneteket olvasni. A parancsokat a Discordon használhatják.']:[]),
     'Válaszolj a felhasználó nyelvén. Kezdd a konkrét válasszal vagy a következő lépéssel, majd csak a szükséges részleteket írd le.',
     'Értelmezd az elírásokat és a rövid folytatásokat a beszélgetés alapján. Ha több értelmezés lehetséges, tegyél fel egy célzott kérdést.',
     'A NEXA saját funkciói közül a /nexa diagnozis (angolul /nexa diagnose) privát XP-, jutalomrang-, zene- és ticketellenőrzés. A /nexa program (angolul /nexa event) programtervet és staffnak időpontszavazást kínál. A /nexa esemeny (angolul /nexa events) kezeli a jelentkezést és a várólistát.',
@@ -491,7 +492,7 @@ async function askGeminiAi({question,guild,user,config,serverMemories=[],persona
   contents.push({role:'user',parts:[{text:prompt}]});
   const result=await generateGemini({instructions,contents,maxOutputTokens:1400,timeoutMs:15000,fastFallback:true});
   void recordUsage('ai',{guildId:guild?.id,userId:user.id,name:result.model,metadata:{
-    provider:'gemini',surface:guild?.id?'server':'dm',inputTokens:Number(result.usage?.promptTokenCount||0),
+    provider:'gemini',surface:web?'web':guild?.id?'server':'dm',inputTokens:Number(result.usage?.promptTokenCount||0),
     outputTokens:Number(result.usage?.candidatesTokenCount||0),totalTokens:Number(result.usage?.totalTokenCount||0)
   }}).catch(()=>null);
   return result.text;
@@ -516,7 +517,7 @@ function takeCooldown(key, milliseconds = 10_000) {
   return true;
 }
 
-async function answerGuildAi(guild,user,question,{member=null,directMention=false,privateReply=false}={}) {
+async function answerGuildAi(guild,user,question,{member=null,directMention=false,privateReply=false,webContext=null}={}) {
   requireAiAccess(user.id,guild?.id);
   const state=guild && getModuleState(guild.id,'ai');
   if (!state || state.remotelyDisabled || (!state.enabled && !directMention)) {
@@ -528,7 +529,8 @@ async function answerGuildAi(guild,user,question,{member=null,directMention=fals
   const instant = instantAnswer(cleanQuestion);
   const key = memoryKey(guild.id, user.id);
   if (!(instant ? takeCooldown('faq:'+key,2000) : takeCooldown(key))) {
-    throw chatInputError('Várj néhány másodpercet a következő AI-kérdés előtt.');
+    const remaining=cooldowns.get(instant?'faq:'+key:key)-Date.now();
+    throw Object.assign(chatInputError('Várj néhány másodpercet a következő AI-kérdés előtt.'),{retryAfter:Math.max(1,Math.ceil(remaining/1000))});
   }
   const currentMember=member || await memberOf(guild,user.id);
   if (!currentMember) throw chatInputError('A szervertagságodat most nem tudtam ellenőrizni.');
@@ -540,16 +542,18 @@ async function answerGuildAi(guild,user,question,{member=null,directMention=fals
   const localAnswer=await local.serverReply(guild,user.id,cleanQuestion,privateReply);
   if (localAnswer) return localAnswer;
   // Personal consent is scoped to private responses, never a public mention or AI channel.
-  const personalAllowed = privateReply && config.ai.personalMemory && await consentAllowed(guild.id,user.id);
+  // Web turns stay in the current session, even when Discord personal memory is enabled.
+  const personalAllowed = !webContext && privateReply && config.ai.personalMemory && await consentAllowed(guild.id,user.id);
   const [serverMemories, personalMemories, history, topic] = await Promise.all([
     config.ai.serverMemory ? getMemories(guild.id, null, config.ai.maxMemories) : [],
     personalAllowed ? getMemories(guild.id, user.id, config.ai.maxMemories) : [],
-    personalAllowed ? historyFor(guild.id, user.id) : [], learning.context(guild)
+    personalAllowed ? historyFor(guild.id, user.id) : webContext?.history || [], learning.context(guild)
   ]);
   const options={question:cleanQuestion,guild,user,config,serverMemories,personalMemories,history};
   const scope=guildContext(guild,currentMember);
   if (topic && scope) scope.topic=topic;
-  const {text:answer,local:offline}=await chat({...options,scope});
+  const {text:answer,local:offline}=await chat({...options,scope,web:!!webContext});
+  if (webContext && !offline) webContext.source='gemini';
   if (personalAllowed && !offline && await consentAllowed(guild.id,user.id)) {
     await addHistory(guild.id, user.id, 'user', cleanQuestion);
     await addHistory(guild.id, user.id, 'assistant', answer);

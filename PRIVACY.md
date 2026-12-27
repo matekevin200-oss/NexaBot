@@ -18,6 +18,12 @@ A szolgáltatások működéséhez a bot az alábbi adatokat kezelheti:
 
 A bot jelszót, bankkártyaadatot vagy Discord bejelentkezési jelszót nem kér és nem tárol. A privát AI-beszélgetések tartalmát az Owner Center nem jeleníti meg. A személyes AI-memória csak külön felhasználói engedéllyel kapcsolható be.
 
+### Privát webes AI-chat
+
+A `/ai` oldalon a NEXA a Discord-fiókod és szervertagságod alapján ellenőrzi a hozzáférésed. A Gemini a válaszadáshoz megkaphatja a kérdésedet, a szerverhez tartozó releváns információkat és legfeljebb négy korábbi kérdés–válasz párt az adott webes beszélgetésből. Ne küldj titkot vagy személyes adatot. A szolgáltató adatkezelésére a saját feltételei vonatkoznak.
+
+A NEXA a webes előzményt átmenetileg, a kiszolgáló memóriájában kezeli. Az utolsó válasz után 15 perccel lejár. Új beszélgetés indításával, szerverváltással vagy kijelentkezéssel korábban is törölheted. A webes szöveget nem mentjük tartósan, nem küldjük Discord-csatornára, és nem jelenítjük meg az Owner Centerben. A technikai statisztikában megjelenhet a felhasználó és a szerver azonosítója, a modell, az időpont és a tokenhasználat.
+
 ### Nyilvános AI-kérdések
 
 A bot fő tulajdonosa az Owner Centerben hét napig visszakeresheti a NEXA AI által nyilvános csatornában megválaszolt kérdéseket. Ehhez a szerver, a csatorna, a kérdező és az üzenet Discord-azonosítóját, valamint az időpontot tároljuk. A lejárt bejegyzéseket az óránkénti takarítás törli. A név és a szöveg a megtekintéskor érkezik a Discordról, az oldalhoz ezekből külön másolatot nem tárolunk.
