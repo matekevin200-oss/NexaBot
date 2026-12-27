@@ -9,7 +9,7 @@ try {
 for (const a of document.querySelectorAll('a.backend')) {
   if (!valid) continue;
   const route = a.dataset.path;
-  if (!['/login', '/dashboard', '/helpdesk', '/owner'].includes(route)) continue;
+  if (!['/login', '/ai', '/dashboard', '/helpdesk', '/owner'].includes(route)) continue;
   a.href = origin + route;
   a.hidden = false;
 }

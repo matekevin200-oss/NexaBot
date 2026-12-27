@@ -2984,6 +2984,7 @@ function page(lang,path,session,title,body,surface=null) {
 <nav aria-label="${t('Main navigation','Fő navigáció')}">${home?`<a href="#demo">${t('Try it','Kipróbálás')}</a><a href="#updates">${t('Updates','Frissítések')}</a>`:''}
 ${owner?`<a href="/owner"${path==='/owner'||path.startsWith('/owner?')||(path.startsWith('/owner/') && path!=='/owner/themes')?' aria-current="page"':''}>Owner Center</a>`:''}
 ${owner && themeActions(session.user.id).length?`<a href="/owner/themes"${current('/owner/themes')}>Theme Center</a>`:''}
+<a href="/ai"${current('/ai')}>NEXA AI</a>
 <a href="/commands"${current('/commands')}>${t('Commands','Parancsok')}</a>
 ${!home?`<a href="/tudaskozpont"${current('/tudaskozpont')}>${t('Guides','Tudásközpont')}</a>`:''}
 ${session?`<a href="/support"${current('/support')}>Support</a>`:`<a href="${esc(require('./support-hub').invite())}">Support ${icon('external')}</a>`}</nav>
@@ -3071,7 +3072,7 @@ async function picker(client,session,guilds,search='') {
   return page(lang,'/dashboard',session,t('Servers','Szerverek'),`<section class="workspace" id="picker" data-csrf="${esc(session.csrf)}">
     ${lead(`${t('Dashboard','Kezelőfelület')} &nbsp; / &nbsp; DISCORD`,t('Your <em>servers</em>','Szervereim'),
       `<p>${t('Choose a server to open its settings.','Válassz szervert a beállítások megnyitásához.')}</p>`)}
-    <div class="toolbar"><div class="flex wrap"><button data-sort="all" aria-pressed="true">${t('All','Összes')}</button>
+    <div class="toolbar"><div class="flex wrap"><a class="button" href="/ai">✦ NEXA AI</a><button data-sort="all" aria-pressed="true">${t('All','Összes')}</button>
       ${prefs?`<button data-sort="favorite" aria-pressed="false">${t('Favorites','Kedvencek')}</button>
       <button data-sort="recent" aria-pressed="false">${t('Recent','Legutóbbiak')}</button>`:''}</div>
     <label class="search">${icon('search')}<input type="search" maxlength="100" aria-label="${t('Name or ID','Név vagy azonosító')}" placeholder="${t('Name or ID','Név vagy azonosító')}" value="${esc(String(search||'').slice(0,100))}"></label></div>
@@ -3674,9 +3675,10 @@ async function addHistory(guildId, userId, role, content) {
   historyFallback.set(key, history.slice(-20));
 }
 
-async function askGeminiAi({question,guild,user,config,serverMemories=[],personalMemories=[],history=[],scope=null}) {
+async function askGeminiAi({question,guild,user,config,serverMemories=[],personalMemories=[],history=[],scope=null,web=false}) {
   const instructions=[
     config.ai.systemPrompt,
+    ...(web?['A NEXA weboldalán beszélgetsz. Nem tudsz szerverbeállítást módosítani, Discord-üzenetet küldeni vagy privát üzeneteket olvasni. A parancsokat a Discordon használhatják.']:[]),
     'Válaszolj a felhasználó nyelvén. Kezdd a konkrét válasszal vagy a következő lépéssel, majd csak a szükséges részleteket írd le.',
     'Értelmezd az elírásokat és a rövid folytatásokat a beszélgetés alapján. Ha több értelmezés lehetséges, tegyél fel egy célzott kérdést.',
     'A NEXA saját funkciói közül a /nexa diagnozis (angolul /nexa diagnose) privát XP-, jutalomrang-, zene- és ticketellenőrzés. A /nexa program (angolul /nexa event) programtervet és staffnak időpontszavazást kínál. A /nexa esemeny (angolul /nexa events) kezeli a jelentkezést és a várólistát.',
@@ -3692,7 +3694,7 @@ async function askGeminiAi({question,guild,user,config,serverMemories=[],persona
   contents.push({role:'user',parts:[{text:prompt}]});
   const result=await generateGemini({instructions,contents,maxOutputTokens:1400,timeoutMs:15000,fastFallback:true});
   void recordUsage('ai',{guildId:guild?.id,userId:user.id,name:result.model,metadata:{
-    provider:'gemini',surface:guild?.id?'server':'dm',inputTokens:Number(result.usage?.promptTokenCount||0),
+    provider:'gemini',surface:web?'web':guild?.id?'server':'dm',inputTokens:Number(result.usage?.promptTokenCount||0),
     outputTokens:Number(result.usage?.candidatesTokenCount||0),totalTokens:Number(result.usage?.totalTokenCount||0)
   }}).catch(()=>null);
   return result.text;
@@ -3717,7 +3719,7 @@ function takeCooldown(key, milliseconds = 10_000) {
   return true;
 }
 
-async function answerGuildAi(guild,user,question,{member=null,directMention=false,privateReply=false}={}) {
+async function answerGuildAi(guild,user,question,{member=null,directMention=false,privateReply=false,webContext=null}={}) {
   requireAiAccess(user.id,guild?.id);
   const state=guild && getModuleState(guild.id,'ai');
   if (!state || state.remotelyDisabled || (!state.enabled && !directMention)) {
@@ -3729,7 +3731,8 @@ async function answerGuildAi(guild,user,question,{member=null,directMention=fals
   const instant = instantAnswer(cleanQuestion);
   const key = memoryKey(guild.id, user.id);
   if (!(instant ? takeCooldown('faq:'+key,2000) : takeCooldown(key))) {
-    throw chatInputError('Várj néhány másodpercet a következő AI-kérdés előtt.');
+    const remaining=cooldowns.get(instant?'faq:'+key:key)-Date.now();
+    throw Object.assign(chatInputError('Várj néhány másodpercet a következő AI-kérdés előtt.'),{retryAfter:Math.max(1,Math.ceil(remaining/1000))});
   }
   const currentMember=member || await memberOf(guild,user.id);
   if (!currentMember) throw chatInputError('A szervertagságodat most nem tudtam ellenőrizni.');
@@ -3741,16 +3744,18 @@ async function answerGuildAi(guild,user,question,{member=null,directMention=fals
   const localAnswer=await local.serverReply(guild,user.id,cleanQuestion,privateReply);
   if (localAnswer) return localAnswer;
   // Personal consent is scoped to private responses, never a public mention or AI channel.
-  const personalAllowed = privateReply && config.ai.personalMemory && await consentAllowed(guild.id,user.id);
+  // Web turns stay in the current session, even when Discord personal memory is enabled.
+  const personalAllowed = !webContext && privateReply && config.ai.personalMemory && await consentAllowed(guild.id,user.id);
   const [serverMemories, personalMemories, history, topic] = await Promise.all([
     config.ai.serverMemory ? getMemories(guild.id, null, config.ai.maxMemories) : [],
     personalAllowed ? getMemories(guild.id, user.id, config.ai.maxMemories) : [],
-    personalAllowed ? historyFor(guild.id, user.id) : [], learning.context(guild)
+    personalAllowed ? historyFor(guild.id, user.id) : webContext?.history || [], learning.context(guild)
   ]);
   const options={question:cleanQuestion,guild,user,config,serverMemories,personalMemories,history};
   const scope=guildContext(guild,currentMember);
   if (topic && scope) scope.topic=topic;
-  const {text:answer,local:offline}=await chat({...options,scope});
+  const {text:answer,local:offline}=await chat({...options,scope,web:!!webContext});
+  if (webContext && !offline) webContext.source='gemini';
   if (personalAllowed && !offline && await consentAllowed(guild.id,user.id)) {
     await addHistory(guild.id, user.id, 'user', cleanQuestion);
     await addHistory(guild.id, user.id, 'assistant', answer);
@@ -4330,6 +4335,183 @@ async function panel(session,guilds,filters,esc) {
   </div>`;
 }
 module.exports={panel};
+
+},
+"src/ai-web.js": function(module, exports, require) {
+'use strict';
+const fs=require('node:fs');
+const {randomBytes}=require('node:crypto');
+const config=require('./config');
+const {guildHiddenFromUser,ownerCanSeeGuild}=require('./access-policy');
+const {memberOf}=require('./ai-discord-context');
+const ai=require('./ai');
+const site=require('./evolution-web');
+
+const lifetime=15*60*1000;
+const sessions=new WeakMap();
+const pending=new Set();
+let styles;
+
+function eligible(client,session,guild) {
+  const uid=session.user.id;
+  if (!guild || guild.available===false || !client.isReady() || client.guilds.cache.get(guild.id)!==guild ||
+      !session.guilds.some(item=>item.id===guild.id)) return false;
+  const settings=config.getOwnerSettings();
+  return !settings.blacklistedGuilds.includes(guild.id) && !settings.blacklistedUsers.includes(uid) &&
+    !guildHiddenFromUser(settings,guild.id,uid,guild.ownerId) &&
+    (!config.isOwnerUser(uid) || ownerCanSeeGuild(uid,guild.id,settings,guild.ownerId)) &&
+    config.moduleEnabled(guild.id,'ai') && config.isAiAllowedUser(uid,guild.id);
+}
+
+// Keep only a few recent turns per open tab, bound to the authenticated session.
+// Browsers never supply previous model messages or trusted Discord context.
+function clear(threads,id) {
+  const state=threads?.get(id);
+  if (!state) return;
+  clearTimeout(state.timer);
+  state.history=[];
+  threads.delete(id);
+}
+function forget(session) {
+  const threads=sessions.get(session);
+  if (threads) for (const id of threads.keys()) clear(threads,id);
+  sessions.delete(session);
+}
+function remember(session,thread,guildId,history) {
+  const threads=sessions.get(session)||new Map();
+  sessions.set(session,threads);
+  const id=thread||randomBytes(18).toString('hex');
+  clear(threads,id);
+  if (threads.size>=4) clear(threads,threads.keys().next().value);
+  const timer=setTimeout(()=>clear(threads,id),lifetime);
+  timer.unref();
+  threads.set(id,{guildId,history,expires:Date.now()+lifetime,timer});
+  return id;
+}
+
+async function route(client,req,res,url,session,helpers) {
+  const {sendHtml,sendJson,readRawBody,escapeHtml,redirect,active}=helpers;
+  const fail=(status,error,retryAfter)=>sendJson(res,status,{error,retryAfter});
+  if (url.pathname==='/ai' && req.method==='GET') {
+    if (!session) return redirect(res,'/login?returnTo=%2Fai');
+    const choices=session.guilds.map(row=>client.guilds.cache.get(row.id)).filter(g=>eligible(client,session,g));
+    const guilds=[];
+    for (let i=0;i<choices.length;i+=5) {
+      const confirmed=await Promise.all(choices.slice(i,i+5).map(async guild=>{
+        const member=guild.members.cache.get(session.user.id)||await memberOf(guild,session.user.id);
+        return member?.id===session.user.id && !member.pending && eligible(client,session,guild)?guild:null;
+      }));
+      guilds.push(...confirmed.filter(Boolean));
+    }
+    if (!active()) return redirect(res,'/login?returnTo=%2Fai');
+    return sendHtml(res,200,page(session,guilds,escapeHtml));
+  }
+  if (!session) return fail(401,'login');
+  if (req.method!=='POST' || url.pathname==='/ai') return fail(405,'method');
+  if (req.headers['sec-fetch-site']==='cross-site') return fail(403,'csrf');
+  let form;
+  try { form=new URLSearchParams((await readRawBody(req,20000)).toString('utf8')); }
+  catch { return fail(400,'invalid'); }
+  if (!session.csrf || form.get('csrf')!==session.csrf) return fail(403,'csrf');
+  const thread=form.get('thread')||'';
+  const threads=sessions.get(session);
+  if (url.pathname==='/ai/clear') {
+    clear(threads,thread);
+    return sendJson(res,200,{cleared:true});
+  }
+  const question=(form.get('question')||'').trim();
+  const uid=session.user.id;
+  const guild=client.guilds.cache.get(form.get('guild'));
+  if (!eligible(client,session,guild)) return fail(403,'access');
+  if (!question || question.length>1500 || question.includes('\0')) return fail(400,'invalid');
+  if (ai.looksSensitive(question)) return fail(400,'sensitive');
+  const previous=threads?.get(thread);
+  if (thread && (!previous || previous.guildId!==guild.id || previous.expires<=Date.now())) return fail(409,'expired');
+  if (pending.has(uid)) return fail(429,'busy');
+  pending.add(uid);
+  const authorized=async()=>{
+    const member=await memberOf(guild,uid);
+    return member?.id===uid && !member.pending && eligible(client,session,guild) && active()?member:null;
+  };
+  try {
+    const member=await authorized();
+    if (!member) {
+      clear(threads,thread);
+      return fail(403,'access');
+    }
+    const webContext={history:previous?.history||[],source:'local'};
+    const answer=await ai.answerGuildAi(guild,session.user,question,{member,privateReply:true,webContext});
+    if (!answer || ai.looksSensitive(answer)) return fail(502,'unavailable');
+    if (!await authorized()) {
+      clear(threads,thread);
+      return fail(403,'access');
+    }
+    if (thread && threads.get(thread)!==previous) return fail(409,'expired');
+    const history=webContext.history.slice(-6).concat({role:'user',content:question},
+      {role:'assistant',content:answer.slice(0,2000)});
+    const id=remember(session,thread,guild.id,history);
+    return sendJson(res,200,{answer,source:webContext.source,thread:id,ttl:lifetime});
+  } catch (error) {
+    if (error.retryAfter && error.chatInput) return fail(429,'cooldown',error.retryAfter);
+    return fail(503,'unavailable');
+  } finally { pending.delete(uid); }
+}
+
+function page(session,guilds,esc) {
+  const hu=session.language==='hu',t=(h,e)=>hu?h:e;
+  const paths={
+    plus:'M12 5v14M5 12h14',arrow:'M12 19V5m-6 6 6-6 6 6',
+    lock:'M6 10h12v10H6zM8 10V7a4 4 0 0 1 8 0v3M12 14v2',
+    book:'M12 6v14M4 4q4-1 8 2 4-3 8-2v14q-4-1-8 2-4-3-8-2z',
+    bolt:'m14 2-11 12h8l-1 8 11-13h-8z',
+    calendar:'M4 6h16v14H4zM8 3v5m8-5v5M4 11h16m-12 4h3'
+  };
+  const icon=key=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[key]}"/></svg>`;
+  const prompts=[
+    ['book',t('Szabályzat','Server rules'),t('Szabad itt másik Discord-szervert hirdetni?','Can I advertise another Discord server here?')],
+    ['bolt',t('Szintlépés','Level up'),t('Mennyi XP jár ezen a szerveren az aktivitásért?','How do I earn XP on this server?')],
+    ['calendar',t('Közösségi program','Community event'),t('Találj ki egy esti programot a szerverünknek!','Plan an evening event for our server.')]
+  ];
+  const brand='<img src="/assets/nexa-prism.svg" width="72" height="64" alt="">';
+  const empty=`<div class="ai-empty">${brand}<h1>NEXA AI</h1>
+    <p>${t('Most nincs elérhető szervered. Olyan Discord-szerver kell, ahol tag vagy, a NEXA jelen van, és az AI használata engedélyezett számodra.',
+      'No servers available. Join a Discord server where NEXA is installed and AI access is enabled for you.')}</p>
+    <a class="button" href="/login?returnTo=%2Fai">${t('Szerverlista frissítése Discorddal','Refresh servers with Discord')}</a></div>`;
+  const chat=`<section class="ai-panel" data-ai data-csrf="${esc(session.csrf)}">
+    <div class="ai-head">
+      <label for="ai-server">${t('Szerver','Server')}</label>
+      <select id="ai-server">${guilds.map(g=>`<option value="${esc(g.id)}">${esc(g.name)}</option>`).join('')}</select>
+      <span class="ai-private">${icon('lock')}${t('Privát','Private')}</span>
+      <button id="ai-reset" class="small" type="button">${icon('plus')}${t('Új beszélgetés','New chat')}</button>
+    </div>
+    <div class="ai-scroll">
+      <div id="ai-intro">
+        <div class="ai-orbit">${brand}</div>
+        <h1>NEXA <em>AI</em></h1>
+        <p>${t('Miben segíthetek a szervereden?','How can I help with your server?')}</p>
+        <div class="ai-starters">${prompts.map(([glyph,title,prompt])=>`<button type="button" data-prompt="${esc(prompt)}">
+          <span>${icon(glyph)}${title}</span>${prompt}</button>`).join('')}</div>
+      </div>
+      <div id="ai-log" role="log" aria-live="polite" aria-label="${t('Beszélgetés','Conversation')}"></div>
+    </div>
+    <div class="ai-bottom">
+      <div class="ai-status" role="status"></div>
+      <form class="ai-form" method="post" action="/ai/ask" autocomplete="off">
+        <textarea id="ai-input" rows="1" maxlength="1500" aria-label="${t('Kérdés','Question')}" placeholder="${t('Írj a NEXA AI-nak…','Ask NEXA AI…')}" required></textarea>
+        <span id="ai-count" aria-hidden="true" hidden></span>
+        <button type="submit" class="primary" aria-label="${t('Küldés','Send')}" disabled>${icon('arrow')}</button>
+      </form>
+      <small>${t('A beszélgetés 15 perc inaktivitás vagy szerverváltás után törlődik. A kérdéseket a Gemini is feldolgozhatja.',
+        'Chat clears after 15 minutes of inactivity or when you switch servers. Gemini may process your questions.')}
+        <a href="/privacy" target="_blank" rel="noopener">${t('Adatvédelem','Privacy')}</a></small>
+      <noscript>${t('A chathez engedélyezd a JavaScriptet.','Enable JavaScript to chat.')}</noscript>
+    </div>
+  </section><script src="/assets/nexa-ai.js?v=1" defer></script>`;
+  styles??=fs.readFileSync('assets/nexa-ai.css','utf8');
+  return site.page(session.language,'/ai',session,'NEXA AI',`<style>${styles}</style>${guilds.length?chat:empty}`);
+}
+
+module.exports={route,forget};
 
 },
 "src/ai-member-rollout.js": function(module, exports, require) {
@@ -13356,7 +13538,7 @@ function layout(title, content, session = null, branding = null, language = null
     ? 'NEXA Bot brings Discord moderation, support tickets, automation, AI and server insights into one secure workspace.'
     : 'A NEXA Bot moderációt, supportjegyeket, automatizálást, AI-t és szerveráttekintést egy biztonságos felületen egyesít.';
   const avatarUrl = user?.avatar ? `https://cdn.discordapp.com/avatars/${escapeHtml(user.id)}/${escapeHtml(user.avatar)}.png?size=128` : '';
-  const userMenu = user ? `<details class="profile-menu"><summary aria-label="${pageLanguage === 'en' ? 'Open account menu' : 'Fiókmenü megnyitása'}">${avatarUrl ? `<img class="avatar" alt="" src="${avatarUrl}">` : `<span class="avatar avatar-fallback">${escapeHtml(String(user.global_name || user.username || 'N').slice(0, 1).toUpperCase())}</span>`}<span class="profile-summary"><strong>${escapeHtml(user.global_name || user.username)}</strong><small>@${escapeHtml(user.username)}</small></span><span class="profile-chevron">⌄</span></summary><div class="profile-popover"><div class="profile-popover-head"><strong>${escapeHtml(user.global_name || user.username)}</strong><span>${escapeHtml(user.id)}</span></div><a href="/profile">${pageLanguage === 'en' ? 'Profile & language' : 'Profil és nyelv'}</a><a href="/dashboard">${pageLanguage === 'en' ? 'Server network' : 'Szerverhálózat'}</a>${isOwnerUser(user.id) ? `<a href="/owner">Owner Center</a>` : ''}<a class="profile-logout" href="/logout">${pageLanguage === 'en' ? 'Sign out' : 'Kilépés'}</a></div></details>` : `<a class="btn small" href="/login">${loginLabel}</a>`;
+  const userMenu = user ? `<details class="profile-menu"><summary aria-label="${pageLanguage === 'en' ? 'Open account menu' : 'Fiókmenü megnyitása'}">${avatarUrl ? `<img class="avatar" alt="" src="${avatarUrl}">` : `<span class="avatar avatar-fallback">${escapeHtml(String(user.global_name || user.username || 'N').slice(0, 1).toUpperCase())}</span>`}<span class="profile-summary"><strong>${escapeHtml(user.global_name || user.username)}</strong><small>@${escapeHtml(user.username)}</small></span><span class="profile-chevron">⌄</span></summary><div class="profile-popover"><div class="profile-popover-head"><strong>${escapeHtml(user.global_name || user.username)}</strong><span>${escapeHtml(user.id)}</span></div><a href="/ai">✦ NEXA AI</a><a href="/profile">${pageLanguage === 'en' ? 'Profile & language' : 'Profil és nyelv'}</a><a href="/dashboard">${pageLanguage === 'en' ? 'Server network' : 'Szerverhálózat'}</a>${isOwnerUser(user.id) ? `<a href="/owner">Owner Center</a>` : ''}<a class="profile-logout" href="/logout">${pageLanguage === 'en' ? 'Sign out' : 'Kilépés'}</a></div></details>` : `<a class="btn small" href="/login">${loginLabel}</a>`;
   const localeSwitcher = `<div class="locale-switch" aria-label="Language"><a class="${pageLanguage === 'hu' ? 'active' : ''}" href="${huUrl}">HU</a><a class="${pageLanguage === 'en' ? 'active' : ''}" href="${enUrl}">EN</a></div>`;
   const parts=moduleStyles(brandPrimary,brandAccent);
   if(evolution.enabled()){
@@ -14700,7 +14882,7 @@ function publicInfoPage(kind, session, language = 'hu') {
       ['Community', '/arena, /time-capsule, /szint, /szint-ranglista, /otlet, /szavazas, /rangpanel, /nyeremenyjatek'],
       ['System', '/beallitas, /vedelem, /nexa, /szolgalat, /chronoguard, /aegis']
     ]],
-    privacy: ['Privacy notice', 'NEXA stores Discord IDs, settings, moderation cases and activity statistics. Arena retains registration names and results for 30 days after the last change. Time capsules store encrypted letters linked to your Discord account and expire 30 days after unlocking. You can delete them earlier on the website. Greeting cards are created locally in your browser. Historical billing records are retained where required by law. Secret keys remain server-side or use authenticated encryption. Private AI conversations are not exposed in the Owner Center. Personal memory requires explicit consent. For seven days the primary bot owner can see who asked each answered public AI question in channels they can read. We keep IDs and timestamps for this list and fetch names and questions from Discord. Deleted or edited posts and tickets are excluded. You can also choose to share a single /nexa ask question and your name with the primary owner for seven days. It is encrypted and can be withdrawn from the private reply.', []],
+    privacy: ['Privacy notice', 'NEXA stores Discord IDs, settings, moderation cases and activity statistics. Arena retains registration names and results for 30 days after the last change. Time capsules store encrypted letters linked to your Discord account and expire 30 days after unlocking. You can delete them earlier on the website. Greeting cards are created locally in your browser. Historical billing records are retained where required by law. Secret keys remain server-side or use authenticated encryption. Private AI conversations are not exposed in the Owner Center. Personal memory requires explicit consent. Web chat is private. Gemini may process your question, relevant server details and up to four previous exchanges. Web context is held in memory for up to 15 minutes after the last reply and stays out of Discord history and the Owner Center. For seven days the primary bot owner can see who asked each answered public AI question in channels they can read. We keep IDs and timestamps for this list and fetch names and questions from Discord. Deleted or edited posts and tickets are excluded. You can also choose to share a single /nexa ask question and your name with the primary owner for seven days. It is encrypted and can be withdrawn from the private reply.', []],
     terms: ['Terms of service', 'NEXA is currently free. Server owners remain responsible for lawful permissions, moderation and local rules. Access may be suspended for abuse, unsafe API load, or a security risk.', []]
   } : {
     platform: ['NEXA Platform', 'Production szintű Discord üzemeltetési rendszer biztonságos automatizálással, élő felügyelettel és owner által vezérelt integrációkkal.', [
@@ -14720,7 +14902,7 @@ function publicInfoPage(kind, session, language = 'hu') {
       ['Közösség', '/arena, /idokapszula, /szint, /szint-ranglista, /otlet, /szavazas, /rangpanel, /nyeremenyjatek'],
       ['Rendszer', '/beallitas, /vedelem, /nexa, /szolgalat, /chronoguard, /aegis']
     ]],
-    privacy: ['Adatvédelmi tájékoztató', 'A NEXA Discord-azonosítókat, beállításokat, moderációs eseteket és használati statisztikát tárol. Az Arena az utolsó változás után 30 napig őrzi a nevezési neveket és eredményeket. Az időkapszula a fiókodhoz kötött leveleket titkosítva tárolja. A nyitás után 30 nappal lejárnak, de a weben előbb is törölheted őket. A képeslap a böngésződben készül. A korábbi számlaadatokat a jogszabályban előírt ideig őrizzük. A titkos kulcsok szerveroldali környezeti változók vagy hitelesített titkosítással tárolt értékek. Az Owner Center nem jelenít meg privát AI-beszélgetéseket. A személyes memória külön beleegyezést igényel. A bot fő tulajdonosa hét napig láthatja a számára is olvasható nyilvános csatornákban megválaszolt AI-kérdéseket és a kérdezőket. Ehhez azonosítókat és időpontot tárolunk. A név és a kérdés a Discordról érkezik. A törölt és szerkesztett üzenetek, valamint a ticketek kimaradnak. A /nexa kerdes parancsnál külön megoszthatod a nevedet és az adott kérdést a fő tulajdonossal hét napra. A megosztott adatokat titkosítjuk. A megosztást a privát válasz alatt visszavonhatod.', []],
+    privacy: ['Adatvédelmi tájékoztató', 'A NEXA Discord-azonosítókat, beállításokat, moderációs eseteket és használati statisztikát tárol. Az Arena az utolsó változás után 30 napig őrzi a nevezési neveket és eredményeket. Az időkapszula a fiókodhoz kötött leveleket titkosítva tárolja. A nyitás után 30 nappal lejárnak, de a weben előbb is törölheted őket. A képeslap a böngésződben készül. A korábbi számlaadatokat a jogszabályban előírt ideig őrizzük. A titkos kulcsok szerveroldali környezeti változók vagy hitelesített titkosítással tárolt értékek. Az Owner Center nem jelenít meg privát AI-beszélgetéseket. A személyes memória külön beleegyezést igényel. A webes chat privát. A Gemini a kérdésedet, a kapcsolódó szerveradatokat és legfeljebb négy korábbi kérdés–válasz párt dolgozhat fel. A webes előzményeket az utolsó válasz után legfeljebb 15 percig tartjuk a memóriában. A Discord-előzményekbe és az Owner Centerbe nem kerülnek be. A bot fő tulajdonosa hét napig láthatja a számára is olvasható nyilvános csatornákban megválaszolt AI-kérdéseket és a kérdezőket. Ehhez azonosítókat és időpontot tárolunk. A név és a kérdés a Discordról érkezik. A törölt és szerkesztett üzenetek, valamint a ticketek kimaradnak. A /nexa kerdes parancsnál külön megoszthatod a nevedet és az adott kérdést a fő tulajdonossal hét napra. A megosztott adatokat titkosítjuk. A megosztást a privát válasz alatt visszavonhatod.', []],
     terms: ['Felhasználási feltételek', 'A NEXA jelenleg ingyenes. A szervertulajdonos felel a jogosultságok, moderáció és helyi szabályzat jogszerű beállításáért. Visszaélés, veszélyes API-terhelés, vagy biztonsági kockázat esetén a hozzáférés felfüggeszthető.', []]
   };
   const [title, description, sections] = pages[kind] || pages.commands;
@@ -15979,7 +16161,7 @@ async function profilePage(client, session) {
     ? guilds.slice(0, 12).map(({ oauthGuild, botGuild }) => `<a class="language-card" href="/dashboard/guild/${escapeHtml(botGuild.id)}/control">${guildIcon(oauthGuild)}<div><b>${escapeHtml(oauthGuild.name)}</b><span>${Number(botGuild.memberCount || 0).toLocaleString(en ? 'en-GB' : 'hu-HU')} ${en ? 'members' : 'tag'}</span></div></a>`).join('')
     : `<div class="notice warn">${en ? 'No manageable NEXA server is connected to this account yet.' : 'Ehhez a fiókhoz még nem tartozik kezelhető NEXA-szerver.'}</div>`;
   const content = `<section class="card profile-hero">${avatar}<div class="profile-identity"><div class="section-kicker">NEXA IDENTITY CENTER</div><h1>${escapeHtml(user.global_name || user.username)}</h1><div class="muted">@${escapeHtml(user.username)}</div><code>${escapeHtml(user.id)}</code></div><span class="badge ${isOwnerUser(user.id) ? 'ultimate' : 'pro'}">${escapeHtml(access)}</span></section>
-  <div class="flex wrap"><a class="btn" href="/idokapszula">✧ ${en?'My time capsule':'Időkapszulám'}</a>${require('./new-year').webBannerVisible()?`<a class="btn secondary" href="/ujev">${en?'New Year 2027':'Szilveszter 2027'}</a>`:''}</div>
+  <div class="flex wrap"><a class="btn primary" href="/ai">✦ NEXA AI</a><a class="btn" href="/idokapszula">✧ ${en?'My time capsule':'Időkapszulám'}</a>${require('./new-year').webBannerVisible()?`<a class="btn secondary" href="/ujev">${en?'New Year 2027':'Szilveszter 2027'}</a>`:''}</div>
   <div class="stats"><div class="stat"><div class="stat-value">${guilds.length}</div><div class="stat-label">${en ? 'Managed servers' : 'Kezelt szerverek'}</div></div><div class="stat"><div class="stat-value">${isOwnerUser(user.id) ? 'OWNER' : 'ADMIN'}</div><div class="stat-label">${en ? 'Access tier' : 'Hozzáférés'}</div></div><div class="stat"><div class="stat-value">${en ? 'EN' : 'HU'}</div><div class="stat-label">${en ? 'Interface language' : 'Felület nyelve'}</div></div><div class="stat"><div class="stat-value">SECURE</div><div class="stat-label">Discord OAuth2</div></div></div>
   <div class="grid"><section class="card section"><div class="section-kicker">${en ? 'LANGUAGE' : 'NYELV'}</div><h2>${en ? 'Choose your dashboard language' : 'Válaszd ki a dashboard nyelvét'}</h2><p class="muted">${en ? 'Your choice is saved in a secure browser cookie and remains active after signing in again.' : 'A választást biztonságos böngészősüti menti, ezért az újabb belépés után is megmarad.'}</p><div class="language-grid"><a class="language-card${en ? ' active' : ''}" href="/language?lang=en&return=%2Fprofile"><strong>🇬🇧</strong><div><b>English</b><span>${en ? 'Current language' : 'Angol felület'}</span></div></a><a class="language-card${en ? '' : ' active'}" href="/language?lang=hu&return=%2Fprofile"><strong>🇭🇺</strong><div><b>Magyar</b><span>${en ? 'Hungarian interface' : 'Jelenlegi nyelv'}</span></div></a></div></section><section class="card section"><div class="section-kicker">${en ? 'ACCOUNT SECURITY' : 'FIÓKBIZTONSÁG'}</div><h2>${en ? 'Protected Discord session' : 'Védett Discord-munkamenet'}</h2><div class="status-list"><div class="status-row"><strong>Discord OAuth2</strong><span class="status-ok">✓ ${en ? 'Authenticated' : 'Hitelesítve'}</span></div><div class="status-row"><strong>CSRF</strong><span class="status-ok">✓ ${en ? 'Protected forms' : 'Védett űrlapok'}</span></div><div class="status-row"><strong>Owner Center</strong><span class="${isOwnerUser(user.id) ? 'status-ok' : 'muted'}">${isOwnerUser(user.id) ? `✓ ${en ? 'Authorized' : 'Engedélyezve'}` : `— ${en ? 'No owner access' : 'Nincs owner-hozzáférés'}`}</span></div></div></section></div>
   <section class="card section" style="margin-top:16px"><div class="section-kicker">${en ? 'SERVER ACCESS' : 'SZERVERHOZZÁFÉRÉS'}</div><h2>${en ? 'Servers you can manage' : 'Általad kezelhető szerverek'}</h2><div class="language-grid">${serverRows}</div></section>`;
@@ -17368,6 +17550,15 @@ async function handleRequest(client, request, response, healthProvider = null, o
     return sendJson(response, current.healthy ? 200 : 503, safeHealth);
   }
   if (!rateAllowed(request)) return sendHtml(response, 429, errorPage('Túl sok kérés', 'Várj egy percet, majd próbáld újra.', session));
+  if (request.method==='GET' && url.pathname==='/assets/nexa-ai.js') {
+    const source=await require('node:fs/promises').readFile(require('node:path').resolve('assets','nexa-ai.js'),'utf8');
+    return sendJavaScript(response,200,source);
+  }
+  if (['/ai','/ai/ask','/ai/clear'].includes(url.pathname)) {
+    return require('./ai-web').route(client,request,response,url,storedSession,{
+      readRawBody,sendHtml,sendJson,redirect,escapeHtml,active:()=>sessionFor(request)===storedSession
+    });
+  }
   if (!session && request.method==='GET' && url.pathname==='/owner/themes') return redirect(response,'/login?returnTo=%2Fowner%2Fthemes');
   if (await evolution.route(client,request,response,url,session,{readBody,readRawBody,baseHeaders,sendJson,sendHtml,userCanManageGuild})) return;
   if (request.method === 'GET' && url.pathname === '/') {
@@ -17395,7 +17586,7 @@ async function handleRequest(client, request, response, healthProvider = null, o
     const state = randomToken(24);
     for(const[key,value]of oauthStates)if((typeof value==='object'?value.expiresAt:value)<Date.now())oauthStates.delete(key);
     const returnTo=url.searchParams.get('returnTo')||'';
-    const safeReturnTo = returnTo===power.PATH ? power.PATH : hamburgReturnTo(returnTo) || (returnTo==='/idokapszula' || require('./arena-web').path.test(returnTo) || membership.membershipPath.test(returnTo) || /^(?:\/owner\/themes|\/owner\?view=(?:access|questions)|\/(?:owner\/)?support(?:\/\d{1,19})?|\/dashboard\/guild\/\d{16,22}\/(?:control|music|level|next\/(?:analytics|journey))|\/helpdesk(?:\/\d{16,22}(?:\/\d{1,19})?)?|\/case\/\d{16,22}\/\d{1,19}|\/network\/events\/[a-f0-9]{16})$/.test(returnTo) ? returnTo : null);
+    const safeReturnTo = returnTo===power.PATH ? power.PATH : hamburgReturnTo(returnTo) || (returnTo==='/ai' || returnTo==='/idokapszula' || require('./arena-web').path.test(returnTo) || membership.membershipPath.test(returnTo) || /^(?:\/owner\/themes|\/owner\?view=(?:access|questions)|\/(?:owner\/)?support(?:\/\d{1,19})?|\/dashboard\/guild\/\d{16,22}\/(?:control|music|level|next\/(?:analytics|journey))|\/helpdesk(?:\/\d{16,22}(?:\/\d{1,19})?)?|\/case\/\d{16,22}\/\d{1,19}|\/network\/events\/[a-f0-9]{16})$/.test(returnTo) ? returnTo : null);
     oauthStates.set(state, {expiresAt:Date.now() + 10 * 60 * 1000,returnTo:safeReturnTo});
     const authorize = new URL('https://discord.com/oauth2/authorize');
     authorize.search = new URLSearchParams({
@@ -17433,6 +17624,7 @@ async function handleRequest(client, request, response, healthProvider = null, o
   }
   if (request.method === 'GET' && url.pathname === '/logout') {
     const sid = verifiedSessionId(cookies(request).nexabot_session);
+    if (storedSession) require('./ai-web').forget(storedSession);
     if (sid) sessions.delete(sid);
     return redirect(response, '/', [sessionCookie('', 0),power.cookie('',rootUrl().startsWith('https://'))]);
   }

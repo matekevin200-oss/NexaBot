@@ -18,6 +18,7 @@ src/evolution-web.js
 src/ai.js
 src/ai-questions.js
 src/ai-questions-web.js
+src/ai-web.js
 src/ai-member-rollout.js
 src/ai-tools.js
 src/diagnosis.js
